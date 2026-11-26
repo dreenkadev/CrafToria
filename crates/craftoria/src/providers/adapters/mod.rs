@@ -1,0 +1,207 @@
+pub mod anthropic;
+pub mod mock;
+pub mod ollama;
+pub mod openai;
+
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use tokio::sync::mpsc;
+
+use crate::core::types::ProviderType;
+use crate::providers::capabilities::ProviderRecord;
+use crate::providers::types::{
+    NormalizedChatRequest, NormalizedChatResponse, ProviderError, StreamChunk,
+};
+
+/// Resolved call context passed to a `ProviderAdapter` at invocation time (`I4`).
+#[derive(Debug, Clone)]
+pub struct AdapterCallContext {
+    pub provider_id: String,
+    pub base_url: String,
+    pub api_key: Option<String>,
+    pub timeout: Duration,
+    pub config_json: serde_json::Value,
+    pub allow_private_endpoints: bool,
+}
+
+/// Uniform AI provider abstraction (`L2`, `CRAFTORIA-AGENT-RUNTIME-DESIGN` Section 9).
+#[async_trait]
+pub trait ProviderAdapter: Send + Sync {
+    fn provider_type(&self) -> ProviderType;
+
+    async fn chat_completion(
+        &self,
+        ctx: &AdapterCallContext,
+        req: NormalizedChatRequest,
+    ) -> Result<NormalizedChatResponse, ProviderError>;
+
+    async fn stream_completion(
+        &self,
+        ctx: &AdapterCallContext,
+        req: NormalizedChatRequest,
+        tx: mpsc::Sender<StreamChunk>,
+    ) -> Result<NormalizedChatResponse, ProviderError>;
+
+    async fn health_check(&self, ctx: &AdapterCallContext) -> Result<u64, ProviderError>;
+}
+
+/// Maps `ProviderRecord`s to concrete HTTP adapters or registered test/custom overrides.
+#[derive(Clone)]
+pub struct AdapterRegistry {
+    http_client: reqwest::Client,
+    custom_overrides: Arc<RwLock<HashMap<String, Arc<dyn ProviderAdapter>>>>,
+}
+
+impl Default for AdapterRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AdapterRegistry {
+    pub fn new() -> Self {
+        let http_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("reqwest client build failed");
+        Self {
+            http_client,
+            custom_overrides: Arc::new(RwLock::new(HashMap::new())),
+        }
+    }
+
+    /// Override the adapter used for a specific `provider_id` (used for custom adapters or tests).
+    pub fn register_override(&self, provider_id: impl Into<String>, adapter: Arc<dyn ProviderAdapter>) {
+        let mut guard = self
+            .custom_overrides
+            .write()
+            .expect("adapter overrides lock poisoned");
+        guard.insert(provider_id.into(), adapter);
+    }
+
+    pub fn resolve_adapter(&self, provider: &ProviderRecord) -> Arc<dyn ProviderAdapter> {
+        {
+            let guard = self
+                .custom_overrides
+                .read()
+                .expect("adapter overrides lock poisoned");
+            if let Some(found) = guard.get(&provider.id) {
+                return found.clone();
+            }
+        }
+
+        match provider.provider_type {
+            ProviderType::Openai | ProviderType::OpenaiCompatible | ProviderType::Custom => {
+                Arc::new(openai::OpenAiCompatibleAdapter::new(
+                    self.http_client.clone(),
+                    provider.provider_type,
+                ))
+            }
+            ProviderType::Anthropic => Arc::new(anthropic::AnthropicAdapter::new(
+                self.http_client.clone(),
+            )),
+            ProviderType::Ollama => Arc::new(ollama::OllamaAdapter::new(self.http_client.clone())),
+        }
+    }
+}
+
+pub(crate) fn default_base_url(provider_type: ProviderType) -> &'static str {
+    match provider_type {
+        ProviderType::Openai => "https://api.openai.com/v1",
+        ProviderType::Anthropic => "https://api.anthropic.com",
+        ProviderType::Ollama => "http://127.0.0.1:11434",
+        ProviderType::OpenaiCompatible | ProviderType::Custom => "",
+    }
+}
+
+/// Post-DNS SSRF validation before dispatching outbound provider HTTP requests (`I10`).
+pub(crate) async fn verify_outbound_target(
+    raw_url: &str,
+    provider_type: ProviderType,
+    allow_private_endpoints: bool,
+) -> Result<(), ProviderError> {
+    let parsed = url::Url::parse(raw_url)
+        .map_err(|e| ProviderError::InvalidRequest(format!("invalid provider URL: {e}")))?;
+
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err(ProviderError::InvalidRequest(format!(
+            "blocked URL scheme '{}'",
+            parsed.scheme()
+        )));
+    }
+
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| ProviderError::InvalidRequest("provider URL missing host".into()))?;
+    let port = parsed.port_or_known_default().unwrap_or(443);
+
+    if allow_private_endpoints || provider_type == ProviderType::Ollama {
+        // Still block link-local cloud metadata IP 169.254.0.0/16 even in local mode.
+        if let Ok(ip) = host.parse::<std::net::IpAddr>()
+            && is_link_local(ip)
+        {
+            return Err(ProviderError::InvalidRequest(format!(
+                "blocked link-local/metadata IP '{ip}'"
+            )));
+        }
+        return Ok(());
+    }
+
+    let addrs = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|e| ProviderError::TransportError(format!("DNS lookup failed: {e}")))?;
+
+    let mut found_any = false;
+    for addr in addrs {
+        found_any = true;
+        if is_blocked_ip(addr.ip()) {
+            return Err(ProviderError::InvalidRequest(format!(
+                "resolved IP '{}' is blocked by SSRF policy",
+                addr.ip()
+            )));
+        }
+    }
+
+    if !found_any {
+        return Err(ProviderError::TransportError(
+            "DNS lookup returned zero addresses".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn is_link_local(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.is_link_local(),
+        std::net::IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return mapped.is_link_local();
+            }
+            (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64)
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_blocked_ip(std::net::IpAddr::V4(mapped));
+            }
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    }
+}
