@@ -23,7 +23,7 @@
 | Compilation | `cargo check --all-targets --locked` | **PASS** | Exited `0` in `4.35s`. |
 | Linting | `cargo clippy --all-targets --locked` | **BLOCKED** | `clippy` unavailable for host Rust 1.94.1 (`rustup` not installed; no `clippy` apt package). |
 | Binary CLI | `cargo run --locked -- --help` | **PASS** | Exited `0`; built `target/debug/craftoria` (`serve`, `init-auth`, `help`). |
-| Complete Test Suite | `cargo test --locked` | **PASS (53/53)** | All 11 test binaries/suites passed (`53 passed; 0 failed; 0 ignored`). |
+| Complete Test Suite | `cargo test --locked` | **PASS (54/54)** | All 11 test binaries/suites passed (`54 passed; 0 failed; 0 ignored`), including `api::tests::memory_http_bridge_enforces_authenticated_principal_scopes`. |
 | Clean DB Migrations | `migrations/0001`–`0003` via `Database::connect` & `SqliteStorage::connect` | **PASS** | Verified across all integration tests using fresh `TempDir` SQLite DBs. |
 | Restart Persistence | `ac_b1_001_persistent_memory_survives_backend_restart`, `ac_a9_001_and_ac_a10_001_sessions_and_offline_history_survive_restart` | **PASS** | Verified in `memory_persistence_tests` and `sessions_history_security_tests`. |
 | FTS5 Search | `memory_search_tests` (3 tests) | **PASS** | Scoped ranking, tag filtering, expiry, adversarial FTS5 sanitization, cursor pagination. |
@@ -37,7 +37,7 @@
 
 ## 3. Detailed `cargo test --locked` Breakdown
 
-1. `src/lib.rs` (unit tests): **17 passed, 0 failed**
+1. `src/lib.rs` (unit tests): **18 passed, 0 failed** (includes `api::tests::memory_http_bridge_enforces_authenticated_principal_scopes`)
 2. `src/main.rs` (unit tests): **0 tests**
 3. `tests/context_compaction_tests.rs`: **4 passed, 0 failed**
 4. `tests/integration_a_b_tests.rs`: **2 passed, 0 failed**
@@ -52,7 +52,7 @@
 13. `tests/streaming_ws_tests.rs`: **2 passed, 0 failed**
 14. Doc-tests: **0 tests**
 
-**Total:** `53 passed; 0 failed; 0 ignored`
+**Total:** `54 passed; 0 failed; 0 ignored`
 
 ---
 
@@ -67,7 +67,7 @@
   - `storage/mod.rs`, `storage/sqlite.rs`: Preserved A's `Database`, `WriteTx`, `outbox`, `MIGRATOR` and merged B's `SqliteStorage` (`Shared` + `Standalone`).
 - **Migrations:** `migrations/0001_initial_schema.sql` (`PRAGMA foreign_keys = ON;`), `0002_seed_builtins.sql` (A), and `0003_memories_fts_triggers_and_curation.sql` (renumbered from B's `0002_*`).
 - **API & Runtime–Memory Bridge:**
-  - `crates/craftoria/src/api/mod.rs` & `api/memory.rs`: Wired Group G `/api/v1/memories` and `/api/v1/memories/{id}` via `forward_memory_route` (`AuthUser` + `RequestContext` -> `CallerContext` -> `MemoryRouter`), adapted `CraftoriaError::Unauthorized(String)`.
+  - `crates/craftoria/src/api/mod.rs` & `api/memory.rs`: Wired Group G `/api/v1/memories` and `/api/v1/memories/{id}` via `forward_memory_route` (`AuthUser` + `RequestContext` -> `CallerContext::owner(principal.user_id, principal.scopes)` -> `MemoryRouter`), mapping actual authenticated principal scopes without elevating read-only or restricted principals, and adapted `CraftoriaError::Unauthorized(String)`.
   - `crates/craftoria/src/memory/adapter.rs`: Implements `contracts::memory::MemoryPort` over `MemoryService`.
   - `crates/craftoria/src/agent/runtime/engine.rs` & `streaming.rs`: Added `SecretRedactor` to `StreamCoordinator::spawn_forwarder` to scrub `StreamFrame::TextDelta` in flight.
   - `crates/craftoria/src/memory/service.rs`: Enforces supersede record ownership, tag secret redaction, `untrusted_origin` downgrade on writes, and graceful degradation on `CraftoriaError::Database(_)`.
