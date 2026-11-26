@@ -3,6 +3,7 @@ use tokio::task::JoinHandle;
 
 use crate::events::{EventBus, StreamFrame};
 use crate::providers::StreamChunk;
+use crate::security::SecretRedactor;
 
 /// Coordinates real-time `A8` streaming to WebSocket subscribers via `EventBus`
 /// without tying provider stream consumption or `A10` persistence to WebSocket client liveness.
@@ -11,6 +12,7 @@ pub struct StreamCoordinator;
 impl StreamCoordinator {
     pub fn spawn_forwarder(
         events: EventBus,
+        redactor: SecretRedactor,
         task_id: String,
         session_id: Option<String>,
         message_id: String,
@@ -34,7 +36,7 @@ impl StreamCoordinator {
                         task_id: task_id.clone(),
                         session_id: session_id.clone(),
                         message_id: message_id.clone(),
-                        delta,
+                        delta: redactor.redact_str(&delta),
                         correlation_id: correlation_id.clone(),
                     },
                     StreamChunk::ToolCallStarted { id, name } => StreamFrame::ToolCallStarted {

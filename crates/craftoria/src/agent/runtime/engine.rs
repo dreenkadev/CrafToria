@@ -872,6 +872,7 @@ impl AgentRuntimeEngine {
             let stream_msg_id = format!("msg_{}", new_id());
             let (stream_tx, stream_handle) = StreamCoordinator::spawn_forwarder(
                 self.events.clone(),
+                self.redactor.clone(),
                 task.id.clone(),
                 task.session_id.clone(),
                 stream_msg_id.clone(),

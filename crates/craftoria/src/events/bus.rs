@@ -4,11 +4,17 @@ use tracing::debug;
 use crate::events::envelope::{EventEnvelope, StreamFrame};
 
 /// In-process bounded Tokio EventBus (`CRAFTORIA-TECHNICAL-ARCHITECTURE` Section 11).
-/// Slow/lagged subscribers never block Agent Runtime execution.
-#[derive(Clone)]
+/// Slow/lagged subscribers never block Agent Runtime or Memory System execution.
+#[derive(Debug, Clone)]
 pub struct EventBus {
     domain_tx: broadcast::Sender<EventEnvelope>,
     stream_tx: broadcast::Sender<StreamFrame>,
+}
+
+impl Default for EventBus {
+    fn default() -> Self {
+        Self::new(1024)
+    }
 }
 
 impl EventBus {

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -12,7 +14,7 @@ pub struct ErrorResponse {
     pub error: ErrorBody,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorBody {
     pub code: String,
     pub message: String,
@@ -20,6 +22,9 @@ pub struct ErrorBody {
     pub details: serde_json::Value,
     pub request_id: String,
 }
+
+/// Alias type used by Category B Group G API error envelopes (`CRAFTORIA-API-CONTRACT.md` Section 10).
+pub type ErrorDetail = ErrorBody;
 
 /// Authoritative backend error taxonomy.
 /// Internal SQL details, stack traces, and secrets are never exposed directly to API clients.
@@ -69,6 +74,9 @@ pub enum CraftoriaError {
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
 
+    #[error("storage error: {0}")]
+    Storage(String),
+
     #[error("internal error: {0}")]
     Internal(String),
 }
@@ -90,6 +98,21 @@ impl CraftoriaError {
         Self::Validation {
             code,
             message: message.into(),
+            details: serde_json::json!({ "fields": fields }),
+        }
+    }
+
+    pub fn validation_field(
+        code: &'static str,
+        field: impl Into<String>,
+        field_message: impl Into<String>,
+        summary: impl Into<String>,
+    ) -> Self {
+        let mut fields = BTreeMap::new();
+        fields.insert(field.into(), field_message.into());
+        Self::Validation {
+            code,
+            message: summary.into(),
             details: serde_json::json!({ "fields": fields }),
         }
     }
@@ -183,6 +206,12 @@ impl CraftoriaError {
                 false,
                 serde_json::json!({}),
             ),
+            Self::Storage(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "STORAGE_ERROR",
+                false,
+                serde_json::json!({}),
+            ),
             Self::Internal(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "INTERNAL_ERROR",
@@ -192,14 +221,35 @@ impl CraftoriaError {
         }
     }
 
+    pub fn http_status(&self) -> StatusCode {
+        self.status_and_code().0
+    }
+
+    pub fn error_code(&self) -> &'static str {
+        self.status_and_code().1
+    }
+
+    pub fn is_retryable(&self) -> bool {
+        self.status_and_code().2
+    }
+
     /// Safe client-facing message that suppresses raw SQL or internal error details (`I4`).
     pub fn client_message(&self) -> String {
         match self {
-            Self::Database(_) => "A persistence error occurred.".to_string(),
+            Self::Database(_) | Self::Storage(_) => "A persistence error occurred.".to_string(),
             Self::Internal(_) => "An internal server error occurred.".to_string(),
             Self::Config(_) => "Server configuration error.".to_string(),
+            Self::Validation { message, .. }
+            | Self::BadRequest { message, .. }
+            | Self::Forbidden { message, .. }
+            | Self::NotFound { message, .. }
+            | Self::Conflict { message, .. } => message.clone(),
             other => other.to_string(),
         }
+    }
+
+    pub fn public_message(&self) -> String {
+        self.client_message()
     }
 
     pub fn to_error_response(&self, request_id: impl Into<String>) -> (StatusCode, ErrorResponse) {
@@ -216,6 +266,10 @@ impl CraftoriaError {
                 },
             },
         )
+    }
+
+    pub fn to_error_detail(&self, request_id: impl Into<String>) -> ErrorDetail {
+        self.to_error_response(request_id).1.error
     }
 }
 

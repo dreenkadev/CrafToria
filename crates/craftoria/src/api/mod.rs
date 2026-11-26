@@ -2,6 +2,7 @@ pub mod agents;
 pub mod approvals;
 pub mod extractors;
 pub mod health;
+pub mod memory;
 pub mod openai_compat;
 pub mod providers;
 pub mod sessions;
@@ -12,16 +13,61 @@ pub mod ws;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post};
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{HeaderValue, Request, Response, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::{get, patch, post};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 use crate::AppState;
+use crate::api::extractors::{AuthUser, RequestContext};
+use crate::security::CallerContext;
+
+pub use memory::{
+    ApiEnvelope, ApiErrorEnvelope, CreateMemoryRequest, MemoryMeta, MemoryResponseDto,
+    MemoryRouter, UpdateMemoryRequest,
+};
+
+async fn forward_memory_route(
+    State(state): State<Arc<AppState>>,
+    AuthUser(principal): AuthUser,
+    ctx: RequestContext,
+    req: axum::extract::Request,
+) -> Response<axum::body::Body> {
+    let (mut parts, body) = req.into_parts();
+    let bytes = match axum::body::to_bytes(body, state.config.server.max_request_body_bytes).await {
+        Ok(b) => b,
+        Err(_) => {
+            return (StatusCode::PAYLOAD_TOO_LARGE, "Request body too large").into_response();
+        }
+    };
+    let body_str = match String::from_utf8(bytes.to_vec()) {
+        Ok(s) => s,
+        Err(_) => {
+            return (StatusCode::BAD_REQUEST, "Request body must be valid UTF-8").into_response();
+        }
+    };
+
+    let caller = CallerContext::owner(
+        principal.user_id,
+        ["memories:read".to_owned(), "memories:write".to_owned()],
+    )
+    .with_request_id(ctx.request_id)
+    .with_correlation_id(ctx.correlation_id);
+
+    parts.extensions.insert(caller);
+    let inner_req = Request::from_parts(parts, body_str);
+    let inner_resp = MemoryRouter::new(state.memory.clone())
+        .handle_request(inner_req)
+        .await;
+    let (resp_parts, resp_body) = inner_resp.into_parts();
+    Response::from_parts(resp_parts, axum::body::Body::from(resp_body))
+}
 
 pub fn build_router(state: Arc<AppState>) -> Router {
     let body_limit = state.config.server.max_request_body_bytes;
-    let allowed_origins: Vec<axum::http::HeaderValue> = state
+    let allowed_origins: Vec<HeaderValue> = state
         .config
         .server
         .allowed_origins
@@ -77,6 +123,15 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/tasks/{id}/resume", post(tasks::resume_task))
         .route("/api/v1/tasks/{id}/retry", post(tasks::retry_task))
         .route("/api/v1/tasks/{id}/events", get(tasks::list_task_events))
+        // Memory System (`B1`–`B6`, Group G)
+        .route(
+            "/api/v1/memories",
+            get(forward_memory_route).post(forward_memory_route),
+        )
+        .route(
+            "/api/v1/memories/{id}",
+            patch(forward_memory_route).delete(forward_memory_route),
+        )
         // Providers & Models (`A6`, `A7`, `L2`)
         .route(
             "/api/v1/providers",
@@ -84,7 +139,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         .route(
             "/api/v1/providers/{id}",
-            axum::routing::patch(providers::update_provider),
+            patch(providers::update_provider),
         )
         .route(
             "/api/v1/providers/{id}/test",

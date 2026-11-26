@@ -3,6 +3,7 @@ pub mod api;
 pub mod contracts;
 pub mod core;
 pub mod events;
+pub mod memory;
 pub mod observability;
 pub mod providers;
 pub mod security;
@@ -23,10 +24,11 @@ use crate::agent::session::{SessionRepository, SessionService};
 use crate::agent::AgentRepository;
 use crate::api::extractors::IdempotencyCache;
 use crate::contracts::{
-    MemoryPort, NoopMemoryPort, SkillPort, SqliteSkillPort, SqliteWorkspacePort, WorkspacePort,
+    MemoryPort, SkillPort, SqliteSkillPort, SqliteWorkspacePort, WorkspacePort,
 };
 use crate::core::{AppConfig, Result};
 use crate::events::EventBus;
+use crate::memory::{MemoryPortAdapter, MemoryService, MemoryServiceConfig};
 use crate::observability::{ComputeBudgetChecker, UsageTracker};
 use crate::providers::adapters::AdapterRegistry;
 use crate::providers::{ModelFallbackExecutor, ProviderRegistry, ProviderRouter};
@@ -34,10 +36,10 @@ use crate::security::{
     ApprovalService, AuditLogger, AuthService, InMemorySecretStore, PermissionEvaluator,
     SecretRedactor, SecretStore,
 };
-use crate::storage::Database;
+use crate::storage::{Database, SqliteStorage};
 use crate::tools::{ToolExecutor, ToolRegistry, register_builtin_tools};
 
-/// Shared modular-monolith application state holding all Category A services and ports.
+/// Shared modular-monolith application state holding all Category A and Category B services and ports.
 pub struct AppState {
     pub config: AppConfig,
     pub started_at: Instant,
@@ -52,6 +54,7 @@ pub struct AppState {
     pub agents: AgentRepository,
     pub sessions: SessionService,
     pub history: ConversationHistoryService,
+    pub memory: MemoryService,
     pub tools_registry: ToolRegistry,
     pub providers_registry: ProviderRegistry,
     pub adapter_registry: AdapterRegistry,
@@ -61,8 +64,8 @@ pub struct AppState {
     pub idempotency: IdempotencyCache,
 }
 
-/// Optional external domain port overrides (allowing Category B `MemoryPort` or test doubles
-/// to be wired cleanly without modifying Category A internals).
+/// Optional external domain port overrides (allowing test doubles to be wired cleanly
+/// without modifying Category A or Category B internals).
 #[derive(Default)]
 pub struct CraftoriaPorts {
     pub memory: Option<Arc<dyn MemoryPort>>,
@@ -90,9 +93,16 @@ impl AppState {
             redactor.clone(),
         );
 
+        let memory_storage = SqliteStorage::from_database(db.clone());
+        let memory_service = MemoryService::new(
+            memory_storage,
+            redactor.clone(),
+            events.clone(),
+            MemoryServiceConfig::default(),
+        );
         let memory: Arc<dyn MemoryPort> = ports
             .memory
-            .unwrap_or_else(|| Arc::new(NoopMemoryPort));
+            .unwrap_or_else(|| Arc::new(MemoryPortAdapter::new(Arc::new(memory_service.clone()))));
         let skills: Arc<dyn SkillPort> = ports
             .skills
             .unwrap_or_else(|| Arc::new(SqliteSkillPort::new(db.clone())));
@@ -203,6 +213,7 @@ impl AppState {
             agents,
             sessions,
             history,
+            memory: memory_service,
             tools_registry,
             providers_registry,
             adapter_registry,

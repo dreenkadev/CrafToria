@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Craftoria AI Agent Platform — Agent Runtime, Provider Router, Sessions, and Gateway"
+description = "Craftoria AI Agent Platform — Agent Runtime, Memory System, Provider Router, Sessions, and Gateway"
 
 [dependencies]
 argon2.workspace = true
@@ -17,6 +17,7 @@ figment.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 hmac.workspace = true
+http.workspace = true
 jsonschema.workspace = true
 rand.workspace = true
 regex.workspace = true
