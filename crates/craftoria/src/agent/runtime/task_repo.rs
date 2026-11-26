@@ -1,0 +1,618 @@
+use serde_json::Value;
+use sqlx::Row;
+
+use crate::agent::domain::{ExecutionPlan, TaskEventRecord, TaskRecord};
+use crate::core::error::{CraftoriaError, Result};
+use crate::core::ids::{new_id, now_utc_iso};
+use crate::core::types::{SourceDomain, TaskStatus};
+use crate::events::{EventBus, EventEnvelope};
+use crate::security::redaction::SecretRedactor;
+use crate::storage::{Database, insert_outbox_event};
+
+#[derive(Debug, Clone)]
+pub struct CreateTaskRowInput {
+    pub session_id: Option<String>,
+    pub agent_id: String,
+    pub workspace_id: Option<String>,
+    pub goal_id: Option<String>,
+    pub parent_task_id: Option<String>,
+    pub correlation_id: String,
+    pub prompt: String,
+    pub initial_plan: Option<ExecutionPlan>,
+}
+
+/// Authoritative SQLite repository for `tasks` & `task_events` (`K7`) + startup crash recovery (`K6`).
+#[derive(Clone)]
+pub struct TaskRepository {
+    db: Database,
+    events: EventBus,
+    redactor: SecretRedactor,
+}
+
+impl TaskRepository {
+    pub fn new(db: Database, events: EventBus, redactor: SecretRedactor) -> Self {
+        Self {
+            db,
+            events,
+            redactor,
+        }
+    }
+
+    pub async fn create_task(&self, input: CreateTaskRowInput) -> Result<TaskRecord> {
+        let id = format!("tsk_{}", new_id());
+        let now = now_utc_iso();
+        let prompt_redacted = self.redactor.redact_str(&input.prompt);
+        let plan_str = input
+            .initial_plan
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| CraftoriaError::Internal(format!("serialize plan: {e}")))?;
+
+        let created_evt = EventEnvelope::new(
+            "task.created",
+            "agent-runtime",
+            SourceDomain::Agent,
+            id.clone(),
+            input.correlation_id.clone(),
+            None,
+            serde_json::json!({
+                "task_id": id,
+                "session_id": input.session_id,
+                "agent_id": input.agent_id,
+                "workspace_id": input.workspace_id,
+                "status": "CREATED",
+            }),
+        );
+
+        let mut tx = self.db.begin_write().await?;
+        let res = sqlx::query(
+            r#"
+            INSERT INTO tasks (
+                id, session_id, agent_id, workspace_id, goal_id, parent_task_id,
+                correlation_id, prompt_redacted, plan_json, status, iteration_count,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'CREATED', 0, ?, ?)
+            "#,
+        )
+        .bind(&id)
+        .bind(&input.session_id)
+        .bind(&input.agent_id)
+        .bind(&input.workspace_id)
+        .bind(&input.goal_id)
+        .bind(&input.parent_task_id)
+        .bind(&input.correlation_id)
+        .bind(&prompt_redacted)
+        .bind(&plan_str)
+        .bind(&now)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await;
+
+        if let Err(sqlx::Error::Database(db_err)) = &res
+            && db_err.message().contains("FOREIGN KEY")
+        {
+            return Err(CraftoriaError::validation(
+                "INVALID_TASK_REFERENCE",
+                "referenced agent_id, session_id, or workspace_id does not exist",
+            ));
+        }
+        res?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO task_events (
+                id, task_id, seq_no, event_type, from_status, to_status,
+                payload_json, correlation_id, created_at
+            ) VALUES (?, ?, 0, 'task.created', NULL, 'CREATED', ?, ?, ?)
+            "#,
+        )
+        .bind(format!("te_{}", new_id()))
+        .bind(&id)
+        .bind(serde_json::json!({ "agent_id": input.agent_id }).to_string())
+        .bind(&input.correlation_id)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+
+        insert_outbox_event(&mut tx, &created_evt).await?;
+        tx.commit().await?;
+
+        self.events.publish(created_evt);
+
+        Ok(TaskRecord {
+            id,
+            session_id: input.session_id,
+            agent_id: input.agent_id,
+            workspace_id: input.workspace_id,
+            goal_id: input.goal_id,
+            parent_task_id: input.parent_task_id,
+            correlation_id: input.correlation_id,
+            prompt_redacted,
+            plan_json: input.initial_plan,
+            status: TaskStatus::Created,
+            iteration_count: 0,
+            result_summary: None,
+            error_json: None,
+            created_at: now.clone(),
+            updated_at: now,
+            completed_at: None,
+        })
+    }
+
+    /// Atomically validate and commit a `tasks.status` transition + `task_events` row (`FR-K7-001`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn transition_status(
+        &self,
+        task_id: &str,
+        to_status: TaskStatus,
+        event_type: &str,
+        payload: Value,
+        correlation_id: &str,
+        causation_id: Option<&str>,
+        result_summary: Option<&str>,
+        error_json: Option<&Value>,
+    ) -> Result<TaskRecord> {
+        let now = now_utc_iso();
+        let scrubbed_summary = result_summary.map(|s| self.redactor.redact_str(s));
+        let scrubbed_error = error_json.map(|v| self.redactor.redact_json(v));
+        let scrubbed_payload = self.redactor.redact_json(&payload);
+
+        let err_str = scrubbed_error
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| CraftoriaError::Internal(format!("serialize error_json: {e}")))?;
+        let payload_str = serde_json::to_string(&scrubbed_payload)
+            .map_err(|e| CraftoriaError::Internal(format!("serialize event payload: {e}")))?;
+
+        let completed_at = if to_status.is_terminal() {
+            Some(now.clone())
+        } else {
+            None
+        };
+
+        let mut tx = self.db.begin_write().await?;
+
+        let current_row = sqlx::query("SELECT status FROM tasks WHERE id = ?")
+            .bind(task_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| {
+                CraftoriaError::not_found("TASK_NOT_FOUND", format!("task '{task_id}' not found"))
+            })?;
+
+        let current_str: String = current_row.get("status");
+        let current = TaskStatus::from_db(&current_str).ok_or_else(|| {
+            CraftoriaError::Internal(format!("corrupt task status '{current_str}'"))
+        })?;
+
+        if !current.can_transition_to(to_status) {
+            return Err(CraftoriaError::conflict(
+                "INVALID_STATE_TRANSITION",
+                format!(
+                    "cannot transition task '{task_id}' from {} to {}",
+                    current.as_str(),
+                    to_status.as_str()
+                ),
+            ));
+        }
+
+        let next_seq: (i64,) = sqlx::query_as(
+            "SELECT COALESCE(MAX(seq_no), -1) + 1 FROM task_events WHERE task_id = ?",
+        )
+        .bind(task_id)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            r#"
+            UPDATE tasks
+            SET status = ?,
+                result_summary = COALESCE(?, result_summary),
+                error_json = CASE WHEN ? THEN ? ELSE error_json END,
+                completed_at = COALESCE(?, completed_at),
+                updated_at = ?
+            WHERE id = ?
+            "#,
+        )
+        .bind(to_status.as_str())
+        .bind(&scrubbed_summary)
+        .bind(error_json.is_some())
+        .bind(&err_str)
+        .bind(&completed_at)
+        .bind(&now)
+        .bind(task_id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO task_events (
+                id, task_id, seq_no, event_type, from_status, to_status,
+                payload_json, correlation_id, causation_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            "#,
+        )
+        .bind(format!("te_{}", new_id()))
+        .bind(task_id)
+        .bind(next_seq.0)
+        .bind(event_type)
+        .bind(current.as_str())
+        .bind(to_status.as_str())
+        .bind(&payload_str)
+        .bind(correlation_id)
+        .bind(causation_id)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+
+        let envelope = EventEnvelope::new(
+            event_type,
+            "agent-runtime",
+            SourceDomain::Agent,
+            task_id.to_string(),
+            correlation_id.to_string(),
+            causation_id.map(str::to_string),
+            serde_json::json!({
+                "task_id": task_id,
+                "from_status": current.as_str(),
+                "status": to_status.as_str(),
+                "details": scrubbed_payload,
+            }),
+        );
+        insert_outbox_event(&mut tx, &envelope).await?;
+        tx.commit().await?;
+
+        self.events.publish(envelope);
+
+        self.get_task(task_id).await?.ok_or_else(|| {
+            CraftoriaError::not_found("TASK_NOT_FOUND", "task disappeared")
+        })
+    }
+
+    pub async fn increment_iteration(&self, task_id: &str) -> Result<u32> {
+        let now = now_utc_iso();
+        let mut tx = self.db.begin_write().await?;
+        sqlx::query(
+            "UPDATE tasks SET iteration_count = iteration_count + 1, updated_at = ? WHERE id = ?",
+        )
+        .bind(&now)
+        .bind(task_id)
+        .execute(&mut *tx)
+        .await?;
+        let count: (i64,) = sqlx::query_as("SELECT iteration_count FROM tasks WHERE id = ?")
+            .bind(task_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(count.0 as u32)
+    }
+
+    pub async fn save_plan(
+        &self,
+        task_id: &str,
+        plan: &ExecutionPlan,
+        event_type: &str,
+        correlation_id: &str,
+    ) -> Result<()> {
+        let now = now_utc_iso();
+        let plan_json_val = serde_json::to_value(plan)
+            .map_err(|e| CraftoriaError::Internal(format!("serialize plan: {e}")))?;
+        let scrubbed_plan = self.redactor.redact_json(&plan_json_val);
+        let plan_str = serde_json::to_string(&scrubbed_plan)
+            .map_err(|e| CraftoriaError::Internal(format!("serialize plan: {e}")))?;
+
+        let mut tx = self.db.begin_write().await?;
+        let next_seq: (i64,) = sqlx::query_as(
+            "SELECT COALESCE(MAX(seq_no), -1) + 1 FROM task_events WHERE task_id = ?",
+        )
+        .bind(task_id)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        sqlx::query("UPDATE tasks SET plan_json = ?, updated_at = ? WHERE id = ?")
+            .bind(&plan_str)
+            .bind(&now)
+            .bind(task_id)
+            .execute(&mut *tx)
+            .await?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO task_events (
+                id, task_id, seq_no, event_type, from_status, to_status,
+                payload_json, correlation_id, created_at
+            ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?)
+            "#,
+        )
+        .bind(format!("te_{}", new_id()))
+        .bind(task_id)
+        .bind(next_seq.0)
+        .bind(event_type)
+        .bind(&plan_str)
+        .bind(correlation_id)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+
+        self.events.publish(EventEnvelope::new(
+            "task.progress_updated",
+            "agent-runtime",
+            SourceDomain::Agent,
+            task_id.to_string(),
+            correlation_id.to_string(),
+            None,
+            serde_json::json!({
+                "task_id": task_id,
+                "event_type": event_type,
+                "plan": scrubbed_plan,
+            }),
+        ));
+
+        Ok(())
+    }
+
+    pub async fn append_event(
+        &self,
+        task_id: &str,
+        event_type: &str,
+        payload: Value,
+        correlation_id: &str,
+    ) -> Result<()> {
+        let now = now_utc_iso();
+        let scrubbed = self.redactor.redact_json(&payload);
+        let payload_str = serde_json::to_string(&scrubbed)
+            .map_err(|e| CraftoriaError::Internal(format!("serialize payload: {e}")))?;
+
+        let mut tx = self.db.begin_write().await?;
+        let next_seq: (i64,) = sqlx::query_as(
+            "SELECT COALESCE(MAX(seq_no), -1) + 1 FROM task_events WHERE task_id = ?",
+        )
+        .bind(task_id)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO task_events (
+                id, task_id, seq_no, event_type, from_status, to_status,
+                payload_json, correlation_id, created_at
+            ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?)
+            "#,
+        )
+        .bind(format!("te_{}", new_id()))
+        .bind(task_id)
+        .bind(next_seq.0)
+        .bind(event_type)
+        .bind(&payload_str)
+        .bind(correlation_id)
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn clear_error_for_retry(&self, task_id: &str) -> Result<()> {
+        let now = now_utc_iso();
+        let mut tx = self.db.begin_write().await?;
+        sqlx::query("UPDATE tasks SET error_json = NULL, completed_at = NULL, updated_at = ? WHERE id = ?")
+            .bind(&now)
+            .bind(task_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn get_task(&self, task_id: &str) -> Result<Option<TaskRecord>> {
+        let row = sqlx::query(
+            r#"
+            SELECT id, session_id, agent_id, workspace_id, goal_id, parent_task_id,
+                   correlation_id, prompt_redacted, plan_json, status, iteration_count,
+                   result_summary, error_json, created_at, updated_at, completed_at
+            FROM tasks WHERE id = ?
+            "#,
+        )
+        .bind(task_id)
+        .fetch_optional(self.db.read_pool())
+        .await?;
+
+        Ok(row.map(row_to_task))
+    }
+
+    pub async fn list_tasks(
+        &self,
+        status: Option<TaskStatus>,
+        agent_id: Option<&str>,
+        workspace_id: Option<&str>,
+        session_id: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<TaskRecord>> {
+        let status_str = status.map(|s| s.as_str().to_string());
+        let capped = limit.clamp(1, 100) as i64;
+        let rows = sqlx::query(
+            r#"
+            SELECT id, session_id, agent_id, workspace_id, goal_id, parent_task_id,
+                   correlation_id, prompt_redacted, plan_json, status, iteration_count,
+                   result_summary, error_json, created_at, updated_at, completed_at
+            FROM tasks
+            WHERE (? IS NULL OR status = ?)
+              AND (? IS NULL OR agent_id = ?)
+              AND (? IS NULL OR workspace_id = ?)
+              AND (? IS NULL OR session_id = ?)
+            ORDER BY created_at DESC
+            LIMIT ?
+            "#,
+        )
+        .bind(&status_str)
+        .bind(&status_str)
+        .bind(agent_id)
+        .bind(agent_id)
+        .bind(workspace_id)
+        .bind(workspace_id)
+        .bind(session_id)
+        .bind(session_id)
+        .bind(capped)
+        .fetch_all(self.db.read_pool())
+        .await?;
+
+        Ok(rows.into_iter().map(row_to_task).collect())
+    }
+
+    pub async fn list_task_events(
+        &self,
+        task_id: &str,
+        after_seq: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<TaskEventRecord>> {
+        let exists: Option<(String,)> = sqlx::query_as("SELECT id FROM tasks WHERE id = ?")
+            .bind(task_id)
+            .fetch_optional(self.db.read_pool())
+            .await?;
+        if exists.is_none() {
+            return Err(CraftoriaError::not_found(
+                "TASK_NOT_FOUND",
+                format!("task '{task_id}' not found"),
+            ));
+        }
+
+        let capped = limit.clamp(1, 500) as i64;
+        let rows = sqlx::query(
+            r#"
+            SELECT id, task_id, seq_no, event_type, from_status, to_status,
+                   payload_json, correlation_id, causation_id, created_at
+            FROM task_events
+            WHERE task_id = ? AND (? IS NULL OR seq_no > ?)
+            ORDER BY seq_no ASC
+            LIMIT ?
+            "#,
+        )
+        .bind(task_id)
+        .bind(after_seq)
+        .bind(after_seq)
+        .bind(capped)
+        .fetch_all(self.db.read_pool())
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let p_str: String = r.get("payload_json");
+                TaskEventRecord {
+                    id: r.get("id"),
+                    task_id: r.get("task_id"),
+                    seq_no: r.get("seq_no"),
+                    event_type: r.get("event_type"),
+                    from_status: r.get("from_status"),
+                    to_status: r.get("to_status"),
+                    payload_json: serde_json::from_str(&p_str).unwrap_or(serde_json::json!({})),
+                    correlation_id: r.get("correlation_id"),
+                    causation_id: r.get("causation_id"),
+                    created_at: r.get("created_at"),
+                }
+            })
+            .collect())
+    }
+
+    /// Startup crash recovery (`K6`, `AC-K6-001`):
+    /// - Orphaned `CREATED` / `PLANNING` / `RUNNING` tasks transition cleanly to `PAUSED` (never `COMPLETED`).
+    /// - `AWAITING_APPROVAL` and `WAITING_FOR_INPUT` remain intact for user action.
+    /// - Stale `tool_executions` stuck in `running` transition to `failed`.
+    pub async fn recover_interrupted_on_startup(&self) -> Result<usize> {
+        let rows = sqlx::query(
+            "SELECT id, status, correlation_id FROM tasks WHERE status IN ('CREATED', 'PLANNING', 'RUNNING')",
+        )
+        .fetch_all(self.db.read_pool())
+        .await?;
+
+        let now = now_utc_iso();
+        let mut recovered_count = 0usize;
+
+        if !rows.is_empty() {
+            let mut tx = self.db.begin_write().await?;
+            for row in rows {
+                let task_id: String = row.get("id");
+                let from_status: String = row.get("status");
+                let corr_id: String = row.get("correlation_id");
+
+                let next_seq: (i64,) = sqlx::query_as(
+                    "SELECT COALESCE(MAX(seq_no), -1) + 1 FROM task_events WHERE task_id = ?",
+                )
+                .bind(&task_id)
+                .fetch_one(&mut *tx)
+                .await?;
+
+                sqlx::query("UPDATE tasks SET status = 'PAUSED', updated_at = ? WHERE id = ?")
+                    .bind(&now)
+                    .bind(&task_id)
+                    .execute(&mut *tx)
+                    .await?;
+
+                sqlx::query(
+                    r#"
+                    INSERT INTO task_events (
+                        id, task_id, seq_no, event_type, from_status, to_status,
+                        payload_json, correlation_id, created_at
+                    ) VALUES (?, ?, ?, 'task.recovered_paused', ?, 'PAUSED', ?, ?, ?)
+                    "#,
+                )
+                .bind(format!("te_{}", new_id()))
+                .bind(&task_id)
+                .bind(next_seq.0)
+                .bind(&from_status)
+                .bind(serde_json::json!({ "reason": "unclean_shutdown_detected" }).to_string())
+                .bind(&corr_id)
+                .bind(&now)
+                .execute(&mut *tx)
+                .await?;
+
+                recovered_count += 1;
+            }
+
+            sqlx::query(
+                "UPDATE tool_executions SET status = 'failed', error_text = 'interrupted by backend restart' WHERE status = 'running'",
+            )
+            .execute(&mut *tx)
+            .await?;
+
+            sqlx::query("UPDATE agents SET status = 'idle', updated_at = ? WHERE status = 'running'")
+                .bind(&now)
+                .execute(&mut *tx)
+                .await?;
+
+            tx.commit().await?;
+        }
+
+        Ok(recovered_count)
+    }
+}
+
+fn row_to_task(r: sqlx::sqlite::SqliteRow) -> TaskRecord {
+    let plan_str: Option<String> = r.get("plan_json");
+    let err_str: Option<String> = r.get("error_json");
+    let status_str: String = r.get("status");
+
+    TaskRecord {
+        id: r.get("id"),
+        session_id: r.get("session_id"),
+        agent_id: r.get("agent_id"),
+        workspace_id: r.get("workspace_id"),
+        goal_id: r.get("goal_id"),
+        parent_task_id: r.get("parent_task_id"),
+        correlation_id: r.get("correlation_id"),
+        prompt_redacted: r.get("prompt_redacted"),
+        plan_json: plan_str.and_then(|s| serde_json::from_str(&s).ok()),
+        status: TaskStatus::from_db(&status_str).unwrap_or(TaskStatus::Failed),
+        iteration_count: r.get::<i64, _>("iteration_count") as u32,
+        result_summary: r.get("result_summary"),
+        error_json: err_str.and_then(|s| serde_json::from_str(&s).ok()),
+        created_at: r.get("created_at"),
+        updated_at: r.get("updated_at"),
+        completed_at: r.get("completed_at"),
+    }
+}

@@ -1,0 +1,36 @@
+# Craftoria Default Runtime Configuration (L5)
+# Precedence: Compiled Defaults < TOML file < CRAFTORIA_* Env Vars < CLI Flags
+
+[server]
+host = "127.0.0.1"
+port = 8420
+deployment_mode = "local"
+require_auth = true
+allowed_origins = ["http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:8420", "http://localhost:8420"]
+max_request_body_bytes = 2097152
+
+[database]
+path = "data/craftoria.db"
+read_pool_max_connections = 8
+busy_timeout_ms = 5000
+write_queue_capacity = 256
+
+[runtime]
+max_reasoning_iterations = 25
+hard_max_reasoning_iterations = 100
+compaction_threshold_ratio = 0.75
+compaction_protected_recent_messages = 4
+default_max_output_tokens = 4096
+approval_timeout_secs = 300
+tool_output_cap_bytes = 1048576
+tool_timeout_secs = 60
+event_bus_capacity = 1024
+max_concurrent_tasks = 4
+
+[providers]
+default_timeout_secs = 60
+max_retries = 2
+retry_base_delay_ms = 250
+retry_max_delay_ms = 5000
+max_fallback_hops = 3
+allow_private_endpoints = false
