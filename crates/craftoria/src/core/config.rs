@@ -1,0 +1,199 @@
+use std::path::{Path, PathBuf};
+
+use figment::Figment;
+use figment::providers::{Env, Format, Serialized, Toml};
+use serde::{Deserialize, Serialize};
+
+use crate::core::error::{CraftoriaError, Result};
+
+/// Top-level Craftoria configuration (`L5`).
+/// Precedence: Compiled Defaults < TOML file < `CRAFTORIA_*` Env Vars < CLI Flags.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppConfig {
+    pub server: ServerConfig,
+    pub database: DatabaseConfig,
+    pub runtime: RuntimeConfig,
+    pub providers: ProvidersConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServerConfig {
+    pub host: String,
+    pub port: u16,
+    pub deployment_mode: DeploymentMode,
+    pub require_auth: bool,
+    pub allowed_origins: Vec<String>,
+    pub max_request_body_bytes: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeploymentMode {
+    Local,
+    Cloud,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DatabaseConfig {
+    pub path: PathBuf,
+    pub read_pool_max_connections: u32,
+    pub busy_timeout_ms: u64,
+    pub write_queue_capacity: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuntimeConfig {
+    pub max_reasoning_iterations: u32,
+    pub hard_max_reasoning_iterations: u32,
+    pub compaction_threshold_ratio: f64,
+    pub compaction_protected_recent_messages: usize,
+    pub default_max_output_tokens: u32,
+    pub approval_timeout_secs: u64,
+    pub tool_output_cap_bytes: usize,
+    pub tool_timeout_secs: u64,
+    pub event_bus_capacity: usize,
+    pub max_concurrent_tasks: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProvidersConfig {
+    pub default_timeout_secs: u64,
+    pub max_retries: u32,
+    pub retry_base_delay_ms: u64,
+    pub retry_max_delay_ms: u64,
+    pub max_fallback_hops: usize,
+    pub allow_private_endpoints: bool,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            server: ServerConfig {
+                host: "127.0.0.1".to_string(),
+                port: 8420,
+                deployment_mode: DeploymentMode::Local,
+                require_auth: true,
+                allowed_origins: vec![
+                    "http://127.0.0.1:5173".to_string(),
+                    "http://localhost:5173".to_string(),
+                    "http://127.0.0.1:8420".to_string(),
+                    "http://localhost:8420".to_string(),
+                ],
+                max_request_body_bytes: 2 * 1024 * 1024,
+            },
+            database: DatabaseConfig {
+                path: PathBuf::from("data/craftoria.db"),
+                read_pool_max_connections: 8,
+                busy_timeout_ms: 5000,
+                write_queue_capacity: 256,
+            },
+            runtime: RuntimeConfig {
+                max_reasoning_iterations: 25,
+                hard_max_reasoning_iterations: 100,
+                compaction_threshold_ratio: 0.75,
+                compaction_protected_recent_messages: 4,
+                default_max_output_tokens: 4096,
+                approval_timeout_secs: 300,
+                tool_output_cap_bytes: 1024 * 1024,
+                tool_timeout_secs: 60,
+                event_bus_capacity: 1024,
+                max_concurrent_tasks: 4,
+            },
+            providers: ProvidersConfig {
+                default_timeout_secs: 60,
+                max_retries: 2,
+                retry_base_delay_ms: 250,
+                retry_max_delay_ms: 5000,
+                max_fallback_hops: 3,
+                allow_private_endpoints: false,
+            },
+        }
+    }
+}
+
+impl AppConfig {
+    /// Load configuration using Figment precedence:
+    /// Compiled defaults < Optional TOML file < `CRAFTORIA_*` environment variables.
+    pub fn load(config_path: Option<&Path>) -> Result<Self> {
+        let mut figment = Figment::from(Serialized::defaults(Self::default()));
+
+        if let Some(path) = config_path {
+            if !path.exists() {
+                return Err(CraftoriaError::Config(format!(
+                    "configuration file not found: {}",
+                    path.display()
+                )));
+            }
+            figment = figment.merge(Toml::file(path));
+        } else {
+            let default_toml = Path::new("config/craftoria.default.toml");
+            if default_toml.exists() {
+                figment = figment.merge(Toml::file(default_toml));
+            }
+        }
+
+        figment = figment.merge(Env::prefixed("CRAFTORIA_").split("__"));
+
+        let mut cfg: Self = figment
+            .extract()
+            .map_err(|e| CraftoriaError::Config(format!("invalid configuration: {e}")))?;
+
+        // Security invariant (SECURITY-ARCHITECTURE Section 10.1):
+        // Binding to non-loopback or running in cloud mode always enforces authentication.
+        if cfg.server.deployment_mode == DeploymentMode::Cloud || !is_loopback_host(&cfg.server.host) {
+            cfg.server.require_auth = true;
+        }
+
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.server.port == 0 {
+            return Err(CraftoriaError::Config("server.port must be > 0".into()));
+        }
+        if self.database.read_pool_max_connections == 0 {
+            return Err(CraftoriaError::Config(
+                "database.read_pool_max_connections must be >= 1".into(),
+            ));
+        }
+        if self.database.write_queue_capacity == 0 {
+            return Err(CraftoriaError::Config(
+                "database.write_queue_capacity must be >= 1".into(),
+            ));
+        }
+        if self.runtime.max_reasoning_iterations == 0
+            || self.runtime.max_reasoning_iterations > self.runtime.hard_max_reasoning_iterations
+        {
+            return Err(CraftoriaError::Config(
+                "runtime.max_reasoning_iterations must be between 1 and hard_max_reasoning_iterations"
+                    .into(),
+            ));
+        }
+        if !(0.1..=0.95).contains(&self.runtime.compaction_threshold_ratio) {
+            return Err(CraftoriaError::Config(
+                "runtime.compaction_threshold_ratio must be in 0.1..=0.95".into(),
+            ));
+        }
+        if self.runtime.event_bus_capacity == 0 {
+            return Err(CraftoriaError::Config(
+                "runtime.event_bus_capacity must be >= 1".into(),
+            ));
+        }
+        if self.runtime.max_concurrent_tasks == 0 {
+            return Err(CraftoriaError::Config(
+                "runtime.max_concurrent_tasks must be >= 1".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<std::net::IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false)
+}
