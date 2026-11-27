@@ -34,3 +34,9 @@ retry_base_delay_ms = 250
 retry_max_delay_ms = 5000
 max_fallback_hops = 3
 allow_private_endpoints = false
+
+[skills]
+tier1_max_description_chars = 240
+max_active_skills_per_session = 4
+max_skill_file_bytes = 262144
+max_resource_bytes = 65536
