@@ -450,6 +450,7 @@ impl AgentRuntimeEngine {
         if let Some(handle) = self.steering.get_by_task(task_id).await {
             handle.cancel_token.cancel();
         }
+        self.tool_executor.cleanup_for_task(task_id).await;
 
         // Cancel pending approvals in SQLite cleanly.
         self.db_cancel_approvals(task_id).await?;
@@ -1293,6 +1294,7 @@ impl AgentRuntimeEngine {
     }
 
     async fn cancel_in_loop(&self, task: &TaskRecord) {
+        self.tool_executor.cleanup_for_task(&task.id).await;
         let _ = self.db_cancel_approvals(&task.id).await;
         let _ = self
             .tasks

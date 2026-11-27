@@ -56,6 +56,26 @@ pub async fn system_status(
         })
         .collect::<Vec<_>>();
 
+    let mcp_servers = state
+        .mcp_manager
+        .list_servers()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| {
+            serde_json::json!({
+                "id": m.id,
+                "name": m.name,
+                "transport_type": m.transport_type,
+                "trust_approved": m.trust_approved,
+                "health": m.health_status,
+                "enabled": m.enabled,
+            })
+        })
+        .collect::<Vec<_>>();
+    let active_processes = state.process_manager.active_count();
+    let active_browser_sessions = state.browser_manager.active_session_count().await;
+
     ok_json(
         serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"),
@@ -63,7 +83,10 @@ pub async fn system_status(
             "database": if db_ok { "healthy" } else { "unhealthy" },
             "write_queue_depth": state.db.write_queue_depth(),
             "active_tasks": active_tasks,
+            "active_processes": active_processes,
+            "active_browser_sessions": active_browser_sessions,
             "providers": providers,
+            "mcp_servers": mcp_servers,
         }),
         ctx.request_id,
     )
