@@ -42,6 +42,11 @@ enum Commands {
         #[arg(long, default_value = "local-cli")]
         device_name: String,
     },
+    /// Manage Craftoria skills (`C5`, `L4`)
+    Skill {
+        #[command(subcommand)]
+        action: craftoria::skills::SkillCliCommand,
+    },
 }
 
 #[tokio::main]
@@ -71,6 +76,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("Session ID:       {session_id}");
             println!("Bearer Token:     {token}");
             state.db.shutdown().await;
+        }
+        Commands::Skill { action } => {
+            let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+            let res = craftoria::skills::run_skill_cli(&state.skills, action).await;
+            state.db.shutdown().await;
+            res?;
         }
         Commands::Serve { host, port } => {
             if let Some(h) = host {

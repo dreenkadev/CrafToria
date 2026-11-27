@@ -627,6 +627,7 @@ impl AgentRuntimeEngine {
             .await;
 
         self.steering.unregister(&task.id).await;
+        self.context.unload_task_skills(&task.id).await;
         let _ = self.agents.set_status(&task.agent_id, AgentStatus::Idle).await;
         res
     }

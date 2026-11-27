@@ -30,6 +30,24 @@ pub trait SkillPort: Send + Sync {
         prompt: &str,
         max_skills: usize,
     ) -> Result<Vec<LoadedSkill>>;
+
+    /// Context-aware dynamic loading (`C2`/`C3`) scoped to active `session_id` / `task_id`.
+    async fn load_relevant_skills_for_context(
+        &self,
+        agent_id: &str,
+        _session_id: Option<&str>,
+        _task_id: Option<&str>,
+        prompt: &str,
+        max_skills: usize,
+    ) -> Result<Vec<LoadedSkill>> {
+        self.load_relevant_skills(agent_id, prompt, max_skills)
+            .await
+    }
+
+    /// Unload transient task-scoped loaded skills when task execution ends (`FR-C2-003`).
+    async fn unload_task_skills(&self, _task_id: &str) -> Result<()> {
+        Ok(())
+    }
 }
 
 #[derive(Debug, Default, Clone)]

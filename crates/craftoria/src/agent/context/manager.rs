@@ -124,7 +124,7 @@ impl ContextManager {
         {
             let index = skill_summaries
                 .iter()
-                .map(|s| format!("- {}: {}", s.name, s.description))
+                .map(|s| format!("- [{}] {}: {}", s.id, s.name, s.description))
                 .collect::<Vec<_>>()
                 .join("\n");
             system_sections.push(format!("[AVAILABLE SKILLS INDEX]\n{index}"));
@@ -132,7 +132,13 @@ impl ContextManager {
 
         if let Ok(loaded_skills) = self
             .skills
-            .load_relevant_skills(input.agent_id, input.current_prompt, 2)
+            .load_relevant_skills_for_context(
+                input.agent_id,
+                input.session_id,
+                Some(input.task_id),
+                input.current_prompt,
+                2,
+            )
             .await
             && !loaded_skills.is_empty()
         {
@@ -400,6 +406,10 @@ impl ContextManager {
             available_input_budget: available_budget,
             compacted_this_turn,
         })
+    }
+
+    pub async fn unload_task_skills(&self, task_id: &str) {
+        let _ = self.skills.unload_task_skills(task_id).await;
     }
 }
 

@@ -6,6 +6,7 @@ pub mod memory;
 pub mod openai_compat;
 pub mod providers;
 pub mod sessions;
+pub mod skills;
 pub mod tasks;
 pub mod tools;
 pub mod ws;
@@ -128,6 +129,21 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/api/v1/memories/{id}",
             patch(forward_memory_route).delete(forward_memory_route),
+        )
+        // Skills System (`C1`–`C6`, `M1`, Group H)
+        .route(
+            "/api/v1/skills",
+            get(skills::list_skills).post(skills::create_skill),
+        )
+        .route(
+            "/api/v1/skills/{id}",
+            get(skills::get_skill)
+                .patch(skills::update_skill)
+                .delete(skills::delete_skill),
+        )
+        .route(
+            "/api/v1/skills/{id}/validate",
+            post(skills::validate_skill),
         )
         // Providers & Models (`A6`, `A7`, `L2`)
         .route(
