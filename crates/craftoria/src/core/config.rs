@@ -14,6 +14,42 @@ pub struct AppConfig {
     pub database: DatabaseConfig,
     pub runtime: RuntimeConfig,
     pub providers: ProvidersConfig,
+    #[serde(default)]
+    pub tools: ToolsConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToolsConfig {
+    pub allow_private_network: bool,
+    pub max_concurrent_processes: usize,
+    pub max_process_memory_bytes: Option<u64>,
+    pub web_fetch_max_bytes: usize,
+    pub web_timeout_secs: u64,
+    pub search_provider: String,
+    pub search_endpoint: Option<String>,
+    pub browser_driver_url: Option<String>,
+    pub browser_binary: Option<String>,
+    pub artifacts_dir: Option<PathBuf>,
+    pub mcp_request_timeout_secs: u64,
+}
+
+impl Default for ToolsConfig {
+    fn default() -> Self {
+        Self {
+            allow_private_network: false,
+            max_concurrent_processes: 4,
+            max_process_memory_bytes: None,
+            web_fetch_max_bytes: 2 * 1024 * 1024,
+            web_timeout_secs: 30,
+            search_provider: "duckduckgo".to_string(),
+            search_endpoint: None,
+            browser_driver_url: None,
+            browser_binary: None,
+            artifacts_dir: None,
+            mcp_request_timeout_secs: 30,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -107,6 +143,7 @@ impl Default for AppConfig {
                 max_fallback_hops: 3,
                 allow_private_endpoints: false,
             },
+            tools: ToolsConfig::default(),
         }
     }
 }
@@ -183,6 +220,16 @@ impl AppConfig {
         if self.runtime.max_concurrent_tasks == 0 {
             return Err(CraftoriaError::Config(
                 "runtime.max_concurrent_tasks must be >= 1".into(),
+            ));
+        }
+        if self.tools.max_concurrent_processes == 0 {
+            return Err(CraftoriaError::Config(
+                "tools.max_concurrent_processes must be >= 1".into(),
+            ));
+        }
+        if self.tools.web_fetch_max_bytes == 0 {
+            return Err(CraftoriaError::Config(
+                "tools.web_fetch_max_bytes must be >= 1".into(),
             ));
         }
         Ok(())
