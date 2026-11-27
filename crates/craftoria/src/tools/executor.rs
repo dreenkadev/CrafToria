@@ -5,9 +5,9 @@ use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::domain::ExecutionPlan;
-use crate::core::error::Result;
+use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::{new_id, now_utc_iso};
-use crate::core::types::{SourceDomain, ToolExecutionStatus};
+use crate::core::types::{RiskTier, SourceDomain, ToolExecutionStatus};
 use crate::events::{EventBus, EventEnvelope};
 use crate::security::approvals::{ApprovalDecision, ApprovalService};
 use crate::security::audit::{AuditEntry, AuditLogger};
@@ -15,7 +15,10 @@ use crate::security::permissions::{PermissionDecision, PermissionEvaluator};
 use crate::security::prompt_guard::wrap_untrusted_content;
 use crate::security::redaction::SecretRedactor;
 use crate::storage::{Database, insert_outbox_event};
+use crate::tools::browser::BrowserManager;
+use crate::tools::process::ProcessManager;
 use crate::tools::registry::{ToolContext, ToolRegistry};
+use crate::tools::terminal::inspect_invocation_risk;
 
 /// Runtime control side-channel returned by built-in coordination tools (`ask_user`, `update_plan`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,6 +57,8 @@ pub struct ToolExecutor {
     tool_timeout: Duration,
     approval_timeout: Duration,
     output_cap_bytes: usize,
+    processes: Option<ProcessManager>,
+    browser: Option<BrowserManager>,
 }
 
 impl ToolExecutor {
@@ -81,6 +86,28 @@ impl ToolExecutor {
             tool_timeout,
             approval_timeout,
             output_cap_bytes,
+            processes: None,
+            browser: None,
+        }
+    }
+
+    pub fn with_managers(
+        mut self,
+        processes: ProcessManager,
+        browser: BrowserManager,
+    ) -> Self {
+        self.processes = Some(processes);
+        self.browser = Some(browser);
+        self
+    }
+
+    /// Clean up live `D4` processes and `D6` browser sessions owned by a cancelled/finished task (`M4`).
+    pub async fn cleanup_for_task(&self, task_id: &str) {
+        if let Some(pm) = &self.processes {
+            let _ = pm.kill_for_task(task_id).await;
+        }
+        if let Some(bm) = &self.browser {
+            let _ = bm.close_for_task(task_id).await;
         }
     }
 
@@ -99,6 +126,21 @@ impl ToolExecutor {
 
         // 1. Registry lookup (`D1`)
         let Some(tool_def) = self.registry.get_by_name(tool_name).await? else {
+            let _ = self
+                .audit
+                .record(AuditEntry {
+                    actor_type: "agent".to_string(),
+                    actor_id: Some(ctx.agent_id.clone()),
+                    action: "tool_call".to_string(),
+                    target_resource: format!("tool:{tool_name}"),
+                    outcome: "deny".to_string(),
+                    metadata: serde_json::json!({
+                        "task_id": ctx.task_id,
+                        "reason": "unknown_tool",
+                    }),
+                    correlation_id: Some(ctx.correlation_id.clone()),
+                })
+                .await;
             return Ok(ToolExecutionOutcome {
                 call_id: call_id.to_string(),
                 tool_name: tool_name.to_string(),
@@ -140,7 +182,13 @@ impl ToolExecutor {
 
         // 2. JSON Schema validation (`M7`, `FR-A3-001`, `AC-A3-003`)
         if let Err(errors) = self.registry.validate_arguments(&tool_def, &arguments) {
-            let err_summary = format!("argument schema validation failed: {}", errors.join("; "));
+            let err_summary = self
+                .redactor
+                .redact_str(&format!("argument schema validation failed: {}", errors.join("; ")));
+            let redacted_errors: Vec<String> = errors
+                .iter()
+                .map(|e| self.redactor.redact_str(e))
+                .collect();
             let exec_id = format!("tx_{}", new_id());
             self.insert_execution_row(
                 &exec_id,
@@ -161,7 +209,7 @@ impl ToolExecutor {
                 cancelled: false,
                 output_for_model: serde_json::json!({
                     "error": "invalid_arguments",
-                    "validation_errors": errors,
+                    "validation_errors": redacted_errors,
                     "retryable": false
                 })
                 .to_string(),
@@ -169,12 +217,47 @@ impl ToolExecutor {
             });
         }
 
-        // 3. Deterministic policy evaluation (`I1`, `I2`, `D9`, `FR-A3-002`)
+        // 3. Dynamic argument risk escalation (`D3`/`D6`/`I6`) + Deterministic policy (`I1`, `I2`, `D9`)
+        let dynamic_risk = match inspect_invocation_risk(
+            tool_name,
+            &arguments,
+            ctx.workspace_root.as_deref(),
+        ) {
+            Ok(r) => r,
+            Err(err) => {
+                let reason = err.client_message();
+                self.record_denied_execution(
+                    ctx,
+                    &tool_def.id,
+                    tool_name,
+                    &scrubbed_args_str,
+                    &reason,
+                )
+                .await?;
+                return Ok(ToolExecutionOutcome {
+                    call_id: call_id.to_string(),
+                    tool_name: tool_name.to_string(),
+                    succeeded: false,
+                    cancelled: false,
+                    output_for_model: serde_json::json!({
+                        "error": "permission_denied",
+                        "reason": self.redactor.redact_str(&reason),
+                        "retryable": false
+                    })
+                    .to_string(),
+                    control_signal: None,
+                });
+            }
+        };
+        let effective_risk_tier = dynamic_risk
+            .map(|dyn_t| max_risk_tier(tool_def.risk_tier, dyn_t))
+            .unwrap_or(tool_def.risk_tier);
+
         let profile = self.permissions.load_profile(permission_profile_id).await?;
         let decision = self.permissions.evaluate(
             profile.as_ref(),
             tool_name,
-            tool_def.risk_tier,
+            effective_risk_tier,
             tool_def.is_read_only,
         );
 
@@ -248,6 +331,14 @@ impl ToolExecutor {
 
                 let decision_res = tokio::select! {
                     _ = cancel.cancelled() => {
+                        let _ = self.finish_execution_row(
+                            &exec_id,
+                            ToolExecutionStatus::Denied,
+                            None,
+                            Some("cancelled while awaiting approval"),
+                            0,
+                        )
+                        .await;
                         return Ok(ToolExecutionOutcome {
                             call_id: call_id.to_string(),
                             tool_name: tool_name.to_string(),
@@ -288,6 +379,14 @@ impl ToolExecutor {
                             .await?;
                     }
                     Ok(ApprovalDecision::Denied) | Err(_) => {
+                        self.finish_execution_row(
+                            &exec_id,
+                            ToolExecutionStatus::Denied,
+                            None,
+                            Some("approval denied"),
+                            0,
+                        )
+                        .await?;
                         return Ok(ToolExecutionOutcome {
                             call_id: call_id.to_string(),
                             tool_name: tool_name.to_string(),
@@ -426,13 +525,13 @@ impl ToolExecutor {
                     control_signal: None,
                 })
             }
-            Ok(Err(err)) => {
-                let redacted_err = self.redactor.redact_str(&err.client_message());
+            Ok(Err(CraftoriaError::ProviderTimeout(msg))) => {
+                let redacted_msg = self.redactor.redact_str(&msg);
                 self.finish_execution_row(
                     &exec_id,
-                    ToolExecutionStatus::Failed,
+                    ToolExecutionStatus::TimedOut,
                     None,
-                    Some(&redacted_err),
+                    Some(&redacted_msg),
                     duration_ms,
                 )
                 .await?;
@@ -446,7 +545,7 @@ impl ToolExecutor {
                     serde_json::json!({
                         "task_id": ctx.task_id,
                         "tool_name": tool_name,
-                        "status": "failed",
+                        "status": "timed_out",
                     }),
                 ));
                 Ok(ToolExecutionOutcome {
@@ -455,7 +554,81 @@ impl ToolExecutor {
                     succeeded: false,
                     cancelled: false,
                     output_for_model: serde_json::json!({
-                        "error": "tool_execution_failed",
+                        "error": "tool_timed_out",
+                        "message": redacted_msg,
+                        "retryable": false
+                    })
+                    .to_string(),
+                    control_signal: None,
+                })
+            }
+            Ok(Err(err)) => {
+                let is_security_denial = matches!(err, CraftoriaError::Forbidden { .. });
+                let redacted_err = self.redactor.redact_str(&err.client_message());
+                let final_status = if is_security_denial {
+                    ToolExecutionStatus::Denied
+                } else {
+                    ToolExecutionStatus::Failed
+                };
+                self.finish_execution_row(
+                    &exec_id,
+                    final_status,
+                    None,
+                    Some(&redacted_err),
+                    duration_ms,
+                )
+                .await?;
+                if is_security_denial {
+                    let _ = self
+                        .audit
+                        .record(AuditEntry {
+                            actor_type: "agent".to_string(),
+                            actor_id: Some(ctx.agent_id.clone()),
+                            action: "security_policy_violation".to_string(),
+                            target_resource: format!("tool:{tool_name}"),
+                            outcome: "deny".to_string(),
+                            metadata: serde_json::json!({
+                                "task_id": ctx.task_id,
+                                "reason": redacted_err,
+                            }),
+                            correlation_id: Some(ctx.correlation_id.clone()),
+                        })
+                        .await;
+                    self.events.publish(EventEnvelope::new(
+                        "security.policy_denied",
+                        "security-svc",
+                        SourceDomain::Security,
+                        exec_id.clone(),
+                        ctx.correlation_id.clone(),
+                        None,
+                        serde_json::json!({
+                            "task_id": ctx.task_id,
+                            "agent_id": ctx.agent_id,
+                            "tool_name": tool_name,
+                            "reason": redacted_err,
+                        }),
+                    ));
+                }
+                self.events.publish(EventEnvelope::new(
+                    "tool.execution_failed",
+                    "tool-svc",
+                    SourceDomain::Agent,
+                    exec_id,
+                    ctx.correlation_id.clone(),
+                    None,
+                    serde_json::json!({
+                        "task_id": ctx.task_id,
+                        "tool_name": tool_name,
+                        "status": final_status.as_str(),
+                    }),
+                ));
+                Ok(ToolExecutionOutcome {
+                    call_id: call_id.to_string(),
+                    tool_name: tool_name.to_string(),
+                    succeeded: false,
+                    cancelled: false,
+                    output_for_model: serde_json::json!({
+                        "error": if is_security_denial { "permission_denied" } else { "tool_execution_failed" },
                         "message": redacted_err,
                         "retryable": false
                     })
@@ -464,8 +637,9 @@ impl ToolExecutor {
                 })
             }
             Ok(Ok(out)) => {
-                let capped = cap_utf8(&out.content, self.output_cap_bytes);
-                let redacted_output = self.redactor.redact_str(&capped);
+                // Redact BEFORE capping so secrets straddling `output_cap_bytes` cannot leak partial prefixes (`AC-D11-001`).
+                let redacted_full = self.redactor.redact_str(&out.content);
+                let redacted_output = cap_utf8(&redacted_full, self.output_cap_bytes);
                 self.finish_execution_row(
                     &exec_id,
                     ToolExecutionStatus::Succeeded,
@@ -656,6 +830,16 @@ impl ToolExecutor {
         tx.commit().await?;
         Ok(())
     }
+}
+
+fn max_risk_tier(a: RiskTier, b: RiskTier) -> RiskTier {
+    let rank = |t: RiskTier| match t {
+        RiskTier::Low => 0,
+        RiskTier::Medium => 1,
+        RiskTier::High => 2,
+        RiskTier::Prohibited => 3,
+    };
+    if rank(b) > rank(a) { b } else { a }
 }
 
 fn cap_utf8(s: &str, max_bytes: usize) -> String {
