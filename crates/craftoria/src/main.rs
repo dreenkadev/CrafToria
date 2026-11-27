@@ -103,6 +103,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     shutdown_signal().await;
                     info!("shutdown signal received; cancelling active tasks and checkpointing WAL");
                     state_shutdown.runtime.steering().cancel_all().await;
+                    state_shutdown.shutdown_tools().await;
                 })
                 .await?;
 

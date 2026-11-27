@@ -146,11 +146,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/api/v1/models",
             get(providers::list_models).post(providers::register_model),
         )
-        // Tools & Execution Logs (`D1`, `D10`, `D11`, `M7`)
+        // Tools, MCP, Process Management & Execution Logs (`D1`, `D4`, `D7`, `D8`, `D10`, `D11`, `M7`)
         .route(
             "/api/v1/tools",
             get(tools::list_tools).post(tools::register_tool),
         )
+        .route("/api/v1/tools/{id}", patch(tools::update_tool))
+        .route(
+            "/api/v1/mcp-servers",
+            get(tools::list_mcp_servers).post(tools::create_mcp_server),
+        )
+        .route("/api/v1/mcp-servers/{id}", patch(tools::update_mcp_server))
+        .route("/api/v1/processes", get(tools::list_processes))
+        .route("/api/v1/processes/{id}/kill", post(tools::kill_process))
         .route("/api/v1/tool-executions", get(tools::list_tool_executions))
         // Approvals, Permission Profiles & Audit (`I1`–`I3`, `I7`)
         .route("/api/v1/approvals", get(approvals::list_approvals))

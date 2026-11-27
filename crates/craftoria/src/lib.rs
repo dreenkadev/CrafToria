@@ -37,9 +37,12 @@ use crate::security::{
     SecretRedactor, SecretStore,
 };
 use crate::storage::{Database, SqliteStorage};
-use crate::tools::{ToolExecutor, ToolRegistry, register_builtin_tools};
+use crate::tools::{
+    BrowserManager, ExecutionLogService, McpManager, ProcessManager, SsrfPolicy, ToolExecutor,
+    ToolRegistry, register_category_d_tools, reload_persisted_custom_tools,
+};
 
-/// Shared modular-monolith application state holding all Category A and Category B services and ports.
+/// Shared modular-monolith application state holding all Category A, Category B, and Category D services.
 pub struct AppState {
     pub config: AppConfig,
     pub started_at: Instant,
@@ -56,6 +59,11 @@ pub struct AppState {
     pub history: ConversationHistoryService,
     pub memory: MemoryService,
     pub tools_registry: ToolRegistry,
+    pub process_manager: ProcessManager,
+    pub ssrf_policy: SsrfPolicy,
+    pub browser_manager: BrowserManager,
+    pub mcp_manager: McpManager,
+    pub execution_logs: ExecutionLogService,
     pub providers_registry: ProviderRegistry,
     pub adapter_registry: AdapterRegistry,
     pub provider_router: ProviderRouter,
@@ -117,7 +125,52 @@ impl AppState {
         let history = ConversationHistoryService::new(msg_repo, events.clone(), redactor.clone());
 
         let tools_registry = ToolRegistry::new(db.clone(), permissions.clone());
-        register_builtin_tools(&tools_registry);
+        let ssrf_policy = SsrfPolicy::with_allow_private(config.tools.allow_private_network);
+        let process_manager = ProcessManager::new(
+            config.tools.max_concurrent_processes,
+            config.runtime.tool_output_cap_bytes,
+            config.tools.max_process_memory_bytes,
+            redactor.clone(),
+        );
+        let browser_manager = BrowserManager::new(
+            db.clone(),
+            ssrf_policy.clone(),
+            config.tools.browser_driver_url.clone(),
+            config.tools.browser_binary.clone(),
+            config.tools.artifacts_dir.clone(),
+        );
+        register_category_d_tools(
+            &tools_registry,
+            &config.tools,
+            &process_manager,
+            &ssrf_policy,
+            &browser_manager,
+            config.runtime.tool_timeout_secs,
+        );
+        let _reloaded_custom = reload_persisted_custom_tools(
+            &db,
+            &tools_registry,
+            &process_manager,
+            &ssrf_policy,
+            &secrets,
+            &redactor,
+            config.runtime.tool_timeout_secs,
+        )
+        .await?;
+
+        let mcp_manager = McpManager::new(
+            db.clone(),
+            tools_registry.clone(),
+            process_manager.clone(),
+            ssrf_policy.clone(),
+            secrets.clone(),
+            redactor.clone(),
+            audit.clone(),
+            events.clone(),
+            Duration::from_secs(config.tools.mcp_request_timeout_secs),
+        );
+        let _ = mcp_manager.connect_enabled_servers().await;
+        let execution_logs = ExecutionLogService::new(db.clone());
 
         let tool_executor = ToolExecutor::new(
             db.clone(),
@@ -130,7 +183,8 @@ impl AppState {
             Duration::from_secs(config.runtime.tool_timeout_secs),
             Duration::from_secs(config.runtime.approval_timeout_secs),
             config.runtime.tool_output_cap_bytes,
-        );
+        )
+        .with_managers(process_manager.clone(), browser_manager.clone());
 
         let providers_registry = ProviderRegistry::new(
             db.clone(),
@@ -215,6 +269,11 @@ impl AppState {
             history,
             memory: memory_service,
             tools_registry,
+            process_manager,
+            ssrf_policy,
+            browser_manager,
+            mcp_manager,
+            execution_logs,
             providers_registry,
             adapter_registry,
             provider_router,
@@ -226,5 +285,12 @@ impl AppState {
 
     pub fn router(self: &Arc<Self>) -> Router {
         api::build_router(self.clone())
+    }
+
+    /// Gracefully terminate all active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`).
+    pub async fn shutdown_tools(&self) {
+        self.mcp_manager.shutdown_all().await;
+        let _ = self.browser_manager.close_all().await;
+        let _ = self.process_manager.kill_all().await;
     }
 }
