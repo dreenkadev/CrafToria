@@ -947,6 +947,10 @@ impl ToolHandler for ProcessSpawnTool {
         "process_spawn"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: ProcessSpawnArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -988,6 +992,10 @@ impl ToolHandler for ProcessListTool {
         "process_list"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: ProcessListArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -1020,6 +1028,10 @@ fn default_tail_bytes() -> usize {
 impl ToolHandler for ProcessOutputTool {
     fn name(&self) -> &str {
         "process_output"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
     }
 
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
@@ -1063,6 +1075,10 @@ impl ToolHandler for ProcessInputTool {
         "process_input"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: ProcessInputArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -1102,6 +1118,10 @@ struct ProcessKillArgs {
 impl ToolHandler for ProcessKillTool {
     fn name(&self) -> &str {
         "process_kill"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
     }
 
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {

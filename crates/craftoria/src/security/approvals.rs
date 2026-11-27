@@ -321,7 +321,57 @@ impl ApprovalService {
 
         let task_id: String = row.get("task_id");
         let tool_exec_id: Option<String> = row.get("tool_execution_id");
+        let action_type: String = row.get("action_type");
+        let payload_str: String = row.get("payload_redacted_json");
+        let payload_json = serde_json::from_str(&payload_str).unwrap_or(serde_json::json!({}));
         let scrubbed_note = note.map(|n| self.redactor.redact_str(n));
+
+        if action_type == "skill_activation"
+            && let Some(skill_id) = payload_json.get("skill_id").and_then(|v| v.as_str())
+        {
+            match decision {
+                ApprovalDecision::Approved => {
+                    let skill_row = sqlx::query("SELECT validation_status FROM skills WHERE id = ?")
+                        .bind(skill_id)
+                        .fetch_optional(&mut *tx)
+                        .await?
+                        .ok_or_else(|| {
+                            CraftoriaError::not_found(
+                                "SKILL_NOT_FOUND",
+                                format!("skill '{skill_id}' referenced by approval not found"),
+                            )
+                        })?;
+                    let val_status: String = skill_row.get("validation_status");
+                    if val_status != "valid" {
+                        return Err(CraftoriaError::validation(
+                            "SKILL_NOT_VALIDATED",
+                            format!("cannot approve skill '{skill_id}' while validation_status is '{val_status}'"),
+                        ));
+                    }
+                    let auto_enable = payload_json
+                        .get("auto_enable")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true);
+                    sqlx::query(
+                        "UPDATE skills SET approval_status = 'approved', enabled = CASE WHEN ? THEN 1 ELSE enabled END, updated_at = ? WHERE id = ?",
+                    )
+                    .bind(if auto_enable { 1i64 } else { 0i64 })
+                    .bind(&now)
+                    .bind(skill_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                ApprovalDecision::Denied => {
+                    sqlx::query(
+                        "UPDATE skills SET approval_status = 'rejected', enabled = 0, updated_at = ? WHERE id = ?",
+                    )
+                    .bind(&now)
+                    .bind(skill_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            }
+        }
 
         sqlx::query(
             "UPDATE approvals SET status = ?, decision_note = ?, decided_at = ? WHERE id = ?",
@@ -427,14 +477,11 @@ impl ApprovalService {
 
         self.events.publish(decided_evt);
 
-        let payload_str: String = row.get("payload_redacted_json");
-        let payload_json = serde_json::from_str(&payload_str).unwrap_or(serde_json::json!({}));
-
         Ok(ApprovalRecord {
             id: row.get("id"),
             task_id,
             tool_execution_id: tool_exec_id,
-            action_type: row.get("action_type"),
+            action_type,
             risk_tier: row.get("risk_tier"),
             summary: row.get("summary"),
             payload_redacted_json: payload_json,

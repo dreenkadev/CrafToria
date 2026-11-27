@@ -123,6 +123,10 @@ impl ToolHandler for ReadFileTool {
         "read_file"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: ReadFileArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -207,6 +211,10 @@ fn default_max_list_entries() -> usize {
 impl ToolHandler for ListDirTool {
     fn name(&self) -> &str {
         "list_dir"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
     }
 
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
@@ -316,6 +324,10 @@ impl ToolHandler for WriteFileTool {
         "write_file"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: WriteFileArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -361,6 +373,10 @@ struct EditFileArgs {
 impl ToolHandler for EditFileTool {
     fn name(&self) -> &str {
         "edit_file"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
     }
 
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
@@ -452,6 +468,10 @@ fn default_max_search_results() -> usize {
 impl ToolHandler for SearchFilesTool {
     fn name(&self) -> &str {
         "search_files"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
     }
 
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
@@ -613,6 +633,10 @@ impl ToolHandler for MoveFileTool {
         "move_file"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: MoveFileArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -696,6 +720,10 @@ struct DeleteFileArgs {
 impl ToolHandler for DeleteFileTool {
     fn name(&self) -> &str {
         "delete_file"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
     }
 
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {

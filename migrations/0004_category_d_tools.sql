@@ -9,7 +9,7 @@ SET rules_json = '{"allow":["read_file","list_dir","search_files","git_status","
 WHERE id = 'prof_restricted' AND is_builtin = 1;
 
 UPDATE permission_profiles
-SET rules_json = '{"allow":["read_file","list_dir","search_files","write_file","edit_file","patch_file","move_file","delete_file","git_status","git_diff","git_commit","web_fetch","web_search","terminal","process_spawn","process_list","process_output","process_input","process_kill","browser_navigate","browser_interact","browser_extract","browser_screenshot","browser_close","discover_tools","ask_user","update_plan"],"deny":[]}',
+SET rules_json = '{"allow":["read_file","list_dir","search_files","write_file","edit_file","patch_file","move_file","delete_file","git_status","git_diff","git_commit","web_fetch","web_search","terminal","process_spawn","process_list","process_output","process_input","process_kill","browser_navigate","browser_interact","browser_extract","browser_screenshot","browser_close","discover_tools","skill_discover","skill_load","skill_unload","skill_read_resource","ask_user","update_plan"],"deny":[]}',
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = 'prof_standard' AND is_builtin = 1;
 

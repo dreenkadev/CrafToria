@@ -7,6 +7,7 @@ pub mod memory;
 pub mod observability;
 pub mod providers;
 pub mod security;
+pub mod skills;
 pub mod storage;
 pub mod tools;
 
@@ -24,7 +25,7 @@ use crate::agent::session::{SessionRepository, SessionService};
 use crate::agent::AgentRepository;
 use crate::api::extractors::IdempotencyCache;
 use crate::contracts::{
-    MemoryPort, SkillPort, SqliteSkillPort, SqliteWorkspacePort, WorkspacePort,
+    MemoryPort, SkillPort, SqliteWorkspacePort, WorkspacePort,
 };
 use crate::core::{AppConfig, Result};
 use crate::events::EventBus;
@@ -36,13 +37,14 @@ use crate::security::{
     ApprovalService, AuditLogger, AuthService, InMemorySecretStore, PermissionEvaluator,
     SecretRedactor, SecretStore,
 };
+use crate::skills::{SkillPortAdapter, SkillService, register_skill_tools};
 use crate::storage::{Database, SqliteStorage};
 use crate::tools::{
     BrowserManager, ExecutionLogService, McpManager, ProcessManager, SsrfPolicy, ToolExecutor,
     ToolRegistry, register_category_d_tools, reload_persisted_custom_tools,
 };
 
-/// Shared modular-monolith application state holding all Category A, Category B, and Category D services.
+/// Shared modular-monolith application state holding all Category A, B, C, and D services and ports.
 pub struct AppState {
     pub config: AppConfig,
     pub started_at: Instant,
@@ -58,6 +60,7 @@ pub struct AppState {
     pub sessions: SessionService,
     pub history: ConversationHistoryService,
     pub memory: MemoryService,
+    pub skills: SkillService,
     pub tools_registry: ToolRegistry,
     pub process_manager: ProcessManager,
     pub ssrf_policy: SsrfPolicy,
@@ -111,19 +114,18 @@ impl AppState {
         let memory: Arc<dyn MemoryPort> = ports
             .memory
             .unwrap_or_else(|| Arc::new(MemoryPortAdapter::new(Arc::new(memory_service.clone()))));
-        let skills: Arc<dyn SkillPort> = ports
-            .skills
-            .unwrap_or_else(|| Arc::new(SqliteSkillPort::new(db.clone())));
+        let agents = AgentRepository::new(db.clone());
         let workspaces: Arc<dyn WorkspacePort> = ports
             .workspaces
             .unwrap_or_else(|| Arc::new(SqliteWorkspacePort::new(db.clone())));
 
-        let agents = AgentRepository::new(db.clone());
         let session_repo = SessionRepository::new(db.clone());
         let sessions = SessionService::new(session_repo, events.clone(), redactor.clone());
         let msg_repo = MessageRepository::new(db.clone());
         let history = ConversationHistoryService::new(msg_repo, events.clone(), redactor.clone());
 
+        // Initialize Tool Registry (`D1`), built-in/custom/MCP tool registrations (`D2`–`D10`)
+        // before SkillService & SkillValidator (`C6`) so tool lookups see all active tools.
         let tools_registry = ToolRegistry::new(db.clone(), permissions.clone());
         let ssrf_policy = SsrfPolicy::with_allow_private(config.tools.allow_private_network);
         let process_manager = ProcessManager::new(
@@ -171,6 +173,21 @@ impl AppState {
         );
         let _ = mcp_manager.connect_enabled_servers().await;
         let execution_logs = ExecutionLogService::new(db.clone());
+
+        let skills_service = SkillService::new(
+            db.clone(),
+            agents.clone(),
+            permissions.clone(),
+            audit.clone(),
+            redactor.clone(),
+            events.clone(),
+            config.effective_skills_dir(),
+            &config.skills,
+        );
+        register_skill_tools(&tools_registry, skills_service.clone());
+        let skills: Arc<dyn SkillPort> = ports
+            .skills
+            .unwrap_or_else(|| Arc::new(SkillPortAdapter::new(skills_service.clone())));
 
         let tool_executor = ToolExecutor::new(
             db.clone(),
@@ -268,6 +285,7 @@ impl AppState {
             sessions,
             history,
             memory: memory_service,
+            skills: skills_service,
             tools_registry,
             process_manager,
             ssrf_policy,

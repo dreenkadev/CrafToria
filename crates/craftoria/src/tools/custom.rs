@@ -496,16 +496,22 @@ pub async fn reload_persisted_custom_tools(
         let cfg_val: serde_json::Value = serde_json::from_str(&cfg_raw).unwrap_or_default();
         match parse_and_validate_custom_handler(&cfg_val) {
             Ok(Some(spec)) => {
-                registry.register_handler(Arc::new(CustomToolHandler {
-                    name,
-                    spec,
-                    processes: processes.clone(),
-                    ssrf: ssrf.clone(),
-                    secrets: secrets.clone(),
-                    redactor: redactor.clone(),
-                    default_timeout_secs,
-                }));
-                loaded += 1;
+                if let Err(err) = registry.register_external_handler(
+                    "custom",
+                    Arc::new(CustomToolHandler {
+                        name: name.clone(),
+                        spec,
+                        processes: processes.clone(),
+                        ssrf: ssrf.clone(),
+                        secrets: secrets.clone(),
+                        redactor: redactor.clone(),
+                        default_timeout_secs,
+                    }),
+                ) {
+                    warn!(tool = %name, error = %err, "skipping persisted custom tool shadowing built-in tool");
+                } else {
+                    loaded += 1;
+                }
             }
             Ok(None) => {}
             Err(err) => {

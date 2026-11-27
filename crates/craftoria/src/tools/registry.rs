@@ -38,6 +38,10 @@ pub const BUILTIN_TOOL_NAMES: &[&str] = &[
     "browser_screenshot",
     "browser_close",
     "discover_tools",
+    "skill_discover",
+    "skill_load",
+    "skill_unload",
+    "skill_read_resource",
     "git_status",
     "git_diff",
     "git_commit",
@@ -158,6 +162,9 @@ pub struct ToolDiscoveryFilter {
 #[async_trait]
 pub trait ToolHandler: Send + Sync {
     fn name(&self) -> &str;
+    fn is_builtin(&self) -> bool {
+        false
+    }
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput>;
 }
 
@@ -187,13 +194,73 @@ impl ToolRegistry {
         &self.permissions
     }
 
-    pub fn register_handler(&self, handler: Arc<dyn ToolHandler>) {
+    /// Register a runtime handler in memory, refusing non-built-in attempts to shadow built-in tools (`AC-D1-001`).
+    pub fn try_register_handler(&self, handler: Arc<dyn ToolHandler>) -> Result<()> {
+        let name = handler.name().to_string();
         let mut guard = self.handlers.write().expect("tool handler lock poisoned");
-        guard.insert(handler.name().to_string(), handler);
+        if !handler.is_builtin() {
+            if BUILTIN_TOOL_NAMES.contains(&name.as_str()) {
+                return Err(CraftoriaError::forbidden(
+                    "BUILTIN_SHADOWING_FORBIDDEN",
+                    format!("tool name '{name}' is reserved for a built-in tool"),
+                ));
+            }
+            if let Some(existing) = guard.get(&name)
+                && existing.is_builtin()
+            {
+                return Err(CraftoriaError::forbidden(
+                    "BUILTIN_SHADOWING_FORBIDDEN",
+                    format!("tool name '{name}' is owned by a built-in tool"),
+                ));
+            }
+        }
+        guard.insert(name, handler);
+        Ok(())
+    }
+
+    pub fn register_handler(&self, handler: Arc<dyn ToolHandler>) {
+        if let Err(err) = self.try_register_handler(handler) {
+            tracing::warn!(error = %err, "refused in-memory tool handler registration");
+        }
+    }
+
+    /// Register an external (`custom`, `mcp`, `plugin`) runtime handler with explicit anti-shadowing enforcement (`AC-D1-001`).
+    pub fn register_external_handler(
+        &self,
+        source_type: &str,
+        handler: Arc<dyn ToolHandler>,
+    ) -> Result<()> {
+        let name = handler.name();
+        if source_type != "builtin" {
+            if BUILTIN_TOOL_NAMES.contains(&name) {
+                return Err(CraftoriaError::forbidden(
+                    "BUILTIN_SHADOWING_FORBIDDEN",
+                    format!("tool name '{name}' is reserved for a built-in tool"),
+                ));
+            }
+            let guard = self.handlers.read().expect("tool handler lock poisoned");
+            if let Some(existing) = guard.get(name)
+                && existing.is_builtin()
+            {
+                return Err(CraftoriaError::forbidden(
+                    "BUILTIN_SHADOWING_FORBIDDEN",
+                    format!("tool name '{name}' is owned by a built-in tool"),
+                ));
+            }
+        }
+        self.try_register_handler(handler)
     }
 
     pub fn unregister_handler(&self, name: &str) {
+        if BUILTIN_TOOL_NAMES.contains(&name) {
+            tracing::warn!(tool = %name, "refused to unregister built-in tool handler");
+            return;
+        }
         let mut guard = self.handlers.write().expect("tool handler lock poisoned");
+        if guard.get(name).is_some_and(|h| h.is_builtin()) {
+            tracing::warn!(tool = %name, "refused to unregister built-in tool handler");
+            return;
+        }
         guard.remove(name);
     }
 
@@ -321,7 +388,11 @@ impl ToolRegistry {
         tx.commit().await?;
 
         if let Some(h) = handler {
-            self.register_handler(h);
+            if input.source_type == "builtin" {
+                self.try_register_handler(h)?;
+            } else {
+                self.register_external_handler(&input.source_type, h)?;
+            }
         }
 
         self.get_by_id(&id)
@@ -627,6 +698,10 @@ struct DiscoverToolsArgs {
 impl ToolHandler for DiscoverToolsTool {
     fn name(&self) -> &str {
         "discover_tools"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
     }
 
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {

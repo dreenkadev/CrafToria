@@ -189,6 +189,10 @@ impl ToolHandler for TerminalTool {
         "terminal"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: TerminalArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;

@@ -30,6 +30,10 @@ impl ToolHandler for AskUserTool {
         "ask_user"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: AskUserArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -59,6 +63,10 @@ struct UpdatePlanArgs {
 impl ToolHandler for UpdatePlanTool {
     fn name(&self) -> &str {
         "update_plan"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
     }
 
     async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {

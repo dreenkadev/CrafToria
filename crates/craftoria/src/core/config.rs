@@ -16,6 +16,8 @@ pub struct AppConfig {
     pub providers: ProvidersConfig,
     #[serde(default)]
     pub tools: ToolsConfig,
+    #[serde(default)]
+    pub skills: SkillsConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +103,28 @@ pub struct ProvidersConfig {
     pub allow_private_endpoints: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkillsConfig {
+    pub root_dir: Option<PathBuf>,
+    pub tier1_max_description_chars: usize,
+    pub max_active_skills_per_session: usize,
+    pub max_skill_file_bytes: usize,
+    pub max_resource_bytes: usize,
+}
+
+impl Default for SkillsConfig {
+    fn default() -> Self {
+        Self {
+            root_dir: None,
+            tier1_max_description_chars: 240,
+            max_active_skills_per_session: 4,
+            max_skill_file_bytes: 262_144,
+            max_resource_bytes: 65_536,
+        }
+    }
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -144,6 +168,7 @@ impl Default for AppConfig {
                 allow_private_endpoints: false,
             },
             tools: ToolsConfig::default(),
+            skills: SkillsConfig::default(),
         }
     }
 }
@@ -232,7 +257,47 @@ impl AppConfig {
                 "tools.web_fetch_max_bytes must be >= 1".into(),
             ));
         }
+        if self.skills.tier1_max_description_chars == 0 {
+            return Err(CraftoriaError::Config(
+                "skills.tier1_max_description_chars must be >= 1".into(),
+            ));
+        }
+        if self.skills.max_active_skills_per_session == 0 {
+            return Err(CraftoriaError::Config(
+                "skills.max_active_skills_per_session must be >= 1".into(),
+            ));
+        }
+        if self.skills.max_skill_file_bytes < 1024 {
+            return Err(CraftoriaError::Config(
+                "skills.max_skill_file_bytes must be >= 1024".into(),
+            ));
+        }
+        if self.skills.max_resource_bytes < 1024 {
+            return Err(CraftoriaError::Config(
+                "skills.max_resource_bytes must be >= 1024".into(),
+            ));
+        }
         Ok(())
+    }
+
+    /// Resolve the managed filesystem root for `SKILL.md` directories (`C5`).
+    pub fn effective_skills_dir(&self) -> PathBuf {
+        if let Some(dir) = &self.skills.root_dir {
+            return dir.clone();
+        }
+        match self.database.path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => {
+                if parent.file_name().and_then(|n| n.to_str()) == Some("data") {
+                    match parent.parent() {
+                        Some(grand) if !grand.as_os_str().is_empty() => grand.join("skills"),
+                        _ => PathBuf::from("skills"),
+                    }
+                } else {
+                    parent.join("skills")
+                }
+            }
+            _ => PathBuf::from("skills"),
+        }
     }
 }
 

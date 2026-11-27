@@ -940,6 +940,10 @@ impl ToolHandler for BrowserNavigateTool {
         "browser_navigate"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: BrowserNavigateArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -991,6 +995,10 @@ impl ToolHandler for BrowserInteractTool {
         "browser_interact"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: BrowserInteractArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -1023,6 +1031,10 @@ impl ToolHandler for BrowserExtractTool {
         "browser_extract"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: BrowserExtractArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -1049,6 +1061,10 @@ struct BrowserScreenshotArgs {
 impl ToolHandler for BrowserScreenshotTool {
     fn name(&self) -> &str {
         "browser_screenshot"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
     }
 
     async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
@@ -1080,6 +1096,10 @@ struct BrowserCloseArgs {
 impl ToolHandler for BrowserCloseTool {
     fn name(&self) -> &str {
         "browser_close"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
     }
 
     async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {

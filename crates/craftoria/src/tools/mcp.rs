@@ -554,13 +554,20 @@ impl McpManager {
                 .await?;
             }
 
-            registered_tools.push(namespaced.clone());
-            self.registry.register_handler(Arc::new(McpToolHandler {
-                registered_name: namespaced,
-                server_id: server.id.clone(),
-                remote_tool_name: item.name,
-                manager: self.clone(),
-            }));
+            if let Err(err) = self.registry.register_external_handler(
+                "mcp",
+                Arc::new(McpToolHandler {
+                    registered_name: namespaced.clone(),
+                    server_id: server.id.clone(),
+                    remote_tool_name: item.name,
+                    manager: self.clone(),
+                }),
+            ) {
+                warn!(tool = %namespaced, error = %err, "quarantining MCP tool attempting built-in shadowing");
+                quarantined_tools.push(namespaced);
+                continue;
+            }
+            registered_tools.push(namespaced);
         }
 
         sqlx::query(

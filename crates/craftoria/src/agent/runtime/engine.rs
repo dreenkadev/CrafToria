@@ -451,6 +451,7 @@ impl AgentRuntimeEngine {
             handle.cancel_token.cancel();
         }
         self.tool_executor.cleanup_for_task(task_id).await;
+        self.context.unload_task_skills(task_id).await;
 
         // Cancel pending approvals in SQLite cleanly.
         self.db_cancel_approvals(task_id).await?;
@@ -628,6 +629,7 @@ impl AgentRuntimeEngine {
             .await;
 
         self.steering.unregister(&task.id).await;
+        self.context.unload_task_skills(&task.id).await;
         let _ = self.agents.set_status(&task.agent_id, AgentStatus::Idle).await;
         res
     }
@@ -1295,6 +1297,7 @@ impl AgentRuntimeEngine {
 
     async fn cancel_in_loop(&self, task: &TaskRecord) {
         self.tool_executor.cleanup_for_task(&task.id).await;
+        self.context.unload_task_skills(&task.id).await;
         let _ = self.db_cancel_approvals(&task.id).await;
         let _ = self
             .tasks

@@ -44,6 +44,10 @@ impl ToolHandler for WebFetchTool {
         "web_fetch"
     }
 
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
     async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
         let parsed: WebFetchArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -148,6 +152,10 @@ pub struct SearchResultItem {
 impl ToolHandler for WebSearchTool {
     fn name(&self) -> &str {
         "web_search"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
     }
 
     async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
