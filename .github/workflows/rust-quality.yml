@@ -1,0 +1,40 @@
+name: Rust Quality Gate
+
+on:
+  push:
+    branches:
+      - integration
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rustfmt:
+    name: Format Check (rustfmt 1.94.1)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.94.1 toolchain
+        run: rustup toolchain install 1.94.1 --profile minimal --component rustfmt --component clippy
+
+      - name: Check formatting
+        run: cargo +1.94.1 fmt --all -- --check
+
+  clippy:
+    name: Lint Check (clippy 1.94.1)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.94.1 toolchain
+        run: rustup toolchain install 1.94.1 --profile minimal --component rustfmt --component clippy
+
+      - name: Run Clippy
+        run: cargo +1.94.1 clippy --all-targets --locked -- -D warnings
