@@ -38,7 +38,11 @@ impl SessionService {
         }
     }
 
-    pub async fn create(&self, input: CreateSessionInput, correlation_id: &str) -> Result<SessionRecord> {
+    pub async fn create(
+        &self,
+        input: CreateSessionInput,
+        correlation_id: &str,
+    ) -> Result<SessionRecord> {
         let scrubbed_title = input.title.as_deref().map(|t| self.redactor.redact_str(t));
         let session = self
             .repo
@@ -86,7 +90,11 @@ impl SessionService {
         self.repo.list(workspace_id, status, cursor, limit).await
     }
 
-    pub async fn update(&self, session_id: &str, input: UpdateSessionInput) -> Result<SessionRecord> {
+    pub async fn update(
+        &self,
+        session_id: &str,
+        input: UpdateSessionInput,
+    ) -> Result<SessionRecord> {
         let scrubbed_title = input
             .title
             .map(|opt| opt.map(|t| self.redactor.redact_str(&t)));

@@ -1,6 +1,6 @@
 use sqlx::{QueryBuilder, Row, Sqlite};
 
-use crate::core::{new_uuid, now_utc_rfc3339, CraftoriaError};
+use crate::core::{CraftoriaError, new_uuid, now_utc_rfc3339};
 use crate::storage::SqliteStorage;
 
 use super::model::{
@@ -318,9 +318,8 @@ impl MemoryRepository {
                         {
                             return Err(CraftoriaError::Forbidden {
                                 code: "MEMORY_SCOPE_FORBIDDEN",
-                                message:
-                                    "Cannot link supersession across different memory scopes."
-                                        .to_owned(),
+                                message: "Cannot link supersession across different memory scopes."
+                                    .to_owned(),
                             });
                         }
                     }
@@ -671,9 +670,8 @@ fn row_to_memory(row: &sqlx::sqlite::SqliteRow) -> Result<MemoryRecord, Craftori
     })?;
 
     let tags_json: String = row.try_get("tags_json")?;
-    let tags: Vec<String> = serde_json::from_str(&tags_json).map_err(|e| {
-        CraftoriaError::Storage(format!("corrupt tags_json in memories: {e}"))
-    })?;
+    let tags: Vec<String> = serde_json::from_str(&tags_json)
+        .map_err(|e| CraftoriaError::Storage(format!("corrupt tags_json in memories: {e}")))?;
 
     let trust_raw: String = row.try_get("trust_level")?;
     let trust_level: MemoryTrustLevel = trust_raw.parse()?;

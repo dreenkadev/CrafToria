@@ -78,9 +78,13 @@ impl ProviderRouter {
         let global_fallbacks = self.load_global_fallback_chain().await?;
 
         let mut ordered_ids: Vec<String> = Vec::new();
-        for candidate_id in [explicit_model_id, agent_preferred_model_id, role_default_model_id]
-            .into_iter()
-            .flatten()
+        for candidate_id in [
+            explicit_model_id,
+            agent_preferred_model_id,
+            role_default_model_id,
+        ]
+        .into_iter()
+        .flatten()
         {
             if !ordered_ids.iter().any(|x| x == candidate_id) {
                 ordered_ids.push(candidate_id.to_string());
@@ -189,12 +193,16 @@ impl ProviderRouter {
     }
 
     pub async fn test_provider_health(&self, provider_id: &str) -> Result<(ProviderHealth, u64)> {
-        let prov = self.registry.get_provider(provider_id).await?.ok_or_else(|| {
-            CraftoriaError::not_found(
-                "PROVIDER_NOT_FOUND",
-                format!("provider '{provider_id}' not found"),
-            )
-        })?;
+        let prov = self
+            .registry
+            .get_provider(provider_id)
+            .await?
+            .ok_or_else(|| {
+                CraftoriaError::not_found(
+                    "PROVIDER_NOT_FOUND",
+                    format!("provider '{provider_id}' not found"),
+                )
+            })?;
         let ctx = self.build_call_context(&prov).await?;
         let adapter = self.adapters.resolve_adapter(&prov);
 
@@ -207,7 +215,9 @@ impl ProviderRouter {
             }
             Err(err) => {
                 let status = match err {
-                    crate::providers::types::ProviderError::Timeout(_) => ProviderHealth::Unreachable,
+                    crate::providers::types::ProviderError::Timeout(_) => {
+                        ProviderHealth::Unreachable
+                    }
                     crate::providers::types::ProviderError::RateLimited { .. } => {
                         ProviderHealth::Degraded
                     }

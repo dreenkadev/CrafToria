@@ -179,9 +179,9 @@ impl SessionRepository {
         res?;
         tx.commit().await?;
 
-        self.get(session_id).await?.ok_or_else(|| {
-            CraftoriaError::not_found("SESSION_NOT_FOUND", "session disappeared")
-        })
+        self.get(session_id)
+            .await?
+            .ok_or_else(|| CraftoriaError::not_found("SESSION_NOT_FOUND", "session disappeared"))
     }
 
     /// Persist `A5` compaction summary without altering raw `messages` (`FR-A5-002`).

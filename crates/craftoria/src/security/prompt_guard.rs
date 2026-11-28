@@ -9,7 +9,10 @@ pub fn wrap_untrusted_content(source: &str, identifier: &str, content: &str) -> 
     // Neutralize any attempt by external content to close the delimiter prematurely.
     let neutralized = content
         .replace("<<<CRAFTORIA_UNTRUSTED_CONTENT", "[SPOOFED_START_MARKER]")
-        .replace("<<<END_CRAFTORIA_UNTRUSTED_CONTENT>>>", "[SPOOFED_END_MARKER]");
+        .replace(
+            "<<<END_CRAFTORIA_UNTRUSTED_CONTENT>>>",
+            "[SPOOFED_END_MARKER]",
+        );
 
     format!(
         "<<<CRAFTORIA_UNTRUSTED_CONTENT source=\"{safe_source}\" id=\"{safe_id}\">>>\n{neutralized}\n<<<END_CRAFTORIA_UNTRUSTED_CONTENT>>>"

@@ -52,7 +52,10 @@ impl MemoryPort for MemoryPortAdapter {
         };
 
         let request = RuntimeMemoryContextRequest {
-            user_id: if query.allowed_scopes.contains(&ContractMemoryScopeType::User) {
+            user_id: if query
+                .allowed_scopes
+                .contains(&ContractMemoryScopeType::User)
+            {
                 Some(query.user_id.clone())
             } else {
                 None
@@ -125,11 +128,7 @@ impl MemoryPort for MemoryPortAdapter {
     }
 
     async fn record_session_note(&self, note: SessionMemoryNote) -> Result<(), MemoryPortError> {
-        let caller = CallerContext::main_agent(
-            "runtime",
-            None,
-            Some(note.session_id.clone()),
-        );
+        let caller = CallerContext::main_agent("runtime", None, Some(note.session_id.clone()));
         let input = CreateMemoryInput {
             scope: MemoryScope::session(note.session_id.clone()),
             content: note.content,

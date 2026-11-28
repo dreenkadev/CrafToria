@@ -112,7 +112,10 @@ impl ExecutionPlan {
                 if dep == &s.step_id || !ids.contains(dep) {
                     return Err(CraftoriaError::validation(
                         "INVALID_PLAN_DEPENDENCY",
-                        format!("step '{}' references unknown or self dependency '{}'", s.step_id, dep),
+                        format!(
+                            "step '{}' references unknown or self dependency '{}'",
+                            s.step_id, dep
+                        ),
                     ));
                 }
             }
@@ -155,8 +158,10 @@ impl ExecutionPlan {
         new_status: PlanStepStatus,
         notes: Option<String>,
     ) -> Result<()> {
-        if matches!(new_status, PlanStepStatus::InProgress | PlanStepStatus::Completed)
-            && !self.can_complete_step(step_id)
+        if matches!(
+            new_status,
+            PlanStepStatus::InProgress | PlanStepStatus::Completed
+        ) && !self.can_complete_step(step_id)
         {
             return Err(CraftoriaError::conflict(
                 "PLAN_DEPENDENCY_UNSATISFIED",
@@ -182,13 +187,18 @@ impl ExecutionPlan {
     }
 
     pub fn has_failed_or_blocked_steps(&self) -> bool {
-        self.steps.iter().any(|s| s.status == PlanStepStatus::Failed)
+        self.steps
+            .iter()
+            .any(|s| s.status == PlanStepStatus::Failed)
     }
 
     pub fn all_satisfied(&self) -> bool {
-        self.steps
-            .iter()
-            .all(|s| matches!(s.status, PlanStepStatus::Completed | PlanStepStatus::Skipped))
+        self.steps.iter().all(|s| {
+            matches!(
+                s.status,
+                PlanStepStatus::Completed | PlanStepStatus::Skipped
+            )
+        })
     }
 }
 
@@ -295,9 +305,8 @@ impl AgentRepository {
         } else {
             input.config_json
         };
-        let cfg_str = serde_json::to_string(&cfg_val).map_err(|e| {
-            CraftoriaError::validation("INVALID_CONFIG_JSON", e.to_string())
-        })?;
+        let cfg_str = serde_json::to_string(&cfg_val)
+            .map_err(|e| CraftoriaError::validation("INVALID_CONFIG_JSON", e.to_string()))?;
 
         let mut tx = self.db.begin_write().await?;
         let res = sqlx::query(
@@ -338,9 +347,9 @@ impl AgentRepository {
         res?;
         tx.commit().await?;
 
-        self.get_agent(&id).await?.ok_or_else(|| {
-            CraftoriaError::Internal("created agent missing immediately".into())
-        })
+        self.get_agent(&id)
+            .await?
+            .ok_or_else(|| CraftoriaError::Internal("created agent missing immediately".into()))
     }
 
     pub async fn get_agent(&self, agent_id: &str) -> Result<Option<AgentRecord>> {
@@ -377,7 +386,11 @@ impl AgentRepository {
         Ok(rows.into_iter().map(row_to_agent).collect())
     }
 
-    pub async fn update_agent(&self, agent_id: &str, input: UpdateAgentInput) -> Result<AgentRecord> {
+    pub async fn update_agent(
+        &self,
+        agent_id: &str,
+        input: UpdateAgentInput,
+    ) -> Result<AgentRecord> {
         let existing = self.get_agent(agent_id).await?.ok_or_else(|| {
             CraftoriaError::not_found("AGENT_NOT_FOUND", format!("agent '{agent_id}' not found"))
         })?;
@@ -387,7 +400,9 @@ impl AgentRepository {
         let permission_profile_id = input
             .permission_profile_id
             .unwrap_or(existing.permission_profile_id);
-        let preferred_model_id = input.preferred_model_id.unwrap_or(existing.preferred_model_id);
+        let preferred_model_id = input
+            .preferred_model_id
+            .unwrap_or(existing.preferred_model_id);
         let cfg = input.config_json.unwrap_or(existing.config_json);
         let cfg_str = serde_json::to_string(&cfg)
             .map_err(|e| CraftoriaError::validation("INVALID_CONFIG_JSON", e.to_string()))?;
@@ -417,18 +432,24 @@ impl AgentRepository {
         if let Err(sqlx::Error::Database(db_err)) = &res {
             let msg = db_err.message();
             if msg.contains("UNIQUE") {
-                return Err(CraftoriaError::conflict("AGENT_NAME_CONFLICT", "agent name already exists"));
+                return Err(CraftoriaError::conflict(
+                    "AGENT_NAME_CONFLICT",
+                    "agent name already exists",
+                ));
             }
             if msg.contains("FOREIGN KEY") {
-                return Err(CraftoriaError::validation("INVALID_REFERENCE", "invalid FK reference"));
+                return Err(CraftoriaError::validation(
+                    "INVALID_REFERENCE",
+                    "invalid FK reference",
+                ));
             }
         }
         res?;
         tx.commit().await?;
 
-        self.get_agent(agent_id).await?.ok_or_else(|| {
-            CraftoriaError::not_found("AGENT_NOT_FOUND", "agent disappeared")
-        })
+        self.get_agent(agent_id)
+            .await?
+            .ok_or_else(|| CraftoriaError::not_found("AGENT_NOT_FOUND", "agent disappeared"))
     }
 
     pub async fn set_status(&self, agent_id: &str, status: AgentStatus) -> Result<()> {
@@ -535,9 +556,17 @@ mod tests {
         ])
         .unwrap();
 
-        assert!(valid.mark_step("s2", PlanStepStatus::Completed, None).is_err());
-        valid.mark_step("s1", PlanStepStatus::Completed, None).unwrap();
-        valid.mark_step("s2", PlanStepStatus::Completed, None).unwrap();
+        assert!(
+            valid
+                .mark_step("s2", PlanStepStatus::Completed, None)
+                .is_err()
+        );
+        valid
+            .mark_step("s1", PlanStepStatus::Completed, None)
+            .unwrap();
+        valid
+            .mark_step("s2", PlanStepStatus::Completed, None)
+            .unwrap();
         assert!(valid.all_satisfied());
     }
 }

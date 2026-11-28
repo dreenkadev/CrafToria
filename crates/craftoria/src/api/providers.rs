@@ -81,7 +81,11 @@ pub async fn list_models(
 ) -> Response {
     match state
         .providers_registry
-        .list_models(q.provider_id.as_deref(), q.supports_vision, q.supports_tools)
+        .list_models(
+            q.provider_id.as_deref(),
+            q.supports_vision,
+            q.supports_tools,
+        )
         .await
     {
         Ok(models) => ok_json(models, ctx.request_id).into_response(),

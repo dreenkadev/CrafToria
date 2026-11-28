@@ -8,11 +8,11 @@ const CURSOR_PREFIX: &str = "mcur_";
 
 const STOP_WORDS: &[&str] = &[
     "a", "an", "and", "are", "as", "at", "be", "but", "by", "can", "could", "do", "does", "for",
-    "from", "had", "has", "have", "he", "her", "here", "his", "how", "i", "if", "in", "into",
-    "is", "it", "its", "just", "me", "my", "no", "not", "of", "on", "or", "our", "please", "she",
+    "from", "had", "has", "have", "he", "her", "here", "his", "how", "i", "if", "in", "into", "is",
+    "it", "its", "just", "me", "my", "no", "not", "of", "on", "or", "our", "please", "she",
     "should", "so", "some", "that", "the", "their", "them", "then", "there", "these", "they",
-    "this", "to", "up", "us", "was", "we", "were", "what", "when", "where", "which", "who",
-    "why", "will", "with", "would", "you", "your",
+    "this", "to", "up", "us", "was", "we", "were", "what", "when", "where", "which", "who", "why",
+    "will", "with", "would", "you", "your",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,12 +37,12 @@ impl MemoryCursor {
     }
 
     pub fn decode(raw: &str) -> Result<Self, CraftoriaError> {
-        let hex_part = raw.strip_prefix(CURSOR_PREFIX).ok_or_else(|| {
-            CraftoriaError::BadRequest {
-                code: "INVALID_CURSOR",
-                message: "Malformed pagination cursor.".to_owned(),
-            }
-        })?;
+        let hex_part =
+            raw.strip_prefix(CURSOR_PREFIX)
+                .ok_or_else(|| CraftoriaError::BadRequest {
+                    code: "INVALID_CURSOR",
+                    message: "Malformed pagination cursor.".to_owned(),
+                })?;
         let bytes = hex::decode(hex_part).map_err(|_| CraftoriaError::BadRequest {
             code: "INVALID_CURSOR",
             message: "Malformed pagination cursor.".to_owned(),

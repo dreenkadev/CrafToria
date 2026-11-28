@@ -74,7 +74,11 @@ impl AdapterRegistry {
     }
 
     /// Override the adapter used for a specific `provider_id` (used for custom adapters or tests).
-    pub fn register_override(&self, provider_id: impl Into<String>, adapter: Arc<dyn ProviderAdapter>) {
+    pub fn register_override(
+        &self,
+        provider_id: impl Into<String>,
+        adapter: Arc<dyn ProviderAdapter>,
+    ) {
         let mut guard = self
             .custom_overrides
             .write()
@@ -100,9 +104,9 @@ impl AdapterRegistry {
                     provider.provider_type,
                 ))
             }
-            ProviderType::Anthropic => Arc::new(anthropic::AnthropicAdapter::new(
-                self.http_client.clone(),
-            )),
+            ProviderType::Anthropic => {
+                Arc::new(anthropic::AnthropicAdapter::new(self.http_client.clone()))
+            }
             ProviderType::Ollama => Arc::new(ollama::OllamaAdapter::new(self.http_client.clone())),
         }
     }

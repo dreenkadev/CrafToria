@@ -14,6 +14,44 @@ pub struct AppConfig {
     pub database: DatabaseConfig,
     pub runtime: RuntimeConfig,
     pub providers: ProvidersConfig,
+    #[serde(default)]
+    pub tools: ToolsConfig,
+    #[serde(default)]
+    pub skills: SkillsConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToolsConfig {
+    pub allow_private_network: bool,
+    pub max_concurrent_processes: usize,
+    pub max_process_memory_bytes: Option<u64>,
+    pub web_fetch_max_bytes: usize,
+    pub web_timeout_secs: u64,
+    pub search_provider: String,
+    pub search_endpoint: Option<String>,
+    pub browser_driver_url: Option<String>,
+    pub browser_binary: Option<String>,
+    pub artifacts_dir: Option<PathBuf>,
+    pub mcp_request_timeout_secs: u64,
+}
+
+impl Default for ToolsConfig {
+    fn default() -> Self {
+        Self {
+            allow_private_network: false,
+            max_concurrent_processes: 4,
+            max_process_memory_bytes: None,
+            web_fetch_max_bytes: 2 * 1024 * 1024,
+            web_timeout_secs: 30,
+            search_provider: "duckduckgo".to_string(),
+            search_endpoint: None,
+            browser_driver_url: None,
+            browser_binary: None,
+            artifacts_dir: None,
+            mcp_request_timeout_secs: 30,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -65,6 +103,28 @@ pub struct ProvidersConfig {
     pub allow_private_endpoints: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkillsConfig {
+    pub root_dir: Option<PathBuf>,
+    pub tier1_max_description_chars: usize,
+    pub max_active_skills_per_session: usize,
+    pub max_skill_file_bytes: usize,
+    pub max_resource_bytes: usize,
+}
+
+impl Default for SkillsConfig {
+    fn default() -> Self {
+        Self {
+            root_dir: None,
+            tier1_max_description_chars: 240,
+            max_active_skills_per_session: 4,
+            max_skill_file_bytes: 262_144,
+            max_resource_bytes: 65_536,
+        }
+    }
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -107,6 +167,8 @@ impl Default for AppConfig {
                 max_fallback_hops: 3,
                 allow_private_endpoints: false,
             },
+            tools: ToolsConfig::default(),
+            skills: SkillsConfig::default(),
         }
     }
 }
@@ -140,7 +202,9 @@ impl AppConfig {
 
         // Security invariant (SECURITY-ARCHITECTURE Section 10.1):
         // Binding to non-loopback or running in cloud mode always enforces authentication.
-        if cfg.server.deployment_mode == DeploymentMode::Cloud || !is_loopback_host(&cfg.server.host) {
+        if cfg.server.deployment_mode == DeploymentMode::Cloud
+            || !is_loopback_host(&cfg.server.host)
+        {
             cfg.server.require_auth = true;
         }
 
@@ -185,7 +249,57 @@ impl AppConfig {
                 "runtime.max_concurrent_tasks must be >= 1".into(),
             ));
         }
+        if self.tools.max_concurrent_processes == 0 {
+            return Err(CraftoriaError::Config(
+                "tools.max_concurrent_processes must be >= 1".into(),
+            ));
+        }
+        if self.tools.web_fetch_max_bytes == 0 {
+            return Err(CraftoriaError::Config(
+                "tools.web_fetch_max_bytes must be >= 1".into(),
+            ));
+        }
+        if self.skills.tier1_max_description_chars == 0 {
+            return Err(CraftoriaError::Config(
+                "skills.tier1_max_description_chars must be >= 1".into(),
+            ));
+        }
+        if self.skills.max_active_skills_per_session == 0 {
+            return Err(CraftoriaError::Config(
+                "skills.max_active_skills_per_session must be >= 1".into(),
+            ));
+        }
+        if self.skills.max_skill_file_bytes < 1024 {
+            return Err(CraftoriaError::Config(
+                "skills.max_skill_file_bytes must be >= 1024".into(),
+            ));
+        }
+        if self.skills.max_resource_bytes < 1024 {
+            return Err(CraftoriaError::Config(
+                "skills.max_resource_bytes must be >= 1024".into(),
+            ));
+        }
         Ok(())
+    }
+
+    /// Resolve the managed filesystem root for `SKILL.md` directories (`C5`).
+    pub fn effective_skills_dir(&self) -> PathBuf {
+        if let Some(dir) = &self.skills.root_dir {
+            return dir.clone();
+        }
+        match self.database.path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => {
+                if parent.file_name().and_then(|n| n.to_str()) == Some("data") {
+                    match parent.parent() {
+                        Some(grand) if !grand.as_os_str().is_empty() => grand.join("skills"),
+                        _ => PathBuf::from("skills"),
+                    }
+                } else {
+                    parent.join("skills")
+                }
+            }
+            _ => PathBuf::from("skills"),
+        }
     }
 }
 

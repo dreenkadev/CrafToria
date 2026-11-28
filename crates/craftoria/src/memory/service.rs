@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
-use crate::core::{new_uuid, now_utc_rfc3339, CraftoriaError, SourceDomain};
+use crate::core::{CraftoriaError, SourceDomain, new_uuid, now_utc_rfc3339};
 use crate::events::{EventBus, EventEnvelope};
 use crate::security::{ActorIdentity, CallerContext, SecretRedactor};
 use crate::storage::SqliteStorage;
@@ -153,14 +153,14 @@ impl MemoryService {
         caller: &CallerContext,
         memory_id: &str,
     ) -> Result<MemoryRecord, CraftoriaError> {
-        let record = self
-            .repo
-            .find_by_id(memory_id)
-            .await?
-            .ok_or_else(|| CraftoriaError::NotFound {
-                code: "MEMORY_NOT_FOUND",
-                message: "The requested memory does not exist.".to_owned(),
-            })?;
+        let record =
+            self.repo
+                .find_by_id(memory_id)
+                .await?
+                .ok_or_else(|| CraftoriaError::NotFound {
+                    code: "MEMORY_NOT_FOUND",
+                    message: "The requested memory does not exist.".to_owned(),
+                })?;
 
         let scope = MemoryScope::new(record.scope_type, record.scope_id.clone());
         MemoryPolicy::authorize_read_scope(caller, &scope)?;
@@ -350,7 +350,11 @@ impl MemoryRuntimePort for MemoryService {
         let limit = request
             .max_results_per_scope
             .clamp(1, self.config.max_search_limit);
-        let q = request.query.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let q = request
+            .query
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
 
         let mut bundle = ScopedMemoryBundle::default();
 
@@ -443,7 +447,8 @@ impl MemoryRuntimePort for MemoryService {
         caller: &CallerContext,
         input: CreateMemoryInput,
     ) -> Result<MemoryWriteOutcome, CraftoriaError> {
-        self.create_memory_with_idempotency(caller, input, None).await
+        self.create_memory_with_idempotency(caller, input, None)
+            .await
     }
 
     async fn update_memory(
@@ -452,14 +457,14 @@ impl MemoryRuntimePort for MemoryService {
         memory_id: &str,
         input: UpdateMemoryInput,
     ) -> Result<MemoryRecord, CraftoriaError> {
-        let existing = self
-            .repo
-            .find_by_id(memory_id)
-            .await?
-            .ok_or_else(|| CraftoriaError::NotFound {
-                code: "MEMORY_NOT_FOUND",
-                message: "The requested memory does not exist.".to_owned(),
-            })?;
+        let existing =
+            self.repo
+                .find_by_id(memory_id)
+                .await?
+                .ok_or_else(|| CraftoriaError::NotFound {
+                    code: "MEMORY_NOT_FOUND",
+                    message: "The requested memory does not exist.".to_owned(),
+                })?;
 
         MemoryPolicy::authorize_modify_record(caller, &existing)?;
 
@@ -512,14 +517,14 @@ impl MemoryRuntimePort for MemoryService {
         caller: &CallerContext,
         memory_id: &str,
     ) -> Result<(), CraftoriaError> {
-        let existing = self
-            .repo
-            .find_by_id(memory_id)
-            .await?
-            .ok_or_else(|| CraftoriaError::NotFound {
-                code: "MEMORY_NOT_FOUND",
-                message: "The requested memory does not exist.".to_owned(),
-            })?;
+        let existing =
+            self.repo
+                .find_by_id(memory_id)
+                .await?
+                .ok_or_else(|| CraftoriaError::NotFound {
+                    code: "MEMORY_NOT_FOUND",
+                    message: "The requested memory does not exist.".to_owned(),
+                })?;
 
         MemoryPolicy::authorize_modify_record(caller, &existing)?;
         let deleted = self.repo.delete_memory(memory_id).await?;
@@ -560,7 +565,9 @@ impl MemoryRuntimePort for MemoryService {
         let mut merged_tags = source.tags.clone();
         merged_tags.extend(input.additional_tags);
 
-        let content = input.edited_content.unwrap_or_else(|| source.content.clone());
+        let content = input
+            .edited_content
+            .unwrap_or_else(|| source.content.clone());
         let trust_level = match caller.actor {
             ActorIdentity::Owner { .. } => MemoryTrustLevel::UserCurated,
             _ => MemoryTrustLevel::AgentExtracted,

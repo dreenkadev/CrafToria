@@ -93,14 +93,21 @@ impl WorkspacePort for SqliteWorkspacePort {
         let safe_path = canonicalize_in_workspace(&root, relative_path, false)?;
         let bytes = tokio::fs::read(&safe_path).await.map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                CraftoriaError::not_found("FILE_NOT_FOUND", format!("file not found: {relative_path}"))
+                CraftoriaError::not_found(
+                    "FILE_NOT_FOUND",
+                    format!("file not found: {relative_path}"),
+                )
             } else {
                 CraftoriaError::Internal(format!("failed to read file reference: {e}"))
             }
         })?;
 
         let truncated = bytes.len() > max_bytes;
-        let slice = if truncated { &bytes[..max_bytes] } else { &bytes[..] };
+        let slice = if truncated {
+            &bytes[..max_bytes]
+        } else {
+            &bytes[..]
+        };
         let content = String::from_utf8_lossy(slice).into_owned();
 
         Ok(FileContextSnippet {

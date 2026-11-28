@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use craftoria::core::{new_uuid, CraftoriaError};
+use craftoria::core::{CraftoriaError, new_uuid};
 use craftoria::events::EventBus;
 use craftoria::memory::{
     CreateMemoryInput, MemoryRuntimePort, MemoryScope, MemorySearchQuery, MemoryService,
@@ -78,12 +78,13 @@ async fn ac_b6_001_curation_update_supersede_dedup_and_delete() {
 
     let mut q_old = MemorySearchQuery::for_scope(MemoryScope::project("ws_1"));
     q_old.q = Some("Make".into());
-    assert!(svc
-        .search_scoped(&owner, q_old)
-        .await
-        .expect("search old token")
-        .items
-        .is_empty());
+    assert!(
+        svc.search_scoped(&owner, q_old)
+            .await
+            .expect("search old token")
+            .items
+            .is_empty()
+    );
 
     let mut q_new = MemorySearchQuery::for_scope(MemoryScope::project("ws_1"));
     q_new.q = Some("Cargo".into());
@@ -95,8 +96,10 @@ async fn ac_b6_001_curation_update_supersede_dedup_and_delete() {
     assert_eq!(new_hits.items[0].memory.id, m1.memory.id);
 
     // 4. Supersede outdated memory with a new replacement atomically
-    let mut replacement =
-        CreateMemoryInput::new(MemoryScope::project("ws_1"), "Build tool is Cargo with Nix.");
+    let mut replacement = CreateMemoryInput::new(
+        MemoryScope::project("ws_1"),
+        "Build tool is Cargo with Nix.",
+    );
     replacement.supersedes_memory_id = Some(m1.memory.id.clone());
     let m2 = svc
         .store_memory(&owner, replacement)
@@ -119,12 +122,13 @@ async fn ac_b6_001_curation_update_supersede_dedup_and_delete() {
         .expect("delete m2");
     let mut q_after_del = MemorySearchQuery::for_scope(MemoryScope::project("ws_1"));
     q_after_del.q = Some("Nix".into());
-    assert!(svc
-        .search_scoped(&owner, q_after_del)
-        .await
-        .expect("search after delete")
-        .items
-        .is_empty());
+    assert!(
+        svc.search_scoped(&owner, q_after_del)
+            .await
+            .expect("search after delete")
+            .items
+            .is_empty()
+    );
 
     storage.shutdown().await.expect("shutdown db");
 }
@@ -318,14 +322,22 @@ async fn i4_secret_redaction_and_best_effort_degradation() {
     // Default Redact policy scrubs OpenAI keys, GitHub tokens, Bearer headers, and registered secrets.
     let raw = "Use sk-proj-abcd1234efgh5678ijkl, ghp_1234567890abcdef, Bearer tok_abcdef123456789, and my-super-custom-vault-secret-999.";
     let outcome = svc
-        .store_memory(&owner, CreateMemoryInput::new(MemoryScope::user("default"), raw))
+        .store_memory(
+            &owner,
+            CreateMemoryInput::new(MemoryScope::user("default"), raw),
+        )
         .await
         .expect("store redacted memory");
     assert!(outcome.redacted);
     assert!(!outcome.memory.content.contains("sk-proj-"));
     assert!(!outcome.memory.content.contains("ghp_"));
     assert!(!outcome.memory.content.contains("tok_abcdef"));
-    assert!(!outcome.memory.content.contains("my-super-custom-vault-secret-999"));
+    assert!(
+        !outcome
+            .memory
+            .content
+            .contains("my-super-custom-vault-secret-999")
+    );
     assert!(outcome.memory.content.contains("[REDACTED]"));
 
     // Reject policy refuses secret writes cleanly (`422`).
@@ -345,7 +357,8 @@ async fn i4_secret_redaction_and_best_effort_degradation() {
     let mut bad_req = RuntimeMemoryContextRequest::new("ag_1");
     bad_req.workspace_id = Some("ws_forbidden".into());
     assert!(matches!(
-        svc.retrieve_for_context_best_effort(&bad_agent, bad_req).await,
+        svc.retrieve_for_context_best_effort(&bad_agent, bad_req)
+            .await,
         Err(CraftoriaError::Forbidden { .. })
     ));
 
@@ -387,7 +400,8 @@ async fn purge_expired_cleanup_scope_and_storage_error_redaction() {
 
     // Agents cannot bulk-purge scopes or run global expiry purge
     assert!(matches!(
-        svc.cleanup_scope(&agent, &MemoryScope::project("ws_1")).await,
+        svc.cleanup_scope(&agent, &MemoryScope::project("ws_1"))
+            .await,
         Err(CraftoriaError::Forbidden { .. })
     ));
     assert!(matches!(
@@ -407,7 +421,8 @@ async fn purge_expired_cleanup_scope_and_storage_error_redaction() {
     assert_eq!(cleaned, 1);
 
     // Verify internal storage errors never leak SQL or filesystem details in ErrorDetail
-    let storage_err = CraftoriaError::Storage("SELECT * FROM /secret/path/craftoria.db failed".into());
+    let storage_err =
+        CraftoriaError::Storage("SELECT * FROM /secret/path/craftoria.db failed".into());
     let detail = storage_err.to_error_detail("req_1");
     assert_eq!(detail.code, "STORAGE_ERROR");
     assert!(!detail.message.contains("SELECT"));

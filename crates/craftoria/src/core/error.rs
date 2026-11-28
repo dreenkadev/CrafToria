@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
+use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -153,9 +153,12 @@ impl CraftoriaError {
                 false,
                 serde_json::json!({}),
             ),
-            Self::Validation { code, details, .. } => {
-                (StatusCode::UNPROCESSABLE_ENTITY, code, false, details.clone())
-            }
+            Self::Validation { code, details, .. } => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                code,
+                false,
+                details.clone(),
+            ),
             Self::BadRequest { code, .. } => {
                 (StatusCode::BAD_REQUEST, code, false, serde_json::json!({}))
             }

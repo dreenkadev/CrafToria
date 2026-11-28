@@ -44,8 +44,9 @@ impl AuditLogger {
         let id = format!("aud_{}", new_id());
         let now = now_utc_iso();
         let scrubbed_meta = self.redactor.redact_json(&entry.metadata);
-        let meta_json = serde_json::to_string(&scrubbed_meta)
-            .map_err(|e| crate::core::CraftoriaError::Internal(format!("serialize audit meta: {e}")))?;
+        let meta_json = serde_json::to_string(&scrubbed_meta).map_err(|e| {
+            crate::core::CraftoriaError::Internal(format!("serialize audit meta: {e}"))
+        })?;
 
         sqlx::query(
             r#"

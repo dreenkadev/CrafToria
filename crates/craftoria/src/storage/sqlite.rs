@@ -67,8 +67,8 @@ impl Database {
     pub async fn connect(config: &DatabaseConfig) -> Result<Self> {
         ensure_db_dir(&config.path)?;
 
-        let write_opts = base_connect_options(&config.path, config.busy_timeout_ms)
-            .create_if_missing(true);
+        let write_opts =
+            base_connect_options(&config.path, config.busy_timeout_ms).create_if_missing(true);
 
         let write_pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -94,8 +94,8 @@ impl Database {
 
         restrict_db_permissions(&config.path);
 
-        let read_opts = base_connect_options(&config.path, config.busy_timeout_ms)
-            .create_if_missing(false);
+        let read_opts =
+            base_connect_options(&config.path, config.busy_timeout_ms).create_if_missing(false);
 
         let read_pool = SqlitePoolOptions::new()
             .max_connections(config.read_pool_max_connections)
@@ -281,16 +281,16 @@ impl SqliteStorageConfig {
     }
 
     fn is_in_memory(&self) -> bool {
-        self.database_path_or_url == ":memory:"
-            || self.database_path_or_url.contains("mode=memory")
+        self.database_path_or_url == ":memory:" || self.database_path_or_url.contains("mode=memory")
     }
 }
 
 type BoxWriteFn = Box<
     dyn for<'c> FnOnce(
             &'c mut Transaction<'_, Sqlite>,
-        ) -> Pin<Box<dyn Future<Output = std::result::Result<(), CraftoriaError>> + Send + 'c>>
-        + Send,
+        ) -> Pin<
+            Box<dyn Future<Output = std::result::Result<(), CraftoriaError>> + Send + 'c>,
+        > + Send,
 >;
 
 enum WriteCommand {
@@ -489,8 +489,9 @@ impl SqliteStorage {
     where
         F: for<'c> FnOnce(
                 &'c mut Transaction<'_, Sqlite>,
-            ) -> Pin<Box<dyn Future<Output = std::result::Result<R, CraftoriaError>> + Send + 'c>>
-            + Send
+            ) -> Pin<
+                Box<dyn Future<Output = std::result::Result<R, CraftoriaError>> + Send + 'c>,
+            > + Send
             + 'static,
         R: Send + 'static,
     {

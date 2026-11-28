@@ -228,12 +228,11 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
                     break;
                 }
 
-                let parsed: OpenAiStreamChunk = serde_json::from_str(data).map_err(|e| {
-                    ProviderError::ServerError {
+                let parsed: OpenAiStreamChunk =
+                    serde_json::from_str(data).map_err(|e| ProviderError::ServerError {
                         status: 502,
                         message: format!("malformed OpenAI SSE chunk: {e}"),
-                    }
-                })?;
+                    })?;
 
                 if let Some(u) = parsed.usage {
                     let tu = TokenUsage {
@@ -259,7 +258,9 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
                         for tc in tc_deltas {
                             let entry = tool_acc.entry(tc.index).or_insert_with(|| {
                                 (
-                                    tc.id.clone().unwrap_or_else(|| format!("call_{}", tc.index)),
+                                    tc.id
+                                        .clone()
+                                        .unwrap_or_else(|| format!("call_{}", tc.index)),
                                     String::new(),
                                     String::new(),
                                 )
@@ -307,7 +308,8 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
                 let arguments = if args_str.trim().is_empty() {
                     serde_json::json!({})
                 } else {
-                    serde_json::from_str(&args_str).unwrap_or(serde_json::json!({ "_raw": args_str }))
+                    serde_json::from_str(&args_str)
+                        .unwrap_or(serde_json::json!({ "_raw": args_str }))
                 };
                 ToolCallRequest {
                     id,
@@ -512,7 +514,7 @@ pub(crate) fn map_http_error(
             .map(|secs| secs * 1000);
         return ProviderError::RateLimited {
             retry_after_ms,
-            message: format!("HTTP 429 rate limited"),
+            message: "HTTP 429 rate limited".to_string(),
         };
     }
     if status == 400
@@ -528,5 +530,8 @@ pub(crate) fn map_http_error(
             message: body.chars().take(300).collect(),
         };
     }
-    ProviderError::InvalidRequest(format!("HTTP {status}: {}", body.chars().take(300).collect::<String>()))
+    ProviderError::InvalidRequest(format!(
+        "HTTP {status}: {}",
+        body.chars().take(300).collect::<String>()
+    ))
 }

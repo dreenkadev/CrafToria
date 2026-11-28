@@ -63,13 +63,22 @@ impl RequiredCapabilities {
 
     pub fn mismatch_reason(&self, model: &ModelRecord) -> Option<String> {
         if self.tools && !model.supports_tools {
-            return Some(format!("model '{}' does not support tool calling", model.model_name));
+            return Some(format!(
+                "model '{}' does not support tool calling",
+                model.model_name
+            ));
         }
         if self.vision && !model.supports_vision {
-            return Some(format!("model '{}' does not support vision", model.model_name));
+            return Some(format!(
+                "model '{}' does not support vision",
+                model.model_name
+            ));
         }
         if self.audio && !model.supports_audio {
-            return Some(format!("model '{}' does not support audio", model.model_name));
+            return Some(format!(
+                "model '{}' does not support audio",
+                model.model_name
+            ));
         }
         if self.min_context_window > 0 && model.context_window < self.min_context_window {
             return Some(format!(

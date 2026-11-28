@@ -6,7 +6,7 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use common::wait_for_task_status;
 use craftoria::agent::CreateAgentInput;
-use craftoria::agent::runtime::{PlanningMode, StreamCoordinator};
+use craftoria::agent::runtime::{PlanningMode, StreamCoordinator, SubmitSessionMessageInput};
 use craftoria::agent::session::CreateSessionInput;
 use craftoria::contracts::{MemoryPort, SessionMemoryNote};
 use craftoria::core::types::{ProviderType, TaskStatus};
@@ -15,14 +15,17 @@ use craftoria::memory::{
     CreateMemoryInput, MemoryPortAdapter, MemoryRuntimePort, MemoryScope, MemorySearchQuery,
     MemoryTrustLevel, RuntimeMemoryContextRequest, SearchMatchMode, SecretHandlingPolicy,
 };
-use craftoria::providers::{CreateModelInput, CreateProviderInput, MockProviderAdapter, StreamChunk};
+use craftoria::providers::{
+    CreateModelInput, CreateProviderInput, MockProviderAdapter, StreamChunk,
+};
 use craftoria::security::CallerContext;
 use craftoria::{AppState, CraftoriaPorts};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
 #[tokio::test]
-async fn integrated_runtime_retrieves_scoped_memories_and_records_session_notes_via_http_and_adapter() {
+async fn integrated_runtime_retrieves_scoped_memories_and_records_session_notes_via_http_and_adapter()
+ {
     let temp_dir = TempDir::new().expect("tempdir");
     let db_path = temp_dir.path().join("integrated_ab.db");
     let config = common::test_config(db_path, true);
@@ -69,7 +72,11 @@ async fn integrated_runtime_retrieves_scoped_memories_and_records_session_notes_
     // 1. Store User, Project A, and Project B memories via Group G HTTP endpoints.
     for (scope_type, scope_id, content) in [
         ("user", "default", "User prefers concise Rust responses."),
-        ("project", "ws_alpha", "Alpha project uses cargo test --offline."),
+        (
+            "project",
+            "ws_alpha",
+            "Alpha project uses cargo test --offline.",
+        ),
         ("project", "ws_beta", "BETA_SECRET_MARKER_DO_NOT_LEAK"),
     ] {
         let req = Request::builder()
@@ -87,7 +94,11 @@ async fn integrated_runtime_retrieves_scoped_memories_and_records_session_notes_
                 .to_string(),
             ))
             .expect("build request");
-        let resp = app.clone().oneshot(req).await.expect("POST /api/v1/memories");
+        let resp = app
+            .clone()
+            .oneshot(req)
+            .await
+            .expect("POST /api/v1/memories");
         assert_eq!(resp.status(), StatusCode::CREATED);
     }
 
@@ -156,19 +167,24 @@ async fn integrated_runtime_retrieves_scoped_memories_and_records_session_notes_
 
     let (_, task) = state
         .runtime
-        .submit_session_message(
-            &session.id,
-            "Recall cargo test command and user preference".to_string(),
-            vec![],
-            vec![],
-            Some(model.id.clone()),
-            PlanningMode::Auto,
-            "cor_ab_1".to_string(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: "Recall cargo test command and user preference".to_string(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: Some(model.id.clone()),
+            planning_mode: PlanningMode::Auto,
+            correlation_id: "cor_ab_1".to_string(),
+        })
         .await
         .expect("submit task");
 
-    let done = wait_for_task_status(&state, &task.id, &[TaskStatus::Completed, TaskStatus::Failed]).await;
+    let done = wait_for_task_status(
+        &state,
+        &task.id,
+        &[TaskStatus::Completed, TaskStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, TaskStatus::Completed);
 
     let recorded = mock.recorded_requests();
@@ -218,12 +234,8 @@ async fn security_fixes_enforce_subagent_supersede_untrusted_origin_tag_and_ws_r
         .expect("init AppState");
 
     let parent_caller = CallerContext::main_agent("agent_parent", None, Some("sess_sec".into()));
-    let subagent_caller = CallerContext::subagent(
-        "agent_child",
-        "agent_parent",
-        None,
-        Some("sess_sec".into()),
-    );
+    let subagent_caller =
+        CallerContext::subagent("agent_child", "agent_parent", None, Some("sess_sec".into()));
 
     // 1. Subagent cannot supersede parent-authored session memory.
     let parent_mem = state
@@ -270,9 +282,8 @@ async fn security_fixes_enforce_subagent_supersede_untrusted_origin_tag_and_ws_r
     assert_eq!(supersede_err.error_code(), "SUBAGENT_CURATION_FORBIDDEN");
 
     // 2. untrusted_origin=true forces UntrustedExternal on Session writes & hides from default context.
-    let untrusted_caller =
-        CallerContext::main_agent("agent_parent", None, Some("sess_sec".into()))
-            .with_untrusted_origin(true);
+    let untrusted_caller = CallerContext::main_agent("agent_parent", None, Some("sess_sec".into()))
+        .with_untrusted_origin(true);
     let untrusted_write = state
         .memory
         .store_memory(
@@ -312,10 +323,11 @@ async fn security_fixes_enforce_subagent_supersede_untrusted_origin_tag_and_ws_r
         )
         .await
         .expect("retrieve context");
-    assert!(ctx_bundle
-        .session_memories
-        .iter()
-        .all(|h| !h.memory.content.contains("Untrusted external webpage snippet.")));
+    assert!(ctx_bundle.session_memories.iter().all(|h| {
+        !h.memory
+            .content
+            .contains("Untrusted external webpage snippet.")
+    }));
 
     let search_all = state
         .memory
@@ -335,10 +347,12 @@ async fn security_fixes_enforce_subagent_supersede_untrusted_origin_tag_and_ws_r
         )
         .await
         .expect("search including untrusted");
-    assert!(search_all
-        .items
-        .iter()
-        .any(|h| h.memory.id == untrusted_write.memory.id));
+    assert!(
+        search_all
+            .items
+            .iter()
+            .any(|h| h.memory.id == untrusted_write.memory.id)
+    );
 
     // 4. WebSocket StreamCoordinator redacts secrets in TextDelta frames in flight.
     let mut rx = state.events.subscribe_stream();

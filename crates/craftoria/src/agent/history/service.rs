@@ -3,7 +3,7 @@ use crate::core::types::{MessageRole, SourceDomain};
 use crate::events::{EventBus, EventEnvelope};
 use crate::security::redaction::SecretRedactor;
 
-pub use crate::agent::history::repository::{MessageRecord, MessageRepository};
+pub use crate::agent::history::repository::{AppendMessageRow, MessageRecord, MessageRepository};
 
 #[derive(Debug, Clone)]
 pub struct AppendMessageInput {
@@ -48,15 +48,15 @@ impl ConversationHistoryService {
 
         let msg = self
             .repo
-            .append(
-                input.message_id,
-                &input.session_id,
-                input.task_id.as_deref(),
-                input.role,
-                &scrubbed_content,
-                scrubbed_att.as_ref(),
-                scrubbed_meta.as_ref(),
-            )
+            .append(AppendMessageRow {
+                message_id: input.message_id,
+                session_id: &input.session_id,
+                task_id: input.task_id.as_deref(),
+                role: input.role,
+                content_redacted: &scrubbed_content,
+                attachments_json: scrubbed_att.as_ref(),
+                metadata_json: scrubbed_meta.as_ref(),
+            })
             .await?;
 
         self.events.publish(EventEnvelope::new(

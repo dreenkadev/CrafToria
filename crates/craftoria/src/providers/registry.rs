@@ -187,7 +187,9 @@ impl ProviderRegistry {
             existing.secret_ref_id.clone()
         };
 
-        let new_config = input.config_json.unwrap_or_else(|| existing.config_json.clone());
+        let new_config = input
+            .config_json
+            .unwrap_or_else(|| existing.config_json.clone());
         let config_str = serde_json::to_string(&new_config).map_err(|e| {
             CraftoriaError::validation("INVALID_CONFIG_JSON", format!("invalid config_json: {e}"))
         })?;
@@ -401,14 +403,18 @@ impl ProviderRegistry {
                 let prov = ProviderRecord {
                     id: r.get("p_id"),
                     name: r.get("p_name"),
-                    provider_type: ProviderType::from_db(r.get::<String, _>("provider_type").as_str())
-                        .unwrap_or(ProviderType::Custom),
+                    provider_type: ProviderType::from_db(
+                        r.get::<String, _>("provider_type").as_str(),
+                    )
+                    .unwrap_or(ProviderType::Custom),
                     base_url: r.get("base_url"),
                     secret_ref_id: r.get("secret_ref_id"),
                     config_json: serde_json::from_str(&p_config).unwrap_or(serde_json::json!({})),
                     enabled: r.get::<i64, _>("p_enabled") == 1,
-                    health_status: ProviderHealth::from_db(r.get::<String, _>("health_status").as_str())
-                        .unwrap_or(ProviderHealth::Unknown),
+                    health_status: ProviderHealth::from_db(
+                        r.get::<String, _>("health_status").as_str(),
+                    )
+                    .unwrap_or(ProviderHealth::Unknown),
                     created_at: r.get("p_created_at"),
                     updated_at: r.get("p_updated_at"),
                 };

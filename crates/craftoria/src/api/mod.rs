@@ -6,6 +6,7 @@ pub mod memory;
 pub mod openai_compat;
 pub mod providers;
 pub mod sessions;
+pub mod skills;
 pub mod tasks;
 pub mod tools;
 pub mod ws;
@@ -129,15 +130,24 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/api/v1/memories/{id}",
             patch(forward_memory_route).delete(forward_memory_route),
         )
+        // Skills System (`C1`–`C6`, `M1`, Group H)
+        .route(
+            "/api/v1/skills",
+            get(skills::list_skills).post(skills::create_skill),
+        )
+        .route(
+            "/api/v1/skills/{id}",
+            get(skills::get_skill)
+                .patch(skills::update_skill)
+                .delete(skills::delete_skill),
+        )
+        .route("/api/v1/skills/{id}/validate", post(skills::validate_skill))
         // Providers & Models (`A6`, `A7`, `L2`)
         .route(
             "/api/v1/providers",
             get(providers::list_providers).post(providers::create_provider),
         )
-        .route(
-            "/api/v1/providers/{id}",
-            patch(providers::update_provider),
-        )
+        .route("/api/v1/providers/{id}", patch(providers::update_provider))
         .route(
             "/api/v1/providers/{id}/test",
             post(providers::test_provider),
@@ -146,11 +156,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/api/v1/models",
             get(providers::list_models).post(providers::register_model),
         )
-        // Tools & Execution Logs (`D1`, `D10`, `D11`, `M7`)
+        // Tools, MCP, Process Management & Execution Logs (`D1`, `D4`, `D7`, `D8`, `D10`, `D11`, `M7`)
         .route(
             "/api/v1/tools",
             get(tools::list_tools).post(tools::register_tool),
         )
+        .route("/api/v1/tools/{id}", patch(tools::update_tool))
+        .route(
+            "/api/v1/mcp-servers",
+            get(tools::list_mcp_servers).post(tools::create_mcp_server),
+        )
+        .route("/api/v1/mcp-servers/{id}", patch(tools::update_mcp_server))
+        .route("/api/v1/processes", get(tools::list_processes))
+        .route("/api/v1/processes/{id}/kill", post(tools::kill_process))
         .route("/api/v1/tool-executions", get(tools::list_tool_executions))
         // Approvals, Permission Profiles & Audit (`I1`–`I3`, `I7`)
         .route("/api/v1/approvals", get(approvals::list_approvals))
@@ -180,9 +198,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CraftoriaPorts;
     use crate::core::AppConfig;
     use crate::security::AuthPrincipal;
-    use crate::CraftoriaPorts;
     use axum::body::Body;
     use axum::http::Method;
     use tempfile::TempDir;

@@ -55,6 +55,17 @@ pub struct SubmitTaskInput {
     pub is_subagent: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct SubmitSessionMessageInput {
+    pub session_id: String,
+    pub content: String,
+    pub file_refs: Vec<String>,
+    pub attachments: Vec<MediaAttachment>,
+    pub explicit_model_id: Option<String>,
+    pub planning_mode: PlanningMode,
+    pub correlation_id: String,
+}
+
 /// Core `A1` Autonomous Tool-Calling Loop & Task Execution Engine.
 /// Runs asynchronously in Tokio independently of World View or WebSocket connections (`AC-A1-003`).
 #[derive(Clone)]
@@ -222,15 +233,18 @@ impl AgentRuntimeEngine {
     /// Submit a chat message to a session: persists `messages` (`A10`) and launches an `A1` task.
     pub async fn submit_session_message(
         &self,
-        session_id: &str,
-        content: String,
-        file_refs: Vec<String>,
-        attachments: Vec<MediaAttachment>,
-        explicit_model_id: Option<String>,
-        planning_mode: PlanningMode,
-        correlation_id: String,
+        input: SubmitSessionMessageInput,
     ) -> Result<(String, TaskRecord)> {
-        let session = self.sessions.get(session_id).await?;
+        let SubmitSessionMessageInput {
+            session_id,
+            content,
+            file_refs,
+            attachments,
+            explicit_model_id,
+            planning_mode,
+            correlation_id,
+        } = input;
+        let session = self.sessions.get(&session_id).await?;
 
         // Validate file refs before persisting message/task.
         if !file_refs.is_empty() {
@@ -275,7 +289,7 @@ impl AgentRuntimeEngine {
             .history
             .append(AppendMessageInput {
                 message_id: None,
-                session_id: session_id.to_string(),
+                session_id: session_id.clone(),
                 task_id: None,
                 role: MessageRole::User,
                 content: content.clone(),
@@ -288,7 +302,7 @@ impl AgentRuntimeEngine {
         let task = self
             .submit_task(SubmitTaskInput {
                 agent_id: session.agent_id,
-                session_id: Some(session_id.to_string()),
+                session_id: Some(session_id),
                 workspace_id: session.workspace_id,
                 goal_id: None,
                 prompt: content,
@@ -450,6 +464,8 @@ impl AgentRuntimeEngine {
         if let Some(handle) = self.steering.get_by_task(task_id).await {
             handle.cancel_token.cancel();
         }
+        self.tool_executor.cleanup_for_task(task_id).await;
+        self.context.unload_task_skills(task_id).await;
 
         // Cancel pending approvals in SQLite cleanly.
         self.db_cancel_approvals(task_id).await?;
@@ -468,7 +484,10 @@ impl AgentRuntimeEngine {
             )
             .await?;
 
-        let _ = self.agents.set_status(&task.agent_id, AgentStatus::Idle).await;
+        let _ = self
+            .agents
+            .set_status(&task.agent_id, AgentStatus::Idle)
+            .await;
         Ok(cancelled)
     }
 
@@ -627,7 +646,11 @@ impl AgentRuntimeEngine {
             .await;
 
         self.steering.unregister(&task.id).await;
-        let _ = self.agents.set_status(&task.agent_id, AgentStatus::Idle).await;
+        self.context.unload_task_skills(&task.id).await;
+        let _ = self
+            .agents
+            .set_status(&task.agent_id, AgentStatus::Idle)
+            .await;
         res
     }
 
@@ -673,7 +696,10 @@ impl AgentRuntimeEngine {
             .min(self.runtime_cfg.hard_max_reasoning_iterations)
             .max(1);
 
-        let _ = self.agents.set_status(&agent.id, AgentStatus::Running).await;
+        let _ = self
+            .agents
+            .set_status(&agent.id, AgentStatus::Running)
+            .await;
 
         // 1. PLANNING phase (`A2`)
         if task.status == TaskStatus::Created {
@@ -708,7 +734,9 @@ impl AgentRuntimeEngine {
                         task.workspace_id.as_deref(),
                         &task.correlation_id,
                         &task.prompt_redacted,
-                        explicit_model_id.as_deref().or(agent.preferred_model_id.as_deref()),
+                        explicit_model_id
+                            .as_deref()
+                            .or(agent.preferred_model_id.as_deref()),
                         role.default_model_id.as_deref(),
                     )
                     .await
@@ -717,8 +745,13 @@ impl AgentRuntimeEngine {
                         active_plan = Some(plan);
                     }
                     Err(err) => {
-                        self.fail_task(&task.id, &task.correlation_id, "PLANNING_FAILED", &err.client_message())
-                            .await?;
+                        self.fail_task(
+                            &task.id,
+                            &task.correlation_id,
+                            "PLANNING_FAILED",
+                            &err.client_message(),
+                        )
+                        .await?;
                         return Ok(());
                     }
                 }
@@ -766,7 +799,10 @@ impl AgentRuntimeEngine {
                     SteeringSignal::Redirect(text) => {
                         in_loop_messages.push(ProviderMessage {
                             role: MessageRole::User,
-                            content: format!("[LIVE STEERING INSTRUCTION] {}", self.redactor.redact_str(&text)),
+                            content: format!(
+                                "[LIVE STEERING INSTRUCTION] {}",
+                                self.redactor.redact_str(&text)
+                            ),
                             tool_call_id: None,
                             tool_calls: Vec::new(),
                             attachments: Vec::new(),
@@ -824,8 +860,13 @@ impl AgentRuntimeEngine {
             {
                 Ok(c) => c,
                 Err(err) => {
-                    self.fail_task(&task.id, &task.correlation_id, "PROVIDER_UNAVAILABLE", &err.client_message())
-                        .await?;
+                    self.fail_task(
+                        &task.id,
+                        &task.correlation_id,
+                        "PROVIDER_UNAVAILABLE",
+                        &err.client_message(),
+                    )
+                    .await?;
                     return Ok(());
                 }
             };
@@ -963,7 +1004,10 @@ impl AgentRuntimeEngine {
                 });
                 in_loop_messages.push(ProviderMessage {
                     role: MessageRole::User,
-                    content: format!("[LIVE STEERING INSTRUCTION] {}", self.redactor.redact_str(&text)),
+                    content: format!(
+                        "[LIVE STEERING INSTRUCTION] {}",
+                        self.redactor.redact_str(&text)
+                    ),
                     tool_call_id: None,
                     tool_calls: Vec::new(),
                     attachments: Vec::new(),
@@ -1293,6 +1337,8 @@ impl AgentRuntimeEngine {
     }
 
     async fn cancel_in_loop(&self, task: &TaskRecord) {
+        self.tool_executor.cleanup_for_task(&task.id).await;
+        self.context.unload_task_skills(&task.id).await;
         let _ = self.db_cancel_approvals(&task.id).await;
         let _ = self
             .tasks

@@ -42,6 +42,11 @@ enum Commands {
         #[arg(long, default_value = "local-cli")]
         device_name: String,
     },
+    /// Manage Craftoria skills (`C5`, `L4`)
+    Skill {
+        #[command(subcommand)]
+        action: craftoria::skills::SkillCliCommand,
+    },
 }
 
 #[tokio::main]
@@ -72,6 +77,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("Bearer Token:     {token}");
             state.db.shutdown().await;
         }
+        Commands::Skill { action } => {
+            let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+            let res = craftoria::skills::run_skill_cli(&state.skills, action).await;
+            state.db.shutdown().await;
+            res?;
+        }
         Commands::Serve { host, port } => {
             if let Some(h) = host {
                 config.server.host = h;
@@ -81,7 +92,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             // Re-enforce non-loopback auth guard after CLI overrides.
             if config.server.deployment_mode == craftoria::core::config::DeploymentMode::Cloud
-                || (config.server.host != "127.0.0.1" && config.server.host != "localhost" && config.server.host != "::1")
+                || (config.server.host != "127.0.0.1"
+                    && config.server.host != "localhost"
+                    && config.server.host != "::1")
             {
                 config.server.require_auth = true;
             }
@@ -101,8 +114,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::serve(listener, router)
                 .with_graceful_shutdown(async move {
                     shutdown_signal().await;
-                    info!("shutdown signal received; cancelling active tasks and checkpointing WAL");
+                    info!(
+                        "shutdown signal received; cancelling active tasks and checkpointing WAL"
+                    );
                     state_shutdown.runtime.steering().cancel_all().await;
+                    state_shutdown.shutdown_tools().await;
                 })
                 .await?;
 

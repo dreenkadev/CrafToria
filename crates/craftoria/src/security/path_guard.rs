@@ -40,16 +40,42 @@ pub fn canonicalize_in_workspace(
         std::fs::canonicalize(&joined).map_err(|e| {
             CraftoriaError::Internal(format!("failed to canonicalize target path: {e}"))
         })?
-    } else if allow_nonexistent_leaf {
-        resolve_via_nearest_existing_ancestor(&canonical_root, &joined, requested_rel)?
     } else {
-        // Still check nearest existing ancestor so symlink escapes to non-existent targets
-        // report WORKSPACE_BOUNDARY_VIOLATION rather than NOT_FOUND.
-        let _ = resolve_via_nearest_existing_ancestor(&canonical_root, &joined, requested_rel)?;
-        return Err(CraftoriaError::not_found(
-            "FILE_NOT_FOUND",
-            format!("path '{requested_rel}' does not exist in workspace"),
-        ));
+        // Reject dangling symlinks that point outside the workspace boundary.
+        if let Ok(meta) = std::fs::symlink_metadata(&joined)
+            && meta.file_type().is_symlink()
+            && let Ok(target) = std::fs::read_link(&joined)
+        {
+            if target.is_absolute() {
+                if !target.starts_with(&canonical_root) {
+                    return Err(CraftoriaError::forbidden(
+                        "WORKSPACE_BOUNDARY_VIOLATION",
+                        format!("dangling symlink '{requested_rel}' targets outside workspace"),
+                    ));
+                }
+            } else if let Some(parent) = joined.parent()
+                && let Ok(canon_parent) = std::fs::canonicalize(parent)
+            {
+                let normalized = lexically_normalize(&canon_parent.join(&target));
+                if !normalized.starts_with(&canonical_root) {
+                    return Err(CraftoriaError::forbidden(
+                        "WORKSPACE_BOUNDARY_VIOLATION",
+                        format!("dangling symlink '{requested_rel}' escapes workspace"),
+                    ));
+                }
+            }
+        }
+        if allow_nonexistent_leaf {
+            resolve_via_nearest_existing_ancestor(&canonical_root, &joined, requested_rel)?
+        } else {
+            // Still check nearest existing ancestor so symlink escapes to non-existent targets
+            // report WORKSPACE_BOUNDARY_VIOLATION rather than NOT_FOUND.
+            let _ = resolve_via_nearest_existing_ancestor(&canonical_root, &joined, requested_rel)?;
+            return Err(CraftoriaError::not_found(
+                "FILE_NOT_FOUND",
+                format!("path '{requested_rel}' does not exist in workspace"),
+            ));
+        }
     };
 
     if !resolved.starts_with(&canonical_root) {
@@ -73,7 +99,10 @@ fn canonicalize_existing_root(root: &Path) -> Result<PathBuf> {
     std::fs::canonicalize(root).map_err(|e| {
         CraftoriaError::validation(
             "INVALID_WORKSPACE_PATH",
-            format!("workspace root '{}' cannot be resolved: {e}", root.display()),
+            format!(
+                "workspace root '{}' cannot be resolved: {e}",
+                root.display()
+            ),
         )
     })
 }
@@ -131,12 +160,31 @@ fn is_protected_path(resolved: &Path, canonical_root: &Path) -> bool {
     for comp in rel.components() {
         if let Component::Normal(s) = comp {
             let name = s.to_string_lossy();
-            if name == ".craftoria" || name == "craftoria.db" || name == ".ssh" {
+            if name == ".craftoria"
+                || name == "craftoria.db"
+                || name == "craftoria.db-wal"
+                || name == "craftoria.db-shm"
+                || name == ".ssh"
+            {
                 return true;
             }
         }
     }
     false
+}
+
+fn lexically_normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use crate::AppState;
-use crate::agent::runtime::{PlanningMode, SteerAction};
+use crate::agent::runtime::{PlanningMode, SteerAction, SubmitSessionMessageInput};
 use crate::agent::session::{CreateSessionInput, UpdateSessionInput};
 use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json, ok_paged_json};
 use crate::core::error::CraftoriaError;
@@ -38,7 +38,9 @@ pub async fn list_sessions(
         )
         .await
     {
-        Ok((items, next_cursor)) => ok_paged_json(items, ctx.request_id, next_cursor).into_response(),
+        Ok((items, next_cursor)) => {
+            ok_paged_json(items, ctx.request_id, next_cursor).into_response()
+        }
         Err(e) => api_err(&state, e, &ctx.request_id),
     }
 }
@@ -110,12 +112,9 @@ pub async fn list_messages(
         .list_messages(&id, q.cursor, q.limit.unwrap_or(50))
         .await
     {
-        Ok((items, next_cursor)) => ok_paged_json(
-            items,
-            ctx.request_id,
-            next_cursor.map(|c| c.to_string()),
-        )
-        .into_response(),
+        Ok((items, next_cursor)) => {
+            ok_paged_json(items, ctx.request_id, next_cursor.map(|c| c.to_string())).into_response()
+        }
         Err(e) => api_err(&state, e, &ctx.request_id),
     }
 }
@@ -190,15 +189,15 @@ pub async fn post_message(
 
     match state
         .runtime
-        .submit_session_message(
-            &id,
-            body.content,
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: id.clone(),
+            content: body.content,
             file_refs,
-            media,
-            body.model_id,
-            body.planning_mode,
-            ctx.correlation_id.clone(),
-        )
+            attachments: media,
+            explicit_model_id: body.model_id,
+            planning_mode: body.planning_mode,
+            correlation_id: ctx.correlation_id.clone(),
+        })
         .await
     {
         Ok((message_id, task)) => {
@@ -214,9 +213,12 @@ pub async fn post_message(
                 }
             });
             if let Some(idem_key) = &ctx.idempotency_key {
-                state
-                    .idempotency
-                    .insert(&format!("msg:{id}"), idem_key, StatusCode::ACCEPTED, payload.clone());
+                state.idempotency.insert(
+                    &format!("msg:{id}"),
+                    idem_key,
+                    StatusCode::ACCEPTED,
+                    payload.clone(),
+                );
             }
             (StatusCode::ACCEPTED, Json(payload)).into_response()
         }

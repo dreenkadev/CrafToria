@@ -7,6 +7,7 @@ pub mod memory;
 pub mod observability;
 pub mod providers;
 pub mod security;
+pub mod skills;
 pub mod storage;
 pub mod tools;
 
@@ -15,17 +16,15 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 
+use crate::agent::AgentRepository;
 use crate::agent::context::{ContextCompactor, ContextManager};
 use crate::agent::history::{ConversationHistoryService, MessageRepository};
 use crate::agent::runtime::{
     ActiveTaskRegistry, AgentRuntimeEngine, PlannerService, TaskRepository,
 };
 use crate::agent::session::{SessionRepository, SessionService};
-use crate::agent::AgentRepository;
 use crate::api::extractors::IdempotencyCache;
-use crate::contracts::{
-    MemoryPort, SkillPort, SqliteSkillPort, SqliteWorkspacePort, WorkspacePort,
-};
+use crate::contracts::{MemoryPort, SkillPort, SqliteWorkspacePort, WorkspacePort};
 use crate::core::{AppConfig, Result};
 use crate::events::EventBus;
 use crate::memory::{MemoryPortAdapter, MemoryService, MemoryServiceConfig};
@@ -36,10 +35,14 @@ use crate::security::{
     ApprovalService, AuditLogger, AuthService, InMemorySecretStore, PermissionEvaluator,
     SecretRedactor, SecretStore,
 };
+use crate::skills::{SkillPortAdapter, SkillService, register_skill_tools};
 use crate::storage::{Database, SqliteStorage};
-use crate::tools::{ToolExecutor, ToolRegistry, register_builtin_tools};
+use crate::tools::{
+    BrowserManager, ExecutionLogService, McpManager, ProcessManager, SsrfPolicy, ToolExecutor,
+    ToolRegistry, register_category_d_tools, reload_persisted_custom_tools,
+};
 
-/// Shared modular-monolith application state holding all Category A and Category B services and ports.
+/// Shared modular-monolith application state holding all Category A, B, C, and D services and ports.
 pub struct AppState {
     pub config: AppConfig,
     pub started_at: Instant,
@@ -55,7 +58,13 @@ pub struct AppState {
     pub sessions: SessionService,
     pub history: ConversationHistoryService,
     pub memory: MemoryService,
+    pub skills: SkillService,
     pub tools_registry: ToolRegistry,
+    pub process_manager: ProcessManager,
+    pub ssrf_policy: SsrfPolicy,
+    pub browser_manager: BrowserManager,
+    pub mcp_manager: McpManager,
+    pub execution_logs: ExecutionLogService,
     pub providers_registry: ProviderRegistry,
     pub adapter_registry: AdapterRegistry,
     pub provider_router: ProviderRouter,
@@ -86,12 +95,8 @@ impl AppState {
         let audit = AuditLogger::new(db.clone(), redactor.clone());
         let auth = AuthService::new(db.clone(), audit.clone());
         let permissions = PermissionEvaluator::new(db.clone());
-        let approvals = ApprovalService::new(
-            db.clone(),
-            events.clone(),
-            audit.clone(),
-            redactor.clone(),
-        );
+        let approvals =
+            ApprovalService::new(db.clone(), events.clone(), audit.clone(), redactor.clone());
 
         let memory_storage = SqliteStorage::from_database(db.clone());
         let memory_service = MemoryService::new(
@@ -103,21 +108,80 @@ impl AppState {
         let memory: Arc<dyn MemoryPort> = ports
             .memory
             .unwrap_or_else(|| Arc::new(MemoryPortAdapter::new(Arc::new(memory_service.clone()))));
-        let skills: Arc<dyn SkillPort> = ports
-            .skills
-            .unwrap_or_else(|| Arc::new(SqliteSkillPort::new(db.clone())));
+        let agents = AgentRepository::new(db.clone());
         let workspaces: Arc<dyn WorkspacePort> = ports
             .workspaces
             .unwrap_or_else(|| Arc::new(SqliteWorkspacePort::new(db.clone())));
 
-        let agents = AgentRepository::new(db.clone());
         let session_repo = SessionRepository::new(db.clone());
         let sessions = SessionService::new(session_repo, events.clone(), redactor.clone());
         let msg_repo = MessageRepository::new(db.clone());
         let history = ConversationHistoryService::new(msg_repo, events.clone(), redactor.clone());
 
+        // Initialize Tool Registry (`D1`), built-in/custom/MCP tool registrations (`D2`–`D10`)
+        // before SkillService & SkillValidator (`C6`) so tool lookups see all active tools.
         let tools_registry = ToolRegistry::new(db.clone(), permissions.clone());
-        register_builtin_tools(&tools_registry);
+        let ssrf_policy = SsrfPolicy::with_allow_private(config.tools.allow_private_network);
+        let process_manager = ProcessManager::new(
+            config.tools.max_concurrent_processes,
+            config.runtime.tool_output_cap_bytes,
+            config.tools.max_process_memory_bytes,
+            redactor.clone(),
+        );
+        let browser_manager = BrowserManager::new(
+            db.clone(),
+            ssrf_policy.clone(),
+            config.tools.browser_driver_url.clone(),
+            config.tools.browser_binary.clone(),
+            config.tools.artifacts_dir.clone(),
+        );
+        register_category_d_tools(
+            &tools_registry,
+            &config.tools,
+            &process_manager,
+            &ssrf_policy,
+            &browser_manager,
+            config.runtime.tool_timeout_secs,
+        );
+        let _reloaded_custom = reload_persisted_custom_tools(
+            &db,
+            &tools_registry,
+            &process_manager,
+            &ssrf_policy,
+            &secrets,
+            &redactor,
+            config.runtime.tool_timeout_secs,
+        )
+        .await?;
+
+        let mcp_manager = McpManager::new(
+            db.clone(),
+            tools_registry.clone(),
+            process_manager.clone(),
+            ssrf_policy.clone(),
+            secrets.clone(),
+            redactor.clone(),
+            audit.clone(),
+            events.clone(),
+            Duration::from_secs(config.tools.mcp_request_timeout_secs),
+        );
+        let _ = mcp_manager.connect_enabled_servers().await;
+        let execution_logs = ExecutionLogService::new(db.clone());
+
+        let skills_service = SkillService::new(
+            db.clone(),
+            agents.clone(),
+            permissions.clone(),
+            audit.clone(),
+            redactor.clone(),
+            events.clone(),
+            config.effective_skills_dir(),
+            &config.skills,
+        );
+        register_skill_tools(&tools_registry, skills_service.clone());
+        let skills: Arc<dyn SkillPort> = ports
+            .skills
+            .unwrap_or_else(|| Arc::new(SkillPortAdapter::new(skills_service.clone())));
 
         let tool_executor = ToolExecutor::new(
             db.clone(),
@@ -130,7 +194,8 @@ impl AppState {
             Duration::from_secs(config.runtime.tool_timeout_secs),
             Duration::from_secs(config.runtime.approval_timeout_secs),
             config.runtime.tool_output_cap_bytes,
-        );
+        )
+        .with_managers(process_manager.clone(), browser_manager.clone());
 
         let providers_registry = ProviderRegistry::new(
             db.clone(),
@@ -156,7 +221,10 @@ impl AppState {
         let task_repo = TaskRepository::new(db.clone(), events.clone(), redactor.clone());
         let recovered = task_repo.recover_interrupted_on_startup().await?;
         if recovered > 0 {
-            tracing::info!(recovered_tasks = recovered, "K6 startup recovery paused orphaned tasks");
+            tracing::info!(
+                recovered_tasks = recovered,
+                "K6 startup recovery paused orphaned tasks"
+            );
         }
 
         let planner = PlannerService::new(task_repo.clone(), fallback_executor.clone());
@@ -214,7 +282,13 @@ impl AppState {
             sessions,
             history,
             memory: memory_service,
+            skills: skills_service,
             tools_registry,
+            process_manager,
+            ssrf_policy,
+            browser_manager,
+            mcp_manager,
+            execution_logs,
             providers_registry,
             adapter_registry,
             provider_router,
@@ -226,5 +300,12 @@ impl AppState {
 
     pub fn router(self: &Arc<Self>) -> Router {
         api::build_router(self.clone())
+    }
+
+    /// Gracefully terminate all active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`).
+    pub async fn shutdown_tools(&self) {
+        self.mcp_manager.shutdown_all().await;
+        let _ = self.browser_manager.close_all().await;
+        let _ = self.process_manager.kill_all().await;
     }
 }

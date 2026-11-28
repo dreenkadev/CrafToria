@@ -128,7 +128,10 @@ impl SecretRedactor {
             let hits = pat.regex.find_iter(&current).count();
             if hits > 0 {
                 match_count += hits;
-                current = pat.regex.replace_all(&current, pat.replacement).into_owned();
+                current = pat
+                    .regex
+                    .replace_all(&current, pat.replacement)
+                    .into_owned();
             }
         }
 
@@ -202,7 +205,11 @@ impl InMemorySecretStore {
     }
 
     /// Register an environment-backed reference (`backend_type = 'env_ref'`).
-    pub async fn register_env_ref(&self, name: &str, env_var: &str) -> Result<SecretReferenceRecord> {
+    pub async fn register_env_ref(
+        &self,
+        name: &str,
+        env_var: &str,
+    ) -> Result<SecretReferenceRecord> {
         let id = format!("sec_{}", new_id());
         let now = now_utc_iso();
         let preview = format!("env:{env_var}");
@@ -277,10 +284,11 @@ impl SecretStore for InMemorySecretStore {
         .execute(&mut *tx)
         .await?;
 
-        let actual_id: (String,) = sqlx::query_as("SELECT id FROM secret_references WHERE name = ?")
-            .bind(name)
-            .fetch_one(&mut *tx)
-            .await?;
+        let actual_id: (String,) =
+            sqlx::query_as("SELECT id FROM secret_references WHERE name = ?")
+                .bind(name)
+                .fetch_one(&mut *tx)
+                .await?;
         tx.commit().await?;
 
         Ok(SecretReferenceRecord {
@@ -293,18 +301,16 @@ impl SecretStore for InMemorySecretStore {
     }
 
     async fn resolve_secret(&self, secret_ref_id: &str) -> Result<String> {
-        let row = sqlx::query(
-            "SELECT backend_type, store_key FROM secret_references WHERE id = ?",
-        )
-        .bind(secret_ref_id)
-        .fetch_optional(self.db.read_pool())
-        .await?
-        .ok_or_else(|| {
-            CraftoriaError::not_found(
-                "SECRET_REF_NOT_FOUND",
-                format!("secret reference '{secret_ref_id}' not found"),
-            )
-        })?;
+        let row = sqlx::query("SELECT backend_type, store_key FROM secret_references WHERE id = ?")
+            .bind(secret_ref_id)
+            .fetch_optional(self.db.read_pool())
+            .await?
+            .ok_or_else(|| {
+                CraftoriaError::not_found(
+                    "SECRET_REF_NOT_FOUND",
+                    format!("secret reference '{secret_ref_id}' not found"),
+                )
+            })?;
 
         let backend_type: String = row.get("backend_type");
         let store_key: String = row.get("store_key");

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 
-use crate::core::{parse_utc_timestamp, CraftoriaError};
+use crate::core::{CraftoriaError, parse_utc_timestamp};
 use crate::security::SecretRedactor;
 
 use super::model::SecretHandlingPolicy;

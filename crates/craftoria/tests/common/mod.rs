@@ -48,7 +48,10 @@ impl MemoryPort for TestMemoryPort {
         &self,
         query: MemoryContextQuery,
     ) -> Result<Vec<MemorySlice>, MemoryPortError> {
-        self.queries.lock().expect("queries lock").push(query.clone());
+        self.queries
+            .lock()
+            .expect("queries lock")
+            .push(query.clone());
         if *self.fail_reads.lock().expect("fail_reads lock") {
             return Err(MemoryPortError::BackendUnavailable(
                 "simulated memory failure".into(),

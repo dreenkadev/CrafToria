@@ -210,7 +210,12 @@ impl AuthService {
         ))
     }
 
-    pub async fn audit_auth_failure(&self, target: &str, reason: &str, correlation_id: Option<&str>) {
+    pub async fn audit_auth_failure(
+        &self,
+        target: &str,
+        reason: &str,
+        correlation_id: Option<&str>,
+    ) {
         let _ = self
             .audit
             .record(AuditEntry {

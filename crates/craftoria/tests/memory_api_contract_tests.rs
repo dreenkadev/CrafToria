@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use http::{Method, Request, StatusCode};
 use tower::ServiceExt;
 
-use craftoria::api::{ApiEnvelope, MemoryRouter, MemoryResponseDto};
+use craftoria::api::{ApiEnvelope, MemoryResponseDto, MemoryRouter};
 use craftoria::core::new_uuid;
 use craftoria::events::EventBus;
 use craftoria::memory::{MemoryScopeType, MemoryService, MemoryServiceConfig};
@@ -117,8 +117,7 @@ async fn group_g_rest_contract_enforces_authn_authz_idempotency_and_events() {
     assert_eq!(missing_scope.status(), StatusCode::BAD_REQUEST);
 
     // 4. POST /api/v1/memories -> 201 Created + memory.updated event
-    let post_body =
-        r#"{"scope_type":"project","scope_id":"ws_1","content":"Use SQLite WAL mode","tags":["db"]}"#;
+    let post_body = r#"{"scope_type":"project","scope_id":"ws_1","content":"Use SQLite WAL mode","tags":["db"]}"#;
     let created = router
         .clone()
         .oneshot(build_req(

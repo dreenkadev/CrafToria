@@ -42,6 +42,18 @@ pub struct PendingApprovalRequest {
     pub action_hash: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct CreateToolApprovalInput<'a> {
+    pub task_id: &'a str,
+    pub agent_id: &'a str,
+    pub tool_execution_id: &'a str,
+    pub tool_name: &'a str,
+    pub risk_tier: RiskTier,
+    pub args: &'a serde_json::Value,
+    pub summary: String,
+    pub correlation_id: &'a str,
+}
+
 /// Manages parameter-bound `I3` human approvals.
 ///
 /// Approvals bind to an explicit SHA-256 `action_hash` computed over
@@ -92,15 +104,18 @@ impl ApprovalService {
     /// Pause task in `AWAITING_APPROVAL`, persist `approvals` row + notification, and register waiter.
     pub async fn create_tool_approval(
         &self,
-        task_id: &str,
-        agent_id: &str,
-        tool_execution_id: &str,
-        tool_name: &str,
-        risk_tier: RiskTier,
-        args: &serde_json::Value,
-        summary: String,
-        correlation_id: &str,
+        input: CreateToolApprovalInput<'_>,
     ) -> Result<(PendingApprovalRequest, oneshot::Receiver<ApprovalDecision>)> {
+        let CreateToolApprovalInput {
+            task_id,
+            agent_id,
+            tool_execution_id,
+            tool_name,
+            risk_tier,
+            args,
+            summary,
+            correlation_id,
+        } = input;
         let approval_id = format!("apr_{}", new_id());
         let action_hash = Self::compute_action_hash("tool_call", tool_name, args);
         let scrubbed_args = self.redactor.redact_json(args);
@@ -109,9 +124,8 @@ impl ApprovalService {
             "arguments": scrubbed_args,
             "action_hash": action_hash,
         });
-        let payload_str = serde_json::to_string(&payload_obj).map_err(|e| {
-            CraftoriaError::Internal(format!("serialize approval payload: {e}"))
-        })?;
+        let payload_str = serde_json::to_string(&payload_obj)
+            .map_err(|e| CraftoriaError::Internal(format!("serialize approval payload: {e}")))?;
         let now = now_utc_iso();
         let risk_str = match risk_tier {
             RiskTier::High | RiskTier::Prohibited => "high",
@@ -321,7 +335,60 @@ impl ApprovalService {
 
         let task_id: String = row.get("task_id");
         let tool_exec_id: Option<String> = row.get("tool_execution_id");
+        let action_type: String = row.get("action_type");
+        let payload_str: String = row.get("payload_redacted_json");
+        let payload_json = serde_json::from_str(&payload_str).unwrap_or(serde_json::json!({}));
         let scrubbed_note = note.map(|n| self.redactor.redact_str(n));
+
+        if action_type == "skill_activation"
+            && let Some(skill_id) = payload_json.get("skill_id").and_then(|v| v.as_str())
+        {
+            match decision {
+                ApprovalDecision::Approved => {
+                    let skill_row =
+                        sqlx::query("SELECT validation_status FROM skills WHERE id = ?")
+                            .bind(skill_id)
+                            .fetch_optional(&mut *tx)
+                            .await?
+                            .ok_or_else(|| {
+                                CraftoriaError::not_found(
+                                    "SKILL_NOT_FOUND",
+                                    format!("skill '{skill_id}' referenced by approval not found"),
+                                )
+                            })?;
+                    let val_status: String = skill_row.get("validation_status");
+                    if val_status != "valid" {
+                        return Err(CraftoriaError::validation(
+                            "SKILL_NOT_VALIDATED",
+                            format!(
+                                "cannot approve skill '{skill_id}' while validation_status is '{val_status}'"
+                            ),
+                        ));
+                    }
+                    let auto_enable = payload_json
+                        .get("auto_enable")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(true);
+                    sqlx::query(
+                        "UPDATE skills SET approval_status = 'approved', enabled = CASE WHEN ? THEN 1 ELSE enabled END, updated_at = ? WHERE id = ?",
+                    )
+                    .bind(if auto_enable { 1i64 } else { 0i64 })
+                    .bind(&now)
+                    .bind(skill_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                ApprovalDecision::Denied => {
+                    sqlx::query(
+                        "UPDATE skills SET approval_status = 'rejected', enabled = 0, updated_at = ? WHERE id = ?",
+                    )
+                    .bind(&now)
+                    .bind(skill_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            }
+        }
 
         sqlx::query(
             "UPDATE approvals SET status = ?, decision_note = ?, decided_at = ? WHERE id = ?",
@@ -379,7 +446,10 @@ impl ApprovalService {
             .bind(event_name)
             .bind(TaskStatus::AwaitingApproval.as_str())
             .bind(TaskStatus::Running.as_str())
-            .bind(serde_json::json!({ "approval_id": approval_id, "decision": new_status.as_str() }).to_string())
+            .bind(
+                serde_json::json!({ "approval_id": approval_id, "decision": new_status.as_str() })
+                    .to_string(),
+            )
             .bind(correlation_id)
             .bind(&now)
             .execute(&mut *tx)
@@ -427,14 +497,11 @@ impl ApprovalService {
 
         self.events.publish(decided_evt);
 
-        let payload_str: String = row.get("payload_redacted_json");
-        let payload_json = serde_json::from_str(&payload_str).unwrap_or(serde_json::json!({}));
-
         Ok(ApprovalRecord {
             id: row.get("id"),
             task_id,
             tool_execution_id: tool_exec_id,
-            action_type: row.get("action_type"),
+            action_type,
             risk_tier: row.get("risk_tier"),
             summary: row.get("summary"),
             payload_redacted_json: payload_json,
@@ -451,18 +518,16 @@ impl ApprovalService {
         approval_id: &str,
         expected_action_hash: &str,
     ) -> Result<()> {
-        let row = sqlx::query(
-            "SELECT status, payload_redacted_json FROM approvals WHERE id = ?",
-        )
-        .bind(approval_id)
-        .fetch_optional(self.db.read_pool())
-        .await?
-        .ok_or_else(|| {
-            CraftoriaError::not_found(
-                "APPROVAL_NOT_FOUND",
-                format!("approval '{approval_id}' not found"),
-            )
-        })?;
+        let row = sqlx::query("SELECT status, payload_redacted_json FROM approvals WHERE id = ?")
+            .bind(approval_id)
+            .fetch_optional(self.db.read_pool())
+            .await?
+            .ok_or_else(|| {
+                CraftoriaError::not_found(
+                    "APPROVAL_NOT_FOUND",
+                    format!("approval '{approval_id}' not found"),
+                )
+            })?;
 
         let status: String = row.get("status");
         if status != "approved" {
@@ -596,7 +661,11 @@ impl ApprovalService {
         Ok(count)
     }
 
-    pub async fn list(&self, status: Option<&str>, task_id: Option<&str>) -> Result<Vec<ApprovalRecord>> {
+    pub async fn list(
+        &self,
+        status: Option<&str>,
+        task_id: Option<&str>,
+    ) -> Result<Vec<ApprovalRecord>> {
         let rows = sqlx::query(
             r#"
             SELECT id, task_id, tool_execution_id, action_type, risk_tier, summary,

@@ -9,8 +9,9 @@ pub async fn insert_outbox_event(
     conn: &mut SqliteConnection,
     envelope: &EventEnvelope,
 ) -> Result<()> {
-    let payload_json = serde_json::to_string(&envelope.payload)
-        .map_err(|e| crate::core::CraftoriaError::Internal(format!("serialize event payload: {e}")))?;
+    let payload_json = serde_json::to_string(&envelope.payload).map_err(|e| {
+        crate::core::CraftoriaError::Internal(format!("serialize event payload: {e}"))
+    })?;
 
     sqlx::query(
         r#"
