@@ -48,7 +48,11 @@ impl ToolHandler for WebFetchTool {
         true
     }
 
-    async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        _ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: WebFetchArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
 
@@ -158,7 +162,11 @@ impl ToolHandler for WebSearchTool {
         true
     }
 
-    async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        _ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: WebSearchArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let query = parsed.query.trim();
@@ -205,7 +213,8 @@ impl ToolHandler for WebSearchTool {
                 let base = self.endpoint.as_deref().ok_or_else(|| {
                     CraftoriaError::ProviderUnavailable {
                         code: "SEARCH_PROVIDER_UNCONFIGURED",
-                        message: "tools.search_endpoint is required for searxng provider".to_string(),
+                        message: "tools.search_endpoint is required for searxng provider"
+                            .to_string(),
                         retryable: false,
                     }
                 })?;
@@ -273,7 +282,12 @@ impl ToolHandler for WebSearchTool {
 // ============================================================================
 
 fn is_textual_content_type(ct: &str) -> bool {
-    let lower = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let lower = ct
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
     lower.is_empty()
         || lower.starts_with("text/")
         || matches!(
@@ -304,13 +318,19 @@ pub(crate) fn extract_html_title_and_text(html: &str) -> (Option<String>, String
         })
         .captures(html)
         .and_then(|c| c.get(1))
-        .map(|m| decode_html_entities(&strip_tags(m.as_str())).trim().to_string())
+        .map(|m| {
+            decode_html_entities(&strip_tags(m.as_str()))
+                .trim()
+                .to_string()
+        })
         .filter(|t| !t.is_empty());
 
     let no_blocks = STRIP_BLOCKS_RE
         .get_or_init(|| {
-            regex::Regex::new(r"(?is)<(?:script|style|noscript|svg)[^>]*>.*?</(?:script|style|noscript|svg)>")
-                .expect("valid strip blocks regex")
+            regex::Regex::new(
+                r"(?is)<(?:script|style|noscript|svg)[^>]*>.*?</(?:script|style|noscript|svg)>",
+            )
+            .expect("valid strip blocks regex")
         })
         .replace_all(html, "\n");
     let no_comments = COMMENTS_RE
@@ -464,10 +484,11 @@ fn parse_duckduckgo_html_results(html: &str, max_results: usize) -> Vec<SearchRe
         .map(|(idx, cap)| {
             let raw_href = decode_html_entities(cap.get(1).map(|m| m.as_str()).unwrap_or(""));
             let url = unwrap_ddg_redirect(&raw_href);
-            let title = decode_html_entities(&strip_tags(cap.get(2).map(|m| m.as_str()).unwrap_or("")))
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
+            let title =
+                decode_html_entities(&strip_tags(cap.get(2).map(|m| m.as_str()).unwrap_or("")))
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
             let snippet = snippets.get(idx).cloned().unwrap_or_default();
             SearchResultItem {
                 title,

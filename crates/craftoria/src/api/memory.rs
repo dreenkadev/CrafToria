@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tower::Service;
 use uuid::Uuid;
 
-use crate::core::{new_uuid, now_utc_rfc3339, CraftoriaError, ErrorDetail};
+use crate::core::{CraftoriaError, ErrorDetail, new_uuid, now_utc_rfc3339};
 use crate::memory::{
     CreateMemoryInput, MemoryRecord, MemoryRuntimePort, MemoryScope, MemoryScopeType,
     MemorySearchQuery, MemoryService, MemoryTrustLevel, SearchMatchMode, SecretHandlingPolicy,
@@ -110,9 +110,7 @@ impl MemoryRouter {
         let correlation_id =
             header_value(&req, "x-correlation-id").unwrap_or_else(|| request_id.clone());
 
-        let result = self
-            .dispatch(req, &request_id, &correlation_id)
-            .await;
+        let result = self.dispatch(req, &request_id, &correlation_id).await;
 
         match result {
             Ok(resp) => resp,
@@ -176,27 +174,30 @@ impl MemoryRouter {
     ) -> Result<Response<String>, CraftoriaError> {
         let params = parse_query_params(query_raw)?;
 
-        let scope_type_raw = params.first("scope_type").ok_or_else(|| {
-            CraftoriaError::BadRequest {
-                code: "MISSING_SCOPE_TYPE",
-                message: "Query parameter 'scope_type' is required for memory isolation."
-                    .to_owned(),
-            }
-        })?;
+        let scope_type_raw =
+            params
+                .first("scope_type")
+                .ok_or_else(|| CraftoriaError::BadRequest {
+                    code: "MISSING_SCOPE_TYPE",
+                    message: "Query parameter 'scope_type' is required for memory isolation."
+                        .to_owned(),
+                })?;
         let scope_type = MemoryScopeType::from_str(scope_type_raw)?;
 
-        let scope_id = params.first("scope_id").ok_or_else(|| {
-            CraftoriaError::BadRequest {
+        let scope_id = params
+            .first("scope_id")
+            .ok_or_else(|| CraftoriaError::BadRequest {
                 code: "MISSING_SCOPE_ID",
                 message: "Query parameter 'scope_id' is required for memory isolation.".to_owned(),
-            }
-        })?;
+            })?;
 
         let limit = match params.first("limit") {
-            Some(raw) => raw.parse::<usize>().map_err(|_| CraftoriaError::BadRequest {
-                code: "INVALID_LIMIT",
-                message: "Query parameter 'limit' must be a positive integer.".to_owned(),
-            })?,
+            Some(raw) => raw
+                .parse::<usize>()
+                .map_err(|_| CraftoriaError::BadRequest {
+                    code: "INVALID_LIMIT",
+                    message: "Query parameter 'limit' must be a positive integer.".to_owned(),
+                })?,
             None => 50,
         };
         if limit == 0 || limit > 100 {
@@ -257,12 +258,11 @@ impl MemoryRouter {
         idempotency_key: Option<&str>,
         request_id: &str,
     ) -> Result<Response<String>, CraftoriaError> {
-        let payload: CreateMemoryRequest = serde_json::from_str(body).map_err(|e| {
-            CraftoriaError::BadRequest {
+        let payload: CreateMemoryRequest =
+            serde_json::from_str(body).map_err(|e| CraftoriaError::BadRequest {
                 code: "INVALID_JSON",
                 message: format!("Malformed JSON request body: {e}"),
-            }
-        })?;
+            })?;
 
         let mut input = CreateMemoryInput::new(
             MemoryScope::new(payload.scope_type, payload.scope_id),
@@ -309,12 +309,11 @@ impl MemoryRouter {
         body: &str,
         request_id: &str,
     ) -> Result<Response<String>, CraftoriaError> {
-        let payload: UpdateMemoryRequest = serde_json::from_str(body).map_err(|e| {
-            CraftoriaError::BadRequest {
+        let payload: UpdateMemoryRequest =
+            serde_json::from_str(body).map_err(|e| CraftoriaError::BadRequest {
                 code: "INVALID_JSON",
                 message: format!("Malformed JSON request body: {e}"),
-            }
-        })?;
+            })?;
 
         let updated = self
             .service
@@ -404,7 +403,10 @@ fn json_response<T: Serialize>(
 }
 
 fn error_response(err: &CraftoriaError, request_id: &str) -> Response<String> {
-    if matches!(err, CraftoriaError::Storage(_) | CraftoriaError::Internal(_)) {
+    if matches!(
+        err,
+        CraftoriaError::Storage(_) | CraftoriaError::Internal(_)
+    ) {
         tracing::error!(request_id = %request_id, error = %err, "internal error on memory API");
     }
     let envelope = ApiErrorEnvelope {
@@ -427,7 +429,10 @@ struct QueryParams {
 
 impl QueryParams {
     fn first(&self, key: &str) -> Option<&str> {
-        self.map.get(key).and_then(|v| v.first()).map(String::as_str)
+        self.map
+            .get(key)
+            .and_then(|v| v.first())
+            .map(String::as_str)
     }
 
     fn all(&self, key: &str) -> &[String] {

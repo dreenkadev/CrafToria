@@ -60,18 +60,10 @@ pub struct NormalizedChatResponse {
 #[derive(Debug, Clone)]
 pub enum StreamChunk {
     TextDelta(String),
-    ToolCallStarted {
-        id: String,
-        name: String,
-    },
-    ToolCallDelta {
-        id: String,
-        arguments_delta: String,
-    },
+    ToolCallStarted { id: String, name: String },
+    ToolCallDelta { id: String, arguments_delta: String },
     Usage(TokenUsage),
-    Done {
-        finish_reason: String,
-    },
+    Done { finish_reason: String },
 }
 
 /// Normalized provider failure taxonomy (`CRAFTORIA-AGENT-RUNTIME-DESIGN.md` Section 9).

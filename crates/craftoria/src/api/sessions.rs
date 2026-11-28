@@ -38,7 +38,9 @@ pub async fn list_sessions(
         )
         .await
     {
-        Ok((items, next_cursor)) => ok_paged_json(items, ctx.request_id, next_cursor).into_response(),
+        Ok((items, next_cursor)) => {
+            ok_paged_json(items, ctx.request_id, next_cursor).into_response()
+        }
         Err(e) => api_err(&state, e, &ctx.request_id),
     }
 }
@@ -110,12 +112,9 @@ pub async fn list_messages(
         .list_messages(&id, q.cursor, q.limit.unwrap_or(50))
         .await
     {
-        Ok((items, next_cursor)) => ok_paged_json(
-            items,
-            ctx.request_id,
-            next_cursor.map(|c| c.to_string()),
-        )
-        .into_response(),
+        Ok((items, next_cursor)) => {
+            ok_paged_json(items, ctx.request_id, next_cursor.map(|c| c.to_string())).into_response()
+        }
         Err(e) => api_err(&state, e, &ctx.request_id),
     }
 }
@@ -214,9 +213,12 @@ pub async fn post_message(
                 }
             });
             if let Some(idem_key) = &ctx.idempotency_key {
-                state
-                    .idempotency
-                    .insert(&format!("msg:{id}"), idem_key, StatusCode::ACCEPTED, payload.clone());
+                state.idempotency.insert(
+                    &format!("msg:{id}"),
+                    idem_key,
+                    StatusCode::ACCEPTED,
+                    payload.clone(),
+                );
             }
             (StatusCode::ACCEPTED, Json(payload)).into_response()
         }

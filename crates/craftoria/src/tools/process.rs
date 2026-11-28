@@ -233,7 +233,10 @@ impl ProcessManager {
 
     pub fn active_count(&self) -> usize {
         let entries: Vec<_> = {
-            let guard = self.registry.lock().expect("process registry lock poisoned");
+            let guard = self
+                .registry
+                .lock()
+                .expect("process registry lock poisoned");
             guard.entries.values().cloned().collect()
         };
         entries
@@ -525,7 +528,10 @@ impl ProcessManager {
         }));
 
         {
-            let mut reg = self.registry.lock().expect("process registry lock poisoned");
+            let mut reg = self
+                .registry
+                .lock()
+                .expect("process registry lock poisoned");
             // Prune old completed records if map grows beyond 512 entries.
             if reg.entries.len() > 512 {
                 reg.entries.retain(|_, v| {
@@ -547,7 +553,10 @@ impl ProcessManager {
         include_finished: bool,
     ) -> Vec<ProcessSnapshot> {
         let entries: Vec<_> = {
-            let reg = self.registry.lock().expect("process registry lock poisoned");
+            let reg = self
+                .registry
+                .lock()
+                .expect("process registry lock poisoned");
             reg.entries.values().cloned().collect()
         };
         let mut out = Vec::new();
@@ -572,9 +581,16 @@ impl ProcessManager {
         out
     }
 
-    pub async fn get_output(&self, process_id: &str, tail_bytes: usize) -> Result<ProcessOutputSnapshot> {
+    pub async fn get_output(
+        &self,
+        process_id: &str,
+        tail_bytes: usize,
+    ) -> Result<ProcessOutputSnapshot> {
         let entry = {
-            let reg = self.registry.lock().expect("process registry lock poisoned");
+            let reg = self
+                .registry
+                .lock()
+                .expect("process registry lock poisoned");
             reg.entries.get(process_id).cloned()
         }
         .ok_or_else(|| {
@@ -597,7 +613,10 @@ impl ProcessManager {
 
     pub async fn send_input(&self, process_id: &str, input: &[u8]) -> Result<()> {
         let entry = {
-            let reg = self.registry.lock().expect("process registry lock poisoned");
+            let reg = self
+                .registry
+                .lock()
+                .expect("process registry lock poisoned");
             reg.entries.get(process_id).cloned()
         }
         .ok_or_else(|| {
@@ -631,7 +650,10 @@ impl ProcessManager {
 
     pub async fn kill_process(&self, process_id: &str, force: bool) -> Result<ProcessSnapshot> {
         let entry = {
-            let reg = self.registry.lock().expect("process registry lock poisoned");
+            let reg = self
+                .registry
+                .lock()
+                .expect("process registry lock poisoned");
             reg.entries.get(process_id).cloned()
         }
         .ok_or_else(|| {
@@ -808,7 +830,9 @@ pub fn is_safe_passthrough_var(name: &str) -> bool {
     if FORBIDDEN_FRAGMENTS.iter().any(|frag| upper.contains(frag)) {
         return false;
     }
-    SAFE_PASSTHROUGH_EXACT.iter().any(|allowed| *allowed == upper)
+    SAFE_PASSTHROUGH_EXACT
+        .iter()
+        .any(|allowed| *allowed == upper)
 }
 
 fn create_isolated_scratch_dir(task_id: &str) -> Result<PathBuf> {
@@ -895,11 +919,17 @@ pub fn resolve_shell_or_direct(command: &str, args: &[String]) -> (String, Vec<S
     }
     #[cfg(unix)]
     {
-        ("sh".to_string(), vec!["-c".to_string(), command.to_string()])
+        (
+            "sh".to_string(),
+            vec!["-c".to_string(), command.to_string()],
+        )
     }
     #[cfg(windows)]
     {
-        ("cmd".to_string(), vec!["/C".to_string(), command.to_string()])
+        (
+            "cmd".to_string(),
+            vec!["/C".to_string(), command.to_string()],
+        )
     }
 }
 
@@ -951,7 +981,11 @@ impl ToolHandler for ProcessSpawnTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: ProcessSpawnArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let cwd = resolve_workspace_cwd(ctx, parsed.cwd.as_deref())?;
@@ -996,12 +1030,20 @@ impl ToolHandler for ProcessListTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: ProcessListArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let items = self
             .processes
-            .list(Some(&ctx.task_id), ctx.workspace_id.as_deref(), parsed.include_finished)
+            .list(
+                Some(&ctx.task_id),
+                ctx.workspace_id.as_deref(),
+                parsed.include_finished,
+            )
             .await;
         Ok(ToolHandlerOutput::text(
             serde_json::to_string_pretty(&items).unwrap_or_else(|_| "[]".into()),
@@ -1034,7 +1076,11 @@ impl ToolHandler for ProcessOutputTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: ProcessOutputArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let out = self
@@ -1079,7 +1125,11 @@ impl ToolHandler for ProcessInputTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: ProcessInputArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let out = self.processes.get_output(&parsed.process_id, 1024).await?;
@@ -1124,7 +1174,11 @@ impl ToolHandler for ProcessKillTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: ProcessKillArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let out = self.processes.get_output(&parsed.process_id, 1024).await?;

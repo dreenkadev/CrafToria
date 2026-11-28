@@ -90,10 +90,7 @@ pub trait MemoryPort: Send + Sync {
     ) -> Result<Vec<MemorySlice>, MemoryPortError>;
 
     /// Persist a temporary session-scoped working note (`B4`) during `A5` compaction or runtime.
-    async fn record_session_note(
-        &self,
-        note: SessionMemoryNote,
-    ) -> Result<(), MemoryPortError>;
+    async fn record_session_note(&self, note: SessionMemoryNote) -> Result<(), MemoryPortError>;
 }
 
 /// Graceful-degradation adapter used when Category B is not yet wired
@@ -110,10 +107,7 @@ impl MemoryPort for NoopMemoryPort {
         Ok(Vec::new())
     }
 
-    async fn record_session_note(
-        &self,
-        _note: SessionMemoryNote,
-    ) -> Result<(), MemoryPortError> {
+    async fn record_session_note(&self, _note: SessionMemoryNote) -> Result<(), MemoryPortError> {
         Ok(())
     }
 }

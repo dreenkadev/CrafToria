@@ -43,7 +43,10 @@ pub fn split_and_parse_frontmatter(
         });
     }
 
-    let lines: Vec<&str> = input.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+    let lines: Vec<&str> = input
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect();
     let Some(first) = lines.first() else {
         return Err(FrontmatterError {
             line: 1,
@@ -54,7 +57,8 @@ pub fn split_and_parse_frontmatter(
     if first.trim() != "---" {
         return Err(FrontmatterError {
             line: 1,
-            message: "SKILL.md must begin with '---' YAML frontmatter delimiter on line 1".to_string(),
+            message: "SKILL.md must begin with '---' YAML frontmatter delimiter on line 1"
+                .to_string(),
         });
     }
 
@@ -100,7 +104,10 @@ fn parse_yaml_mapping_lines(
         if raw.trim().is_empty() {
             continue;
         }
-        let leading_ws: String = raw.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+        let leading_ws: String = raw
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect();
         if leading_ws.contains('\t') {
             return Err(FrontmatterError {
                 line: line_no,
@@ -137,7 +144,8 @@ fn parse_yaml_mapping_lines(
     if pos < prepared.len() {
         return Err(FrontmatterError {
             line: prepared[pos].line_no,
-            message: "unexpected trailing content or indentation mismatch in frontmatter".to_string(),
+            message: "unexpected trailing content or indentation mismatch in frontmatter"
+                .to_string(),
         });
     }
     Ok(map)
@@ -464,7 +472,9 @@ fn parse_inline_value(raw: &str, line_no: usize) -> Result<YamlValue, Frontmatte
     {
         return Err(FrontmatterError {
             line: line_no,
-            message: format!("YAML anchors, aliases, and custom tags ('{first}') are not permitted"),
+            message: format!(
+                "YAML anchors, aliases, and custom tags ('{first}') are not permitted"
+            ),
         });
     }
 
@@ -551,7 +561,13 @@ fn parse_flow_mapping(raw: &str, line_no: usize) -> Result<YamlValue, Frontmatte
             Some(r) => parse_inline_value(r, line_no)?,
             None => YamlValue::Null,
         };
-        map.insert(k, YamlNode { line: line_no, value: val });
+        map.insert(
+            k,
+            YamlNode {
+                line: line_no,
+                value: val,
+            },
+        );
     }
     Ok(YamlValue::Mapping(map))
 }

@@ -120,8 +120,12 @@ impl ProviderAdapter for AnthropicAdapter {
         req.stream = false;
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/v1/messages");
-        verify_outbound_target(&endpoint, ProviderType::Anthropic, ctx.allow_private_endpoints)
-            .await?;
+        verify_outbound_target(
+            &endpoint,
+            ProviderType::Anthropic,
+            ctx.allow_private_endpoints,
+        )
+        .await?;
 
         let api_key = ctx
             .api_key
@@ -188,8 +192,12 @@ impl ProviderAdapter for AnthropicAdapter {
         req.stream = true;
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/v1/messages");
-        verify_outbound_target(&endpoint, ProviderType::Anthropic, ctx.allow_private_endpoints)
-            .await?;
+        verify_outbound_target(
+            &endpoint,
+            ProviderType::Anthropic,
+            ctx.allow_private_endpoints,
+        )
+        .await?;
 
         let api_key = ctx
             .api_key
@@ -245,7 +253,10 @@ impl ProviderAdapter for AnthropicAdapter {
                 let ev_type = ev.get("type").and_then(|v| v.as_str()).unwrap_or("");
                 match ev_type {
                     "message_start" => {
-                        if let Some(u) = ev.pointer("/message/usage/input_tokens").and_then(|v| v.as_u64()) {
+                        if let Some(u) = ev
+                            .pointer("/message/usage/input_tokens")
+                            .and_then(|v| v.as_u64())
+                        {
                             input_tokens = u;
                         }
                     }
@@ -273,7 +284,9 @@ impl ProviderAdapter for AnthropicAdapter {
                         if let Some(delta) = ev.get("delta") {
                             match delta.get("type").and_then(|v| v.as_str()) {
                                 Some("text_delta") => {
-                                    if let Some(text_part) = delta.get("text").and_then(|v| v.as_str()) {
+                                    if let Some(text_part) =
+                                        delta.get("text").and_then(|v| v.as_str())
+                                    {
                                         content.push_str(text_part);
                                         let _ = tx
                                             .send(StreamChunk::TextDelta(text_part.to_string()))
@@ -299,10 +312,13 @@ impl ProviderAdapter for AnthropicAdapter {
                         }
                     }
                     "message_delta" => {
-                        if let Some(sr) = ev.pointer("/delta/stop_reason").and_then(|v| v.as_str()) {
+                        if let Some(sr) = ev.pointer("/delta/stop_reason").and_then(|v| v.as_str())
+                        {
                             finish_reason = sr.to_string();
                         }
-                        if let Some(out) = ev.pointer("/usage/output_tokens").and_then(|v| v.as_u64()) {
+                        if let Some(out) =
+                            ev.pointer("/usage/output_tokens").and_then(|v| v.as_u64())
+                        {
                             output_tokens = out;
                         }
                     }
@@ -330,7 +346,8 @@ impl ProviderAdapter for AnthropicAdapter {
                 let arguments = if args_str.trim().is_empty() {
                     serde_json::json!({})
                 } else {
-                    serde_json::from_str(&args_str).unwrap_or(serde_json::json!({ "_raw": args_str }))
+                    serde_json::from_str(&args_str)
+                        .unwrap_or(serde_json::json!({ "_raw": args_str }))
                 };
                 ToolCallRequest {
                     id,
@@ -355,8 +372,12 @@ impl ProviderAdapter for AnthropicAdapter {
     async fn health_check(&self, ctx: &AdapterCallContext) -> Result<u64, ProviderError> {
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/v1/models");
-        verify_outbound_target(&endpoint, ProviderType::Anthropic, ctx.allow_private_endpoints)
-            .await?;
+        verify_outbound_target(
+            &endpoint,
+            ProviderType::Anthropic,
+            ctx.allow_private_endpoints,
+        )
+        .await?;
 
         let api_key = ctx
             .api_key

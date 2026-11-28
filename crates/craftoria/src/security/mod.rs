@@ -15,7 +15,9 @@ pub use audit::{AuditEntry, AuditLogger};
 pub use auth::{AuthPrincipal, AuthService};
 pub use caller::{ActorIdentity, CallerContext};
 pub use path_guard::canonicalize_in_workspace;
-pub use permissions::{PermissionDecision, PermissionEvaluator, PermissionProfileRecord, PermissionRules};
+pub use permissions::{
+    PermissionDecision, PermissionEvaluator, PermissionProfileRecord, PermissionRules,
+};
 pub use prompt_guard::{contains_suspicious_override, wrap_untrusted_content};
 pub use redaction::{
     InMemorySecretStore, RedactionResult, SecretRedactor, SecretReferenceRecord, SecretStore,

@@ -266,9 +266,9 @@ impl TaskRepository {
 
         self.events.publish(envelope);
 
-        self.get_task(task_id).await?.ok_or_else(|| {
-            CraftoriaError::not_found("TASK_NOT_FOUND", "task disappeared")
-        })
+        self.get_task(task_id)
+            .await?
+            .ok_or_else(|| CraftoriaError::not_found("TASK_NOT_FOUND", "task disappeared"))
     }
 
     pub async fn increment_iteration(&self, task_id: &str) -> Result<u32> {
@@ -400,11 +400,13 @@ impl TaskRepository {
     pub async fn clear_error_for_retry(&self, task_id: &str) -> Result<()> {
         let now = now_utc_iso();
         let mut tx = self.db.begin_write().await?;
-        sqlx::query("UPDATE tasks SET error_json = NULL, completed_at = NULL, updated_at = ? WHERE id = ?")
-            .bind(&now)
-            .bind(task_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE tasks SET error_json = NULL, completed_at = NULL, updated_at = ? WHERE id = ?",
+        )
+        .bind(&now)
+        .bind(task_id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -580,10 +582,12 @@ impl TaskRepository {
             .execute(&mut *tx)
             .await?;
 
-            sqlx::query("UPDATE agents SET status = 'idle', updated_at = ? WHERE status = 'running'")
-                .bind(&now)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "UPDATE agents SET status = 'idle', updated_at = ? WHERE status = 'running'",
+            )
+            .bind(&now)
+            .execute(&mut *tx)
+            .await?;
 
             tx.commit().await?;
         }

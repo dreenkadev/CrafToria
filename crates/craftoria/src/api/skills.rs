@@ -15,9 +15,8 @@ use crate::core::ids::now_utc_iso;
 use crate::security::AuthPrincipal;
 use crate::security::audit::AuditEntry;
 use crate::skills::{
-    InstallSkillInput, SkillApprovalStatus, SkillDiscoveryQuery, SkillRecord,
-    SkillResourceEntry, SkillResourceFileInput, SkillSourceType, SkillValidationStatus,
-    UpdateSkillInput,
+    InstallSkillInput, SkillApprovalStatus, SkillDiscoveryQuery, SkillRecord, SkillResourceEntry,
+    SkillResourceFileInput, SkillSourceType, SkillValidationStatus, UpdateSkillInput,
 };
 
 #[derive(Serialize)]
@@ -74,10 +73,7 @@ async fn require_scope(
         .await;
     Err(api_err(
         state,
-        CraftoriaError::forbidden(
-            "FORBIDDEN",
-            format!("missing required scope '{scope}'"),
-        ),
+        CraftoriaError::forbidden("FORBIDDEN", format!("missing required scope '{scope}'")),
         &ctx.request_id,
     ))
 }
@@ -203,8 +199,14 @@ pub async fn get_skill(
     ctx: RequestContext,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(resp) =
-        require_scope(&state, &principal, "skills:read", &format!("skill:{id}"), &ctx).await
+    if let Err(resp) = require_scope(
+        &state,
+        &principal,
+        "skills:read",
+        &format!("skill:{id}"),
+        &ctx,
+    )
+    .await
     {
         return resp;
     }
@@ -312,8 +314,14 @@ pub async fn update_skill(
     Path(id): Path<String>,
     Json(body): Json<UpdateSkillBody>,
 ) -> Response {
-    if let Err(resp) =
-        require_scope(&state, &principal, "skills:write", &format!("skill:{id}"), &ctx).await
+    if let Err(resp) = require_scope(
+        &state,
+        &principal,
+        "skills:write",
+        &format!("skill:{id}"),
+        &ctx,
+    )
+    .await
     {
         return resp;
     }
@@ -345,8 +353,14 @@ pub async fn validate_skill(
     ctx: RequestContext,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(resp) =
-        require_scope(&state, &principal, "skills:write", &format!("skill:{id}"), &ctx).await
+    if let Err(resp) = require_scope(
+        &state,
+        &principal,
+        "skills:write",
+        &format!("skill:{id}"),
+        &ctx,
+    )
+    .await
     {
         return resp;
     }
@@ -386,8 +400,14 @@ pub async fn delete_skill(
     ctx: RequestContext,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(resp) =
-        require_scope(&state, &principal, "skills:write", &format!("skill:{id}"), &ctx).await
+    if let Err(resp) = require_scope(
+        &state,
+        &principal,
+        "skills:write",
+        &format!("skill:{id}"),
+        &ctx,
+    )
+    .await
     {
         return resp;
     }

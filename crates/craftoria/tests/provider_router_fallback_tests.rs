@@ -103,13 +103,11 @@ async fn ac_a7_001_002_compatible_fallback_and_exhaustion() {
 
     // Configure global fallback chain: tries primary -> text_only (must be skipped for vision!) -> compat_fb
     let mut tx = h.state.db.begin_write().await.unwrap();
-    sqlx::query(
-        "INSERT INTO app_settings (key, value_json) VALUES ('provider_fallback_chain', ?)",
-    )
-    .bind(serde_json::json!([text_only_fb_id, compat_fb_id]).to_string())
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    sqlx::query("INSERT INTO app_settings (key, value_json) VALUES ('provider_fallback_chain', ?)")
+        .bind(serde_json::json!([text_only_fb_id, compat_fb_id]).to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 
     let agent_id = h
@@ -152,7 +150,12 @@ async fn ac_a7_001_002_compatible_fallback_and_exhaustion() {
         .await
         .unwrap();
 
-    let done = wait_for_task_status(&h.state, &task.id, &[TaskStatus::Completed, TaskStatus::Failed]).await;
+    let done = wait_for_task_status(
+        &h.state,
+        &task.id,
+        &[TaskStatus::Completed, TaskStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, TaskStatus::Completed);
     assert_eq!(
         done.result_summary.as_deref(),
@@ -174,14 +177,13 @@ async fn ac_a7_001_002_compatible_fallback_and_exhaustion() {
     assert_eq!(fb_evt.payload_json["to_model_id"], compat_fb_id);
 
     // Verify usage recorded in K5 (`AC-K5-001`)
-    let usage_cnt: (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM usage_records WHERE task_id = ? AND model_id = ?",
-    )
-    .bind(&task.id)
-    .bind(&compat_fb_id)
-    .fetch_one(h.state.db.read_pool())
-    .await
-    .unwrap();
+    let usage_cnt: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM usage_records WHERE task_id = ? AND model_id = ?")
+            .bind(&task.id)
+            .bind(&compat_fb_id)
+            .fetch_one(h.state.db.read_pool())
+            .await
+            .unwrap();
     assert_eq!(usage_cnt.0, 1);
 
     // Now test AC-A7-002: all providers fail -> task marks FAILED

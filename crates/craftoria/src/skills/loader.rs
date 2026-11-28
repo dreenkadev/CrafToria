@@ -18,9 +18,7 @@ use crate::skills::model::{
     SkillApprovalStatus, SkillLoadScope, SkillRecord, SkillTier1Summary, SkillTier2Payload,
     SkillTier3Resource, SkillValidationStatus, ValidationFinding, ValidationSeverity,
 };
-use crate::skills::parser::{
-    parse_skill_markdown, resolve_in_skill_dir, scan_skill_resources,
-};
+use crate::skills::parser::{parse_skill_markdown, resolve_in_skill_dir, scan_skill_resources};
 use crate::skills::repository::SkillRepository;
 use crate::skills::validator::SkillValidator;
 
@@ -84,7 +82,10 @@ impl SkillLoader {
 
     /// Tier 1 (`C3`, `FR-C3-001`): concise index of enabled, valid, approved,
     /// and permission-compatible skills for `agent_id`. Never loads `SKILL.md` bodies.
-    pub async fn tier1_summaries_for_agent(&self, agent_id: &str) -> Result<Vec<SkillTier1Summary>> {
+    pub async fn tier1_summaries_for_agent(
+        &self,
+        agent_id: &str,
+    ) -> Result<Vec<SkillTier1Summary>> {
         let hits = self
             .discovery
             .discover_for_agent(agent_id, None, None, None, 100)
@@ -352,7 +353,9 @@ impl SkillLoader {
         }
 
         let bytes = tokio::fs::read(&safe_path).await.map_err(|e| {
-            CraftoriaError::Internal(format!("failed to read skill resource '{relative_path}': {e}"))
+            CraftoriaError::Internal(format!(
+                "failed to read skill resource '{relative_path}': {e}"
+            ))
         })?;
 
         let cap = max_bytes
@@ -360,9 +363,7 @@ impl SkillLoader {
             .min(self.max_resource_bytes);
         let truncated = bytes.len() > cap;
         let slice = if truncated { &bytes[..cap] } else { &bytes[..] };
-        let content = self
-            .redactor
-            .redact_str(&String::from_utf8_lossy(slice));
+        let content = self.redactor.redact_str(&String::from_utf8_lossy(slice));
 
         Ok(SkillTier3Resource {
             skill_id: skill.id,
@@ -382,13 +383,19 @@ impl SkillLoader {
         if skill.validation_status != SkillValidationStatus::Valid {
             return Err(CraftoriaError::validation(
                 "SKILL_NOT_VALIDATED",
-                format!("skill '{}' is not validated ({:?})", skill.name, skill.validation_status),
+                format!(
+                    "skill '{}' is not validated ({:?})",
+                    skill.name, skill.validation_status
+                ),
             ));
         }
         if skill.approval_status != SkillApprovalStatus::Approved {
             return Err(CraftoriaError::validation(
                 "SKILL_NOT_APPROVED",
-                format!("skill '{}' is awaiting approval and cannot be loaded", skill.name),
+                format!(
+                    "skill '{}' is awaiting approval and cannot be loaded",
+                    skill.name
+                ),
             ));
         }
         if !skill.enabled {
@@ -398,13 +405,9 @@ impl SkillLoader {
             ));
         }
 
-        let agent = self
-            .agents
-            .get_agent(agent_id)
-            .await?
-            .ok_or_else(|| {
-                CraftoriaError::not_found("AGENT_NOT_FOUND", format!("agent '{agent_id}' not found"))
-            })?;
+        let agent = self.agents.get_agent(agent_id).await?.ok_or_else(|| {
+            CraftoriaError::not_found("AGENT_NOT_FOUND", format!("agent '{agent_id}' not found"))
+        })?;
         let profile = self
             .permissions
             .load_profile(&agent.permission_profile_id)
@@ -502,19 +505,24 @@ impl SkillLoader {
     fn skill_dir_for(&self, skill: &SkillRecord) -> Result<PathBuf> {
         let file_path = Path::new(&skill.file_path);
         let dir = file_path.parent().ok_or_else(|| {
-            CraftoriaError::validation("INVALID_SKILL_PATH", "skill file_path has no parent directory")
+            CraftoriaError::validation(
+                "INVALID_SKILL_PATH",
+                "skill file_path has no parent directory",
+            )
         })?;
         // Ensure managed skills stay inside canonical `skills_root` if `skills_root` exists.
         if self.skills_root.exists() {
-            let canon_root = std::fs::canonicalize(&self.skills_root).map_err(|e| {
-                CraftoriaError::Internal(format!("canonicalize skills root: {e}"))
-            })?;
+            let canon_root = std::fs::canonicalize(&self.skills_root)
+                .map_err(|e| CraftoriaError::Internal(format!("canonicalize skills root: {e}")))?;
             if let Ok(canon_dir) = std::fs::canonicalize(dir)
                 && !canon_dir.starts_with(&canon_root)
             {
                 return Err(CraftoriaError::forbidden(
                     "SKILL_PATH_ESCAPE",
-                    format!("skill '{}' directory escapes managed skills root", skill.name),
+                    format!(
+                        "skill '{}' directory escapes managed skills root",
+                        skill.name
+                    ),
                 ));
             }
         }
@@ -596,7 +604,11 @@ fn matches_explicit_trigger(skill: &SkillRecord, prompt_lower: &str) -> bool {
         return true;
     }
 
-    if let Some(triggers) = skill.metadata_json.get("triggers").and_then(|v| v.as_array()) {
+    if let Some(triggers) = skill
+        .metadata_json
+        .get("triggers")
+        .and_then(|v| v.as_array())
+    {
         for tr in triggers.iter().filter_map(|v| v.as_str()) {
             let trimmed = tr.trim().to_lowercase();
             if trimmed.len() >= 3 && prompt_lower.contains(&trimmed) {

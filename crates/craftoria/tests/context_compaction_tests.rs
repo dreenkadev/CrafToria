@@ -167,7 +167,12 @@ async fn ac_a4_002_and_ac_a5_001_compaction_preserves_raw_messages_and_fits_budg
         .await
         .unwrap();
 
-    let done = wait_for_task_status(&h.state, &task.id, &[TaskStatus::Completed, TaskStatus::Failed]).await;
+    let done = wait_for_task_status(
+        &h.state,
+        &task.id,
+        &[TaskStatus::Completed, TaskStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, TaskStatus::Completed);
 
     // Check session compaction metadata persisted
@@ -262,13 +267,12 @@ async fn ac_i4_001_secret_redaction_across_messages_and_tool_logs() {
         assert!(m.content_redacted.contains("[REDACTED]"));
     }
 
-    let output_row: (String,) = sqlx::query_as(
-        "SELECT output_redacted FROM tool_executions WHERE task_id = ?",
-    )
-    .bind(&task.id)
-    .fetch_one(h.state.db.read_pool())
-    .await
-    .unwrap();
+    let output_row: (String,) =
+        sqlx::query_as("SELECT output_redacted FROM tool_executions WHERE task_id = ?")
+            .bind(&task.id)
+            .fetch_one(h.state.db.read_pool())
+            .await
+            .unwrap();
     assert!(!output_row.0.contains(leaked_key));
     assert!(output_row.0.contains("[REDACTED]"));
 }
@@ -337,7 +341,12 @@ async fn a5_compaction_falls_back_to_extractive_summary_when_provider_fails() {
         .await
         .unwrap();
 
-    let done = wait_for_task_status(&h.state, &task.id, &[TaskStatus::Completed, TaskStatus::Failed]).await;
+    let done = wait_for_task_status(
+        &h.state,
+        &task.id,
+        &[TaskStatus::Completed, TaskStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, TaskStatus::Completed);
 
     let updated = h.state.sessions.get(&session.id).await.unwrap();

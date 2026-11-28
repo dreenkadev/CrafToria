@@ -144,9 +144,7 @@ pub async fn register_tool(
         return resp;
     }
 
-    let mut config_json = body
-        .config_json
-        .unwrap_or_else(|| serde_json::json!({}));
+    let mut config_json = body.config_json.unwrap_or_else(|| serde_json::json!({}));
     if !config_json.is_object() {
         return api_err(
             &state,
@@ -180,18 +178,17 @@ pub async fn register_tool(
     }
 
     let risk_tier = body.risk_tier.unwrap_or(RiskTier::High);
-    let runtime_handler: Option<Arc<dyn crate::tools::ToolHandler>> =
-        handler_spec.map(|spec| {
-            Arc::new(CustomToolHandler {
-                name: body.name.trim().to_string(),
-                spec,
-                processes: state.process_manager.clone(),
-                ssrf: state.ssrf_policy.clone(),
-                secrets: state.secrets.clone(),
-                redactor: state.redactor.clone(),
-                default_timeout_secs: state.config.runtime.tool_timeout_secs,
-            }) as Arc<dyn crate::tools::ToolHandler>
-        });
+    let runtime_handler: Option<Arc<dyn crate::tools::ToolHandler>> = handler_spec.map(|spec| {
+        Arc::new(CustomToolHandler {
+            name: body.name.trim().to_string(),
+            spec,
+            processes: state.process_manager.clone(),
+            ssrf: state.ssrf_policy.clone(),
+            secrets: state.secrets.clone(),
+            redactor: state.redactor.clone(),
+            default_timeout_secs: state.config.runtime.tool_timeout_secs,
+        }) as Arc<dyn crate::tools::ToolHandler>
+    });
 
     let input = RegisterToolExtendedInput {
         name: body.name,
@@ -389,7 +386,11 @@ pub async fn list_processes(
     }
     let list = state
         .process_manager
-        .list(q.task_id.as_deref(), None, q.include_finished.unwrap_or(true))
+        .list(
+            q.task_id.as_deref(),
+            None,
+            q.include_finished.unwrap_or(true),
+        )
         .await;
     ok_json(list, ctx.request_id).into_response()
 }
@@ -407,14 +408,8 @@ pub async fn kill_process(
     Path(id): Path<String>,
     body: Option<Json<KillProcessBody>>,
 ) -> Response {
-    if let Err(resp) = require_scope(
-        &state,
-        &user,
-        "tools:write",
-        &format!("process:{id}"),
-        &ctx,
-    )
-    .await
+    if let Err(resp) =
+        require_scope(&state, &user, "tools:write", &format!("process:{id}"), &ctx).await
     {
         return resp;
     }

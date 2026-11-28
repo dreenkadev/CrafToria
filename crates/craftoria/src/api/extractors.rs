@@ -92,7 +92,9 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
 
 pub fn extract_token_from_headers(headers: &HeaderMap) -> Option<String> {
     if let Some(auth_val) = headers.get(AUTHORIZATION).and_then(|v| v.to_str().ok())
-        && let Some(bearer) = auth_val.strip_prefix("Bearer ").or_else(|| auth_val.strip_prefix("bearer "))
+        && let Some(bearer) = auth_val
+            .strip_prefix("Bearer ")
+            .or_else(|| auth_val.strip_prefix("bearer "))
     {
         let trimmed = bearer.trim();
         if !trimmed.is_empty() {

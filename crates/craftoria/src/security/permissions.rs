@@ -26,13 +26,8 @@ pub struct PermissionProfileRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PermissionDecision {
     Allow,
-    RequireApproval {
-        risk_tier: RiskTier,
-        reason: String,
-    },
-    Deny {
-        reason: String,
-    },
+    RequireApproval { risk_tier: RiskTier, reason: String },
+    Deny { reason: String },
 }
 
 /// Deterministic `I1`/`I2`/`D9` evaluator (`Prohibited > Deny > Allow > Default Deny`).
@@ -209,7 +204,11 @@ fn pattern_matches(pattern: &str, tool_name: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn profile(allow: &[&str], deny: &[&str], policy: DefaultRiskPolicy) -> PermissionProfileRecord {
+    fn profile(
+        allow: &[&str],
+        deny: &[&str],
+        policy: DefaultRiskPolicy,
+    ) -> PermissionProfileRecord {
         PermissionProfileRecord {
             id: "p_test".into(),
             name: "Test".into(),
@@ -230,7 +229,11 @@ mod tests {
             PermissionDecision::Deny { .. }
         ));
 
-        let p = profile(&["*", "terminal"], &["terminal"], DefaultRiskPolicy::AutoLow);
+        let p = profile(
+            &["*", "terminal"],
+            &["terminal"],
+            DefaultRiskPolicy::AutoLow,
+        );
         assert!(matches!(
             evaluate_policy(Some(&p), "terminal", RiskTier::Medium, false),
             PermissionDecision::Deny { .. }

@@ -165,7 +165,11 @@ pub trait ToolHandler: Send + Sync {
     fn is_builtin(&self) -> bool {
         false
     }
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput>;
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput>;
 }
 
 /// Centralized `D1` / `D10` / `M7` Tool Registry pairing persisted SQLite `tools` metadata
@@ -330,12 +334,10 @@ impl ToolRegistry {
 
         let id = format!("tl_{}", new_id());
         let now = now_utc_iso();
-        let schema_str = serde_json::to_string(&input.schema_json).map_err(|e| {
-            CraftoriaError::Internal(format!("serialize tool schema: {e}"))
-        })?;
-        let config_str = serde_json::to_string(&input.config_json).map_err(|e| {
-            CraftoriaError::Internal(format!("serialize tool config: {e}"))
-        })?;
+        let schema_str = serde_json::to_string(&input.schema_json)
+            .map_err(|e| CraftoriaError::Internal(format!("serialize tool schema: {e}")))?;
+        let config_str = serde_json::to_string(&input.config_json)
+            .map_err(|e| CraftoriaError::Internal(format!("serialize tool config: {e}")))?;
 
         let mut tx = self.db.begin_write().await?;
         if input.source_type != "builtin" {
@@ -474,7 +476,9 @@ impl ToolRegistry {
 
         let new_enabled = input.enabled.unwrap_or(existing.enabled);
         let new_risk = input.risk_tier.unwrap_or(existing.risk_tier);
-        let new_desc = input.description.unwrap_or_else(|| existing.description.clone());
+        let new_desc = input
+            .description
+            .unwrap_or_else(|| existing.description.clone());
         let new_schema = match input.schema_json {
             Some(s) => {
                 validate_tool_schema(&existing.name, &s)?;
@@ -482,7 +486,9 @@ impl ToolRegistry {
             }
             None => existing.schema_json.clone(),
         };
-        let new_config = input.config_json.unwrap_or_else(|| existing.config_json.clone());
+        let new_config = input
+            .config_json
+            .unwrap_or_else(|| existing.config_json.clone());
 
         let schema_str = serde_json::to_string(&new_schema)
             .map_err(|e| CraftoriaError::Internal(format!("serialize schema_json: {e}")))?;
@@ -650,7 +656,8 @@ pub fn filter_tool_definitions(
         .into_iter()
         .filter(|t| {
             if let Some(ref want_cat) = cat
-                && t.category.as_deref().map(str::to_lowercase).as_deref() != Some(want_cat.as_str())
+                && t.category.as_deref().map(str::to_lowercase).as_deref()
+                    != Some(want_cat.as_str())
             {
                 return false;
             }
@@ -704,17 +711,20 @@ impl ToolHandler for DiscoverToolsTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: DiscoverToolsArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
 
         // Resolve caller agent's permission profile fail-closed (`D9` / `I1`).
-        let profile_id_opt: Option<String> = sqlx::query_scalar(
-            "SELECT permission_profile_id FROM agents WHERE id = ?1",
-        )
-        .bind(&ctx.agent_id)
-        .fetch_optional(self.registry.db().read_pool())
-        .await?;
+        let profile_id_opt: Option<String> =
+            sqlx::query_scalar("SELECT permission_profile_id FROM agents WHERE id = ?1")
+                .bind(&ctx.agent_id)
+                .fetch_optional(self.registry.db().read_pool())
+                .await?;
 
         let profile = match profile_id_opt {
             Some(pid) => self.registry.permissions().load_profile(&pid).await?,

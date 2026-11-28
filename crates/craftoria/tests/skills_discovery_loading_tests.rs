@@ -11,7 +11,13 @@ use craftoria::skills::{
     SkillSourceType, UpdateSkillInput,
 };
 
-fn build_large_skill_md(name: &str, desc: &str, trigger: Option<&str>, tools: &[&str], body_repeat: usize) -> String {
+fn build_large_skill_md(
+    name: &str,
+    desc: &str,
+    trigger: Option<&str>,
+    tools: &[&str],
+    body_repeat: usize,
+) -> String {
     let tools_yaml = if tools.is_empty() {
         "[]".to_string()
     } else {
@@ -21,7 +27,8 @@ fn build_large_skill_md(name: &str, desc: &str, trigger: Option<&str>, tools: &[
         Some(t) => format!("triggers: [\"{t}\"]\n"),
         None => String::new(),
     };
-    let filler = "Detailed step-by-step instructional token block for Craftoria skill execution. ".repeat(body_repeat);
+    let filler = "Detailed step-by-step instructional token block for Craftoria skill execution. "
+        .repeat(body_repeat);
     format!(
         "---\nname: {name}\nversion: 1.0.0\ndescription: {desc}\ncategory: engineering\ntags: [rust, {name}]\n{trig_yaml}required_tools: {tools_yaml}\n---\n# Skill {name}\n\nUNIQUE_BODY_MARKER_{name}\n\n{filler}\n"
     )
@@ -42,9 +49,8 @@ async fn ac_c2_001_and_ac_c3_001_progressive_disclosure_and_dynamic_loading_life
     // and concise 50-token descriptions.
     for i in 1..=10 {
         let name = format!("skill-{i:02}");
-        let desc = format!(
-            "Concise summary for {name} covering automated checks and reporting patterns."
-        );
+        let desc =
+            format!("Concise summary for {name} covering automated checks and reporting patterns.");
         let resources = if i == 3 {
             vec![SkillResourceFileInput {
                 relative_path: "references/checklist.md".to_string(),
@@ -53,7 +59,13 @@ async fn ac_c2_001_and_ac_c3_001_progressive_disclosure_and_dynamic_loading_life
         } else {
             vec![]
         };
-        let md = build_large_skill_md(&name, &desc, Some(&format!("run {name}")), &["read_file"], 160);
+        let md = build_large_skill_md(
+            &name,
+            &desc,
+            Some(&format!("run {name}")),
+            &["read_file"],
+            160,
+        );
         let outcome = h
             .state
             .skills
@@ -184,19 +196,48 @@ async fn ac_c2_001_and_ac_c3_001_progressive_disclosure_and_dynamic_loading_life
         })
         .await
         .unwrap();
-    let done2 = wait_for_task_status(&h.state, &t2.id, &[TaskStatus::Completed, TaskStatus::Failed]).await;
+    let done2 = wait_for_task_status(
+        &h.state,
+        &t2.id,
+        &[TaskStatus::Completed, TaskStatus::Failed],
+    )
+    .await;
     assert_eq!(done2.status, TaskStatus::Completed);
 
     let reqs_all = mock.recorded_requests();
     // Request index: 0 (t1), 1 (t2 iter1: before load), 2 (t2 iter2: after skill_load!), 3 (t2 iter3: after read_resource), 4 (t2 iter4: after skill_unload!)
     assert_eq!(reqs_all.len(), 5);
-    assert!(!reqs_all[1].messages[0].content.contains("UNIQUE_BODY_MARKER_skill-03"));
-    assert!(reqs_all[2].messages[0].content.contains("[ACTIVE SKILL: skill-03]"));
-    assert!(reqs_all[2].messages[0].content.contains("UNIQUE_BODY_MARKER_skill-03"));
-    assert!(reqs_all[2].messages[0].content.contains("references/checklist.md"));
-    assert!(!reqs_all[2].messages[0].content.contains("TIER3_SECRET_CHECKLIST_CONTENT_OK"));
+    assert!(
+        !reqs_all[1].messages[0]
+            .content
+            .contains("UNIQUE_BODY_MARKER_skill-03")
+    );
+    assert!(
+        reqs_all[2].messages[0]
+            .content
+            .contains("[ACTIVE SKILL: skill-03]")
+    );
+    assert!(
+        reqs_all[2].messages[0]
+            .content
+            .contains("UNIQUE_BODY_MARKER_skill-03")
+    );
+    assert!(
+        reqs_all[2].messages[0]
+            .content
+            .contains("references/checklist.md")
+    );
+    assert!(
+        !reqs_all[2].messages[0]
+            .content
+            .contains("TIER3_SECRET_CHECKLIST_CONTENT_OK")
+    );
     // After skill_unload in iter3, iter4 no longer injects `[ACTIVE SKILL: skill-03]`!
-    assert!(!reqs_all[4].messages[0].content.contains("[ACTIVE SKILL: skill-03]"));
+    assert!(
+        !reqs_all[4].messages[0]
+            .content
+            .contains("[ACTIVE SKILL: skill-03]")
+    );
 
     // Verify `skill.loaded` & `skill.unloaded` events emitted
     let mut saw_loaded = false;
@@ -254,7 +295,13 @@ async fn ac_c2_002_refuses_disabled_invalid_unapproved_and_incompatible_skills()
     assert_eq!(err_pending.error_code(), "SKILL_NOT_APPROVED");
 
     // 2. Skill requiring `write_file` enabled for trusted, but REFUSED for `prof_restricted` (`I1`/`I2`)!
-    let md_write = build_large_skill_md("writer-helper", "Writes workspace files", None, &["write_file"], 5);
+    let md_write = build_large_skill_md(
+        "writer-helper",
+        "Writes workspace files",
+        None,
+        &["write_file"],
+        5,
+    );
     let writer = h
         .state
         .skills
@@ -327,7 +374,13 @@ async fn c2_missing_file_on_disk_at_load_time_marks_invalid_without_crashing() {
         .create_agent("missing-file-ag", "prof_trusted", None, None)
         .await;
 
-    let md = build_large_skill_md("vanishing-skill", "File will vanish", None, &["read_file"], 3);
+    let md = build_large_skill_md(
+        "vanishing-skill",
+        "File will vanish",
+        None,
+        &["read_file"],
+        3,
+    );
     let outcome = h
         .state
         .skills
@@ -377,29 +430,31 @@ async fn c2_missing_file_on_disk_at_load_time_marks_invalid_without_crashing() {
         .unwrap_err();
     assert_eq!(err.error_code(), "SKILL_FILE_MISSING");
 
-    let details = h.state.skills.get_skill_details(&outcome.skill.id).await.unwrap();
+    let details = h
+        .state
+        .skills
+        .get_skill_details(&outcome.skill.id)
+        .await
+        .unwrap();
     assert_eq!(
         details.skill.validation_status,
         craftoria::skills::SkillValidationStatus::Invalid
     );
     assert!(!details.skill.enabled);
 
-    let notif_cnt: (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM notifications WHERE target_ref = ?",
-    )
-    .bind(&outcome.skill.id)
-    .fetch_one(h.state.db.read_pool())
-    .await
-    .unwrap();
+    let notif_cnt: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM notifications WHERE target_ref = ?")
+            .bind(&outcome.skill.id)
+            .fetch_one(h.state.db.read_pool())
+            .await
+            .unwrap();
     assert_eq!(notif_cnt.0, 1);
 }
 
 #[tokio::test]
 async fn c3_tier3_resource_blocks_traversal_and_redacts_secrets() {
     let h = TestHarness::new(true).await;
-    let agent_id = h
-        .create_agent("tier3-ag", "prof_trusted", None, None)
-        .await;
+    let agent_id = h.create_agent("tier3-ag", "prof_trusted", None, None).await;
 
     let runtime_secret = "custom-runtime-secret-token-xyz";
     h.state.redactor.register_secret(runtime_secret);
@@ -445,7 +500,13 @@ async fn c3_tier3_resource_blocks_traversal_and_redacts_secrets() {
     let res = h
         .state
         .skills
-        .read_skill_resource(&agent_id, "res-skill", "references/guide.md", None, "cor_t3")
+        .read_skill_resource(
+            &agent_id,
+            "res-skill",
+            "references/guide.md",
+            None,
+            "cor_t3",
+        )
         .await
         .unwrap();
     assert!(!res.content.contains(runtime_secret));
@@ -578,7 +639,13 @@ async fn ac_c4_001_discovery_fts5_ranking_filters_and_i1_i2_isolation() {
     let adv = h
         .state
         .skills
-        .discover_for_agent(&standard_agent, Some("sqlite:OR (\"unclosed * ^"), None, None, 20)
+        .discover_for_agent(
+            &standard_agent,
+            Some("sqlite:OR (\"unclosed * ^"),
+            None,
+            None,
+            20,
+        )
         .await
         .unwrap();
     assert_eq!(adv.len(), 3);

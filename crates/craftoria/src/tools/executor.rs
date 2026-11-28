@@ -91,11 +91,7 @@ impl ToolExecutor {
         }
     }
 
-    pub fn with_managers(
-        mut self,
-        processes: ProcessManager,
-        browser: BrowserManager,
-    ) -> Self {
+    pub fn with_managers(mut self, processes: ProcessManager, browser: BrowserManager) -> Self {
         self.processes = Some(processes);
         self.browser = Some(browser);
         self
@@ -121,8 +117,8 @@ impl ToolExecutor {
         cancel: CancellationToken,
     ) -> Result<ToolExecutionOutcome> {
         let scrubbed_args = self.redactor.redact_json(&arguments);
-        let scrubbed_args_str = serde_json::to_string(&scrubbed_args)
-            .unwrap_or_else(|_| "{}".to_string());
+        let scrubbed_args_str =
+            serde_json::to_string(&scrubbed_args).unwrap_or_else(|_| "{}".to_string());
 
         // 1. Registry lookup (`D1`)
         let Some(tool_def) = self.registry.get_by_name(tool_name).await? else {
@@ -182,13 +178,12 @@ impl ToolExecutor {
 
         // 2. JSON Schema validation (`M7`, `FR-A3-001`, `AC-A3-003`)
         if let Err(errors) = self.registry.validate_arguments(&tool_def, &arguments) {
-            let err_summary = self
-                .redactor
-                .redact_str(&format!("argument schema validation failed: {}", errors.join("; ")));
-            let redacted_errors: Vec<String> = errors
-                .iter()
-                .map(|e| self.redactor.redact_str(e))
-                .collect();
+            let err_summary = self.redactor.redact_str(&format!(
+                "argument schema validation failed: {}",
+                errors.join("; ")
+            ));
+            let redacted_errors: Vec<String> =
+                errors.iter().map(|e| self.redactor.redact_str(e)).collect();
             let exec_id = format!("tx_{}", new_id());
             self.insert_execution_row(
                 &exec_id,
@@ -218,37 +213,34 @@ impl ToolExecutor {
         }
 
         // 3. Dynamic argument risk escalation (`D3`/`D6`/`I6`) + Deterministic policy (`I1`, `I2`, `D9`)
-        let dynamic_risk = match inspect_invocation_risk(
-            tool_name,
-            &arguments,
-            ctx.workspace_root.as_deref(),
-        ) {
-            Ok(r) => r,
-            Err(err) => {
-                let reason = err.client_message();
-                self.record_denied_execution(
-                    ctx,
-                    &tool_def.id,
-                    tool_name,
-                    &scrubbed_args_str,
-                    &reason,
-                )
-                .await?;
-                return Ok(ToolExecutionOutcome {
-                    call_id: call_id.to_string(),
-                    tool_name: tool_name.to_string(),
-                    succeeded: false,
-                    cancelled: false,
-                    output_for_model: serde_json::json!({
-                        "error": "permission_denied",
-                        "reason": self.redactor.redact_str(&reason),
-                        "retryable": false
-                    })
-                    .to_string(),
-                    control_signal: None,
-                });
-            }
-        };
+        let dynamic_risk =
+            match inspect_invocation_risk(tool_name, &arguments, ctx.workspace_root.as_deref()) {
+                Ok(r) => r,
+                Err(err) => {
+                    let reason = err.client_message();
+                    self.record_denied_execution(
+                        ctx,
+                        &tool_def.id,
+                        tool_name,
+                        &scrubbed_args_str,
+                        &reason,
+                    )
+                    .await?;
+                    return Ok(ToolExecutionOutcome {
+                        call_id: call_id.to_string(),
+                        tool_name: tool_name.to_string(),
+                        succeeded: false,
+                        cancelled: false,
+                        output_for_model: serde_json::json!({
+                            "error": "permission_denied",
+                            "reason": self.redactor.redact_str(&reason),
+                            "retryable": false
+                        })
+                        .to_string(),
+                        control_signal: None,
+                    });
+                }
+            };
         let effective_risk_tier = dynamic_risk
             .map(|dyn_t| max_risk_tier(tool_def.risk_tier, dyn_t))
             .unwrap_or(tool_def.risk_tier);

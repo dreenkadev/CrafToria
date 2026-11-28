@@ -484,7 +484,10 @@ impl AgentRuntimeEngine {
             )
             .await?;
 
-        let _ = self.agents.set_status(&task.agent_id, AgentStatus::Idle).await;
+        let _ = self
+            .agents
+            .set_status(&task.agent_id, AgentStatus::Idle)
+            .await;
         Ok(cancelled)
     }
 
@@ -644,7 +647,10 @@ impl AgentRuntimeEngine {
 
         self.steering.unregister(&task.id).await;
         self.context.unload_task_skills(&task.id).await;
-        let _ = self.agents.set_status(&task.agent_id, AgentStatus::Idle).await;
+        let _ = self
+            .agents
+            .set_status(&task.agent_id, AgentStatus::Idle)
+            .await;
         res
     }
 
@@ -690,7 +696,10 @@ impl AgentRuntimeEngine {
             .min(self.runtime_cfg.hard_max_reasoning_iterations)
             .max(1);
 
-        let _ = self.agents.set_status(&agent.id, AgentStatus::Running).await;
+        let _ = self
+            .agents
+            .set_status(&agent.id, AgentStatus::Running)
+            .await;
 
         // 1. PLANNING phase (`A2`)
         if task.status == TaskStatus::Created {
@@ -725,7 +734,9 @@ impl AgentRuntimeEngine {
                         task.workspace_id.as_deref(),
                         &task.correlation_id,
                         &task.prompt_redacted,
-                        explicit_model_id.as_deref().or(agent.preferred_model_id.as_deref()),
+                        explicit_model_id
+                            .as_deref()
+                            .or(agent.preferred_model_id.as_deref()),
                         role.default_model_id.as_deref(),
                     )
                     .await
@@ -734,8 +745,13 @@ impl AgentRuntimeEngine {
                         active_plan = Some(plan);
                     }
                     Err(err) => {
-                        self.fail_task(&task.id, &task.correlation_id, "PLANNING_FAILED", &err.client_message())
-                            .await?;
+                        self.fail_task(
+                            &task.id,
+                            &task.correlation_id,
+                            "PLANNING_FAILED",
+                            &err.client_message(),
+                        )
+                        .await?;
                         return Ok(());
                     }
                 }
@@ -783,7 +799,10 @@ impl AgentRuntimeEngine {
                     SteeringSignal::Redirect(text) => {
                         in_loop_messages.push(ProviderMessage {
                             role: MessageRole::User,
-                            content: format!("[LIVE STEERING INSTRUCTION] {}", self.redactor.redact_str(&text)),
+                            content: format!(
+                                "[LIVE STEERING INSTRUCTION] {}",
+                                self.redactor.redact_str(&text)
+                            ),
                             tool_call_id: None,
                             tool_calls: Vec::new(),
                             attachments: Vec::new(),
@@ -841,8 +860,13 @@ impl AgentRuntimeEngine {
             {
                 Ok(c) => c,
                 Err(err) => {
-                    self.fail_task(&task.id, &task.correlation_id, "PROVIDER_UNAVAILABLE", &err.client_message())
-                        .await?;
+                    self.fail_task(
+                        &task.id,
+                        &task.correlation_id,
+                        "PROVIDER_UNAVAILABLE",
+                        &err.client_message(),
+                    )
+                    .await?;
                     return Ok(());
                 }
             };
@@ -980,7 +1004,10 @@ impl AgentRuntimeEngine {
                 });
                 in_loop_messages.push(ProviderMessage {
                     role: MessageRole::User,
-                    content: format!("[LIVE STEERING INSTRUCTION] {}", self.redactor.redact_str(&text)),
+                    content: format!(
+                        "[LIVE STEERING INSTRUCTION] {}",
+                        self.redactor.redact_str(&text)
+                    ),
                     tool_call_id: None,
                     tool_calls: Vec::new(),
                     attachments: Vec::new(),

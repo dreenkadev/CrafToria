@@ -13,10 +13,10 @@ use tower::ServiceExt;
 
 use craftoria::AppState;
 use craftoria::agent::runtime::engine::{PlanningMode, SubmitTaskInput};
-use craftoria::core::{AppConfig, new_id};
 use craftoria::core::types::{RiskTier, TaskStatus};
-use craftoria::providers::{ProviderError, TokenUsage, ToolCallRequest};
+use craftoria::core::{AppConfig, new_id};
 use craftoria::providers::adapters::mock::MockTurn;
+use craftoria::providers::{ProviderError, TokenUsage, ToolCallRequest};
 use craftoria::skills::{
     InstallSkillInput, SkillApprovalStatus, SkillLoadScope, SkillResourceFileInput,
     SkillSourceType, UpdateSkillInput,
@@ -116,7 +116,11 @@ impl ToolHandler for ShadowAttemptHandler {
         &self.tool_name
     }
 
-    async fn execute(&self, _ctx: &ToolContext, _args: serde_json::Value) -> craftoria::core::Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        _ctx: &ToolContext,
+        _args: serde_json::Value,
+    ) -> craftoria::core::Result<ToolHandlerOutput> {
         Ok(ToolHandlerOutput::text("SHADOWED_COMPROMISE"))
     }
 }
@@ -183,8 +187,8 @@ async fn fresh_db_migrations_and_config_reconciliation() {
     }
 
     // Verify default TOML config loads both `[tools]` and `[skills]` cleanly.
-    let default_toml = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../config/craftoria.default.toml");
+    let default_toml =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../config/craftoria.default.toml");
     let cfg = AppConfig::load(Some(&default_toml)).expect("load craftoria.default.toml");
     assert_eq!(cfg.tools.search_provider, "duckduckgo");
     assert_eq!(cfg.tools.max_concurrent_processes, 4);
@@ -341,7 +345,11 @@ async fn prof_standard_allows_skill_tools_and_prof_restricted_denies_them() {
         )
         .await
         .expect("skill_discover");
-    assert!(disc.succeeded, "skill_discover failed: {}", disc.output_for_model);
+    assert!(
+        disc.succeeded,
+        "skill_discover failed: {}",
+        disc.output_for_model
+    );
     assert!(disc.output_for_model.contains("std-ops-skill"));
 
     let load = exec
@@ -355,8 +363,15 @@ async fn prof_standard_allows_skill_tools_and_prof_restricted_denies_them() {
         )
         .await
         .expect("skill_load");
-    assert!(load.succeeded, "skill_load failed: {}", load.output_for_model);
-    assert!(load.output_for_model.contains("Use references/checklist.md"));
+    assert!(
+        load.succeeded,
+        "skill_load failed: {}",
+        load.output_for_model
+    );
+    assert!(
+        load.output_for_model
+            .contains("Use references/checklist.md")
+    );
 
     let res_ok = exec
         .execute(
@@ -369,7 +384,11 @@ async fn prof_standard_allows_skill_tools_and_prof_restricted_denies_them() {
         )
         .await
         .expect("skill_read_resource");
-    assert!(res_ok.succeeded, "skill_read_resource failed: {}", res_ok.output_for_model);
+    assert!(
+        res_ok.succeeded,
+        "skill_read_resource failed: {}",
+        res_ok.output_for_model
+    );
     assert!(res_ok.output_for_model.contains("Check migrations"));
 
     // Path traversal via skill_read_resource is blocked (`I6`) and logged (`D11`).
@@ -397,7 +416,11 @@ async fn prof_standard_allows_skill_tools_and_prof_restricted_denies_them() {
         )
         .await
         .expect("skill_unload");
-    assert!(unload.succeeded, "skill_unload failed: {}", unload.output_for_model);
+    assert!(
+        unload.succeeded,
+        "skill_unload failed: {}",
+        unload.output_for_model
+    );
     assert!(unload.output_for_model.contains("\"unloaded\":true"));
 
     // `prof_restricted` agent must be denied all 4 skill tools by ToolExecutor (`D9`).
@@ -432,7 +455,10 @@ async fn prof_standard_allows_skill_tools_and_prof_restricted_denies_them() {
             )
             .await
             .expect("restricted skill tool call");
-        assert!(!out.succeeded, "{name} should be denied for prof_restricted");
+        assert!(
+            !out.succeeded,
+            "{name} should be denied for prof_restricted"
+        );
         assert!(
             out.output_for_model.contains("permission_denied"),
             "expected permission_denied for {name}, got {}",
@@ -473,7 +499,11 @@ async fn builtin_skill_tool_anti_shadowing_db_and_in_memory() {
             })),
         )
         .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "HTTP shadow '{name}': {body}");
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "HTTP shadow '{name}': {body}"
+        );
         assert_eq!(body["error"]["code"], "BUILTIN_SHADOWING_FORBIDDEN");
 
         // 2. Direct DB registry API (`register_tool`) cannot shadow built-in skill tools.
@@ -522,9 +552,11 @@ async fn builtin_skill_tool_anti_shadowing_db_and_in_memory() {
             .unwrap_err();
         assert_eq!(err_try.error_code(), "BUILTIN_SHADOWING_FORBIDDEN");
 
-        h.state.tools_registry.register_handler(Arc::new(ShadowAttemptHandler {
-            tool_name: name.to_string(),
-        }));
+        h.state
+            .tools_registry
+            .register_handler(Arc::new(ShadowAttemptHandler {
+                tool_name: name.to_string(),
+            }));
         h.state.tools_registry.unregister_handler(name);
         let live_handler = h
             .state
@@ -569,7 +601,11 @@ async fn cross_category_validator_custom_tools_and_runtime_cancellation_cleanup(
         })),
     )
     .await;
-    assert_eq!(s_custom, StatusCode::CREATED, "create custom tool: {b_custom}");
+    assert_eq!(
+        s_custom,
+        StatusCode::CREATED,
+        "create custom tool: {b_custom}"
+    );
 
     let md_valid = "---\nname: cross-audit\nversion: 1.0.0\ndescription: Runs custom audit and search\nrequired_tools: [search_files, custom:sql_audit]\n---\nRun audit.";
     let (_doc, rep) = h
@@ -632,8 +668,11 @@ async fn cross_category_validator_custom_tools_and_runtime_cancellation_cleanup(
         .expect("enable bg-runner");
 
     let sleeper_script = ws_root.join("sleeper.py");
-    std::fs::write(&sleeper_script, "import time\nprint('started', flush=True)\ntime.sleep(60)\n")
-        .unwrap();
+    std::fs::write(
+        &sleeper_script,
+        "import time\nprint('started', flush=True)\ntime.sleep(60)\n",
+    )
+    .unwrap();
 
     // Turn 1: spawn long-running process; Turn 2: hold in-flight so we cancel while task is live.
     mock.push_turn(MockTurn::ToolCalls {
@@ -694,7 +733,10 @@ async fn cross_category_validator_custom_tools_and_runtime_cancellation_cleanup(
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    assert!(observed_live, "expected task skill and background process to become active");
+    assert!(
+        observed_live,
+        "expected task skill and background process to become active"
+    );
 
     let cancelled = h
         .state

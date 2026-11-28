@@ -65,9 +65,9 @@ impl SsrfPolicy {
             ));
         }
 
-        let host = parsed.host_str().ok_or_else(|| {
-            CraftoriaError::validation("INVALID_URL", "URL is missing a host")
-        })?;
+        let host = parsed
+            .host_str()
+            .ok_or_else(|| CraftoriaError::validation("INVALID_URL", "URL is missing a host"))?;
         let host_clean = trim_ipv6_brackets(host).to_string();
         let port = parsed.port_or_known_default().unwrap_or(443);
 
@@ -85,7 +85,10 @@ impl SsrfPolicy {
     pub async fn resolve_and_check_host(&self, host: &str, port: u16) -> Result<Vec<SocketAddr>> {
         let host_clean = trim_ipv6_brackets(host);
         if host_clean.is_empty() {
-            return Err(CraftoriaError::validation("INVALID_URL", "host cannot be empty"));
+            return Err(CraftoriaError::validation(
+                "INVALID_URL",
+                "host cannot be empty",
+            ));
         }
 
         // Reject literal blocked IPs immediately (including metadata 169.254.0.0/16 even if private allowed).
@@ -118,12 +121,10 @@ impl SsrfPolicy {
         } else {
             tokio::net::lookup_host((host_clean, port))
                 .await
-                .map_err(|e| {
-                    CraftoriaError::ProviderUnavailable {
-                        code: "NETWORK_ERROR",
-                        message: format!("DNS resolution failed for '{host_clean}': {e}"),
-                        retryable: true,
-                    }
+                .map_err(|e| CraftoriaError::ProviderUnavailable {
+                    code: "NETWORK_ERROR",
+                    message: format!("DNS resolution failed for '{host_clean}': {e}"),
+                    retryable: true,
                 })?
                 .collect()
         };
@@ -182,7 +183,10 @@ impl SsrfPolicy {
 
             let resp = req.send().await.map_err(|e| {
                 if e.is_timeout() {
-                    CraftoriaError::ProviderTimeout(format!("request to '{}' timed out", pinned.host))
+                    CraftoriaError::ProviderTimeout(format!(
+                        "request to '{}' timed out",
+                        pinned.host
+                    ))
                 } else {
                     CraftoriaError::ProviderUnavailable {
                         code: "NETWORK_ERROR",
@@ -211,7 +215,10 @@ impl SsrfPolicy {
                     ));
                 };
                 let next = pinned.url.join(loc).map_err(|e| {
-                    CraftoriaError::bad_request("INVALID_REDIRECT", format!("invalid redirect URL: {e}"))
+                    CraftoriaError::bad_request(
+                        "INVALID_REDIRECT",
+                        format!("invalid redirect URL: {e}"),
+                    )
                 })?;
                 current_url = next.to_string();
                 continue;
@@ -240,7 +247,11 @@ impl SsrfPolicy {
     }
 
     /// Build a `reqwest::Client` pinned to a validated `PinnedTarget` with automatic redirects disabled.
-    pub fn build_pinned_client(&self, pinned: &PinnedTarget, timeout: Duration) -> Result<reqwest::Client> {
+    pub fn build_pinned_client(
+        &self,
+        pinned: &PinnedTarget,
+        timeout: Duration,
+    ) -> Result<reqwest::Client> {
         build_pinned_client(pinned, timeout)
     }
 }
@@ -274,9 +285,9 @@ fn build_pinned_client(pinned: &PinnedTarget, timeout: Duration) -> Result<reqwe
         let _ = first_addr;
     }
 
-    builder.build().map_err(|e| {
-        CraftoriaError::Internal(format!("failed to build HTTP client: {e}"))
-    })
+    builder
+        .build()
+        .map_err(|e| CraftoriaError::Internal(format!("failed to build HTTP client: {e}")))
 }
 
 async fn read_capped_body(mut resp: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>> {
@@ -289,11 +300,15 @@ async fn read_capped_body(mut resp: reqwest::Response, max_bytes: usize) -> Resu
     }
 
     let mut buf = Vec::with_capacity(max_bytes.min(64 * 1024));
-    while let Some(chunk) = resp.chunk().await.map_err(|e| CraftoriaError::ProviderUnavailable {
-        code: "NETWORK_ERROR",
-        message: format!("failed reading response body: {e}"),
-        retryable: true,
-    })? {
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| CraftoriaError::ProviderUnavailable {
+            code: "NETWORK_ERROR",
+            message: format!("failed reading response body: {e}"),
+            retryable: true,
+        })?
+    {
         let remaining = max_bytes.saturating_sub(buf.len());
         if remaining == 0 {
             break;
@@ -382,7 +397,11 @@ mod tests {
             "http://user:pass@example.com/",
         ] {
             let err = policy.validate_and_resolve_url(bad).await.unwrap_err();
-            assert_eq!(err.http_status(), axum::http::StatusCode::FORBIDDEN, "expected 403 for {bad}, got {err:?}");
+            assert_eq!(
+                err.http_status(),
+                axum::http::StatusCode::FORBIDDEN,
+                "expected 403 for {bad}, got {err:?}"
+            );
         }
     }
 
@@ -391,7 +410,10 @@ mod tests {
         let mut policy = SsrfPolicy::strict();
         policy.dns_overrides.insert(
             "rebind.evil.test".into(),
-            vec![SocketAddr::new(IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 0, 5)), 80)],
+            vec![SocketAddr::new(
+                IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 0, 5)),
+                80,
+            )],
         );
         let err = policy
             .validate_and_resolve_url("https://rebind.evil.test/secret")

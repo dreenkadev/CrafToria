@@ -57,16 +57,12 @@ impl SkillDiscovery {
         };
 
         let profile = if let Some(ref agent_id) = query.agent_id {
-            let agent = self
-                .agents
-                .get_agent(agent_id)
-                .await?
-                .ok_or_else(|| {
-                    CraftoriaError::not_found(
-                        "AGENT_NOT_FOUND",
-                        format!("agent '{agent_id}' not found"),
-                    )
-                })?;
+            let agent = self.agents.get_agent(agent_id).await?.ok_or_else(|| {
+                CraftoriaError::not_found(
+                    "AGENT_NOT_FOUND",
+                    format!("agent '{agent_id}' not found"),
+                )
+            })?;
             self.permissions
                 .load_profile(&agent.permission_profile_id)
                 .await?

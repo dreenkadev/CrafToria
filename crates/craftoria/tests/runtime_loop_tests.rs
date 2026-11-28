@@ -100,7 +100,12 @@ async fn ac_a1_001_sequential_tool_calls_complete_and_persist_events() {
         .await
         .unwrap();
 
-    let done = wait_for_task_status(&h.state, &task.id, &[TaskStatus::Completed, TaskStatus::Failed]).await;
+    let done = wait_for_task_status(
+        &h.state,
+        &task.id,
+        &[TaskStatus::Completed, TaskStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, TaskStatus::Completed);
     assert_eq!(done.iteration_count, 3);
     assert_eq!(
@@ -129,7 +134,10 @@ async fn ac_a1_001_sequential_tool_calls_complete_and_persist_events() {
         .await
         .unwrap();
     assert_eq!(msgs.len(), 2);
-    assert_eq!(msgs[1].content_redacted, "Verified file contents: hello craftoria");
+    assert_eq!(
+        msgs[1].content_redacted,
+        "Verified file contents: hello craftoria"
+    );
 }
 
 #[tokio::test]
@@ -141,7 +149,12 @@ async fn ac_a1_002_max_iterations_halts_and_marks_failed() {
         .register_mock_model("mock-iter", "gpt-iter", 16000, true, false, true)
         .await;
     let agent_id = h
-        .create_agent("iter-agent", "prof_restricted", Some(&ws_id), Some(&model_id))
+        .create_agent(
+            "iter-agent",
+            "prof_restricted",
+            Some(&ws_id),
+            Some(&model_id),
+        )
         .await;
 
     for idx in 0..5 {
@@ -177,7 +190,12 @@ async fn ac_a1_002_max_iterations_halts_and_marks_failed() {
         .await
         .unwrap();
 
-    let done = wait_for_task_status(&h.state, &task.id, &[TaskStatus::Failed, TaskStatus::Completed]).await;
+    let done = wait_for_task_status(
+        &h.state,
+        &task.id,
+        &[TaskStatus::Failed, TaskStatus::Completed],
+    )
+    .await;
     assert_eq!(done.status, TaskStatus::Failed);
     let err = done.error_json.unwrap();
     assert_eq!(err["code"], "MAX_ITERATIONS_EXCEEDED");
@@ -235,7 +253,12 @@ async fn ac_a2_001_002_planning_persisted_and_failed_step_prevents_false_complet
         .await
         .unwrap();
 
-    let done = wait_for_task_status(&h.state, &task.id, &[TaskStatus::Failed, TaskStatus::Completed]).await;
+    let done = wait_for_task_status(
+        &h.state,
+        &task.id,
+        &[TaskStatus::Failed, TaskStatus::Completed],
+    )
+    .await;
     assert_eq!(done.status, TaskStatus::Failed);
 
     let events = h
@@ -315,7 +338,12 @@ async fn ac_a3_002_003_schema_validation_and_deny_precedence_and_discovery() {
     assert!(discovered.iter().any(|t| t.name == "read_file"));
 
     let agent_id = h
-        .create_agent("restricted-ag", "prof_restricted", Some(&ws_id), Some(&model_id))
+        .create_agent(
+            "restricted-ag",
+            "prof_restricted",
+            Some(&ws_id),
+            Some(&model_id),
+        )
         .await;
 
     // Turn 1: invalid schema args for custom_search (`AC-A3-003`), Turn 2: denied write_file (`AC-A3-002`)
@@ -358,7 +386,12 @@ async fn ac_a3_002_003_schema_validation_and_deny_precedence_and_discovery() {
         .await
         .unwrap();
 
-    let done = wait_for_task_status(&h.state, &task.id, &[TaskStatus::Completed, TaskStatus::Failed]).await;
+    let done = wait_for_task_status(
+        &h.state,
+        &task.id,
+        &[TaskStatus::Completed, TaskStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, TaskStatus::Completed);
 
     // Check audit_logs contains denial (`AC-D9-001`, `AC-I7-001`)
@@ -441,17 +474,34 @@ async fn ac_i3_approval_pause_hash_verify_deny_and_timeout_fail_closed() {
     // Approve once -> succeeds; approving second time -> 409 conflict
     h.state
         .approvals
-        .decide(&apr_id, ApprovalDecision::Approved, Some("ok"), "owner", "cor_apr")
+        .decide(
+            &apr_id,
+            ApprovalDecision::Approved,
+            Some("ok"),
+            "owner",
+            "cor_apr",
+        )
         .await
         .unwrap();
     let double_decide = h
         .state
         .approvals
-        .decide(&apr_id, ApprovalDecision::Approved, None, "owner", "cor_apr")
+        .decide(
+            &apr_id,
+            ApprovalDecision::Approved,
+            None,
+            "owner",
+            "cor_apr",
+        )
         .await;
     assert!(double_decide.is_err());
 
-    let done = wait_for_task_status(&h.state, &task.id, &[TaskStatus::Completed, TaskStatus::Failed]).await;
+    let done = wait_for_task_status(
+        &h.state,
+        &task.id,
+        &[TaskStatus::Completed, TaskStatus::Failed],
+    )
+    .await;
     assert_eq!(done.status, TaskStatus::Completed);
     assert!(!ws_dir.join("temp.log").exists());
 
@@ -489,7 +539,12 @@ async fn ac_i3_approval_pause_hash_verify_deny_and_timeout_fail_closed() {
         .await
         .unwrap();
 
-    let done2 = wait_for_task_status(&h.state, &task2.id, &[TaskStatus::Completed, TaskStatus::Failed]).await;
+    let done2 = wait_for_task_status(
+        &h.state,
+        &task2.id,
+        &[TaskStatus::Completed, TaskStatus::Failed],
+    )
+    .await;
     assert_eq!(done2.status, TaskStatus::Completed);
     assert!(ws_dir.join("keep.log").exists());
 }
@@ -550,7 +605,12 @@ async fn ac_m3_clarify_m4_cancel_and_k6_crash_recovery() {
 
     h.state
         .runtime
-        .steer_session(&session.id, SteerAction::Clarify, Some("Use SQLite".into()), "cor_m3")
+        .steer_session(
+            &session.id,
+            SteerAction::Clarify,
+            Some("Use SQLite".into()),
+            "cor_m3",
+        )
         .await
         .unwrap();
 
@@ -606,8 +666,22 @@ async fn ac_m3_clarify_m4_cancel_and_k6_crash_recovery() {
 
     h.reopen(true).await;
 
-    let rec_run = h.state.runtime.tasks().get_task("tsk_orphan_run").await.unwrap().unwrap();
-    let rec_apr = h.state.runtime.tasks().get_task("tsk_orphan_apr").await.unwrap().unwrap();
+    let rec_run = h
+        .state
+        .runtime
+        .tasks()
+        .get_task("tsk_orphan_run")
+        .await
+        .unwrap()
+        .unwrap();
+    let rec_apr = h
+        .state
+        .runtime
+        .tasks()
+        .get_task("tsk_orphan_apr")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(rec_run.status, TaskStatus::Paused);
     assert_eq!(rec_apr.status, TaskStatus::AwaitingApproval);
 }
@@ -724,9 +798,12 @@ async fn ac_a1_003_rest_background_execution_replan_recovery_and_approval_deny()
         })
         .await
         .unwrap();
-    let replan_done =
-        wait_for_task_status(&h.state, &replan_task.id, &[TaskStatus::Completed, TaskStatus::Failed])
-            .await;
+    let replan_done = wait_for_task_status(
+        &h.state,
+        &replan_task.id,
+        &[TaskStatus::Completed, TaskStatus::Failed],
+    )
+    .await;
     assert_eq!(replan_done.status, TaskStatus::Completed);
 
     // 3. AC-I3-002 REST Deny approval flow
@@ -764,7 +841,10 @@ async fn ac_a1_003_rest_background_execution_replan_recovery_and_approval_deny()
 
     wait_for_task_status(&h.state, &deny_task.id, &[TaskStatus::AwaitingApproval]).await;
     let aprs: serde_json::Value = client
-        .get(format!("http://{addr}/api/v1/approvals?status=pending&task_id={}", deny_task.id))
+        .get(format!(
+            "http://{addr}/api/v1/approvals?status=pending&task_id={}",
+            deny_task.id
+        ))
         .bearer_auth(&h.token)
         .send()
         .await

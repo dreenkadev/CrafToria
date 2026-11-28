@@ -27,7 +27,9 @@ impl RetryPolicy {
             .as_millis()
             .saturating_mul(1u128 << attempt_idx.min(10));
         let capped_ms = exp_ms.min(self.max_delay.as_millis()) as u64;
-        let requested_ms = retry_after_ms.unwrap_or(0).min(self.max_delay.as_millis() as u64);
+        let requested_ms = retry_after_ms
+            .unwrap_or(0)
+            .min(self.max_delay.as_millis() as u64);
         Duration::from_millis(capped_ms.max(requested_ms))
     }
 }
@@ -43,10 +45,25 @@ mod tests {
             base_delay: Duration::from_millis(100),
             max_delay: Duration::from_millis(500),
         };
-        assert_eq!(policy.delay_for_attempt(0, None), Duration::from_millis(100));
-        assert_eq!(policy.delay_for_attempt(1, None), Duration::from_millis(200));
-        assert_eq!(policy.delay_for_attempt(2, None), Duration::from_millis(400));
-        assert_eq!(policy.delay_for_attempt(3, None), Duration::from_millis(500));
-        assert_eq!(policy.delay_for_attempt(0, Some(350)), Duration::from_millis(350));
+        assert_eq!(
+            policy.delay_for_attempt(0, None),
+            Duration::from_millis(100)
+        );
+        assert_eq!(
+            policy.delay_for_attempt(1, None),
+            Duration::from_millis(200)
+        );
+        assert_eq!(
+            policy.delay_for_attempt(2, None),
+            Duration::from_millis(400)
+        );
+        assert_eq!(
+            policy.delay_for_attempt(3, None),
+            Duration::from_millis(500)
+        );
+        assert_eq!(
+            policy.delay_for_attempt(0, Some(350)),
+            Duration::from_millis(350)
+        );
     }
 }

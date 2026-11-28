@@ -57,8 +57,8 @@ pub fn parse_skill_markdown(
         });
     }
 
-    let (map, raw_body) = split_and_parse_frontmatter(raw_markdown).map_err(|e| {
-        SkillParseFailure {
+    let (map, raw_body) =
+        split_and_parse_frontmatter(raw_markdown).map_err(|e| SkillParseFailure {
             findings: vec![ValidationFinding {
                 code: "INVALID_FRONTMATTER_YAML".to_string(),
                 severity: ValidationSeverity::Error,
@@ -66,8 +66,7 @@ pub fn parse_skill_markdown(
                 line: Some(e.line),
                 message: e.message,
             }],
-        }
-    })?;
+        })?;
 
     let mut findings = Vec::new();
 
@@ -187,7 +186,10 @@ pub fn parse_skill_markdown(
         });
     }
 
-    if findings.iter().any(|f| f.severity == ValidationSeverity::Error) {
+    if findings
+        .iter()
+        .any(|f| f.severity == ValidationSeverity::Error)
+    {
         return Err(SkillParseFailure { findings });
     }
 
@@ -223,7 +225,10 @@ pub fn is_valid_skill_name(name: &str) -> bool {
 
 /// Validate SemVer (`MAJOR.MINOR.PATCH[-prerelease][+build]`).
 pub fn is_valid_semver(raw: &str) -> bool {
-    let core_and_build = raw.split_once('+').map(|(a, b)| (a, Some(b))).unwrap_or((raw, None));
+    let core_and_build = raw
+        .split_once('+')
+        .map(|(a, b)| (a, Some(b)))
+        .unwrap_or((raw, None));
     if let Some(build) = core_and_build.1
         && (build.is_empty()
             || !build
@@ -307,7 +312,10 @@ pub fn resolve_in_skill_dir(
     let canonical_root = std::fs::canonicalize(skill_dir).map_err(|e| {
         CraftoriaError::not_found(
             "SKILL_DIRECTORY_MISSING",
-            format!("skill directory '{}' cannot be resolved: {e}", skill_dir.display()),
+            format!(
+                "skill directory '{}' cannot be resolved: {e}",
+                skill_dir.display()
+            ),
         )
     })?;
 
@@ -383,7 +391,10 @@ pub fn scan_skill_resources(skill_dir: &Path) -> Result<Vec<SkillResourceEntry>>
     let canonical_root = std::fs::canonicalize(skill_dir).map_err(|e| {
         CraftoriaError::not_found(
             "SKILL_DIRECTORY_MISSING",
-            format!("skill directory '{}' cannot be resolved: {e}", skill_dir.display()),
+            format!(
+                "skill directory '{}' cannot be resolved: {e}",
+                skill_dir.display()
+            ),
         )
     })?;
 
@@ -397,9 +408,8 @@ pub fn scan_skill_resources(skill_dir: &Path) -> Result<Vec<SkillResourceEntry>>
         if !dir.exists() {
             continue;
         }
-        let canonical_sub = std::fs::canonicalize(&dir).map_err(|e| {
-            CraftoriaError::Internal(format!("failed to inspect '{subdir}': {e}"))
-        })?;
+        let canonical_sub = std::fs::canonicalize(&dir)
+            .map_err(|e| CraftoriaError::Internal(format!("failed to inspect '{subdir}': {e}")))?;
         if !canonical_sub.starts_with(&canonical_root) {
             return Err(CraftoriaError::forbidden(
                 "SKILL_PATH_ESCAPE",
@@ -420,7 +430,10 @@ fn collect_dir_recursive(
     out: &mut Vec<SkillResourceEntry>,
 ) -> Result<()> {
     let read_dir = std::fs::read_dir(dir).map_err(|e| {
-        CraftoriaError::Internal(format!("failed to read skill directory '{}': {e}", dir.display()))
+        CraftoriaError::Internal(format!(
+            "failed to read skill directory '{}': {e}",
+            dir.display()
+        ))
     })?;
 
     for entry_res in read_dir {
@@ -437,12 +450,18 @@ fn collect_dir_recursive(
         if !canonical.starts_with(canonical_root) {
             return Err(CraftoriaError::forbidden(
                 "SKILL_PATH_ESCAPE",
-                format!("symlinked resource '{}' escapes skill directory", path.display()),
+                format!(
+                    "symlinked resource '{}' escapes skill directory",
+                    path.display()
+                ),
             ));
         }
 
         let meta = std::fs::metadata(&canonical).map_err(|e| {
-            CraftoriaError::Internal(format!("failed to read metadata for '{}': {e}", path.display()))
+            CraftoriaError::Internal(format!(
+                "failed to read metadata for '{}': {e}",
+                path.display()
+            ))
         })?;
         if meta.is_dir() {
             collect_dir_recursive(canonical_root, &canonical, kind.clone(), out)?;
@@ -484,7 +503,9 @@ fn extract_required_string(
                     severity: ValidationSeverity::Error,
                     field: Some(key.to_string()),
                     line: Some(node.line),
-                    message: format!("required frontmatter field '{key}' must be a non-empty string"),
+                    message: format!(
+                        "required frontmatter field '{key}' must be a non-empty string"
+                    ),
                 });
                 None
             }
@@ -606,7 +627,8 @@ fn extract_permissions(
                             severity: ValidationSeverity::Error,
                             field: Some("requested_permissions.filesystem".to_string()),
                             line: Some(n.line),
-                            message: "requested_permissions.filesystem must be a string".to_string(),
+                            message: "requested_permissions.filesystem must be a string"
+                                .to_string(),
                         });
                         None
                     }

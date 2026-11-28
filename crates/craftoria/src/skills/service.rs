@@ -215,10 +215,7 @@ impl SkillService {
         };
 
         let skill_id = SkillRepository::new_skill_id();
-        let file_path = skill_dir
-            .join("SKILL.md")
-            .to_string_lossy()
-            .into_owned();
+        let file_path = skill_dir.join("SKILL.md").to_string_lossy().into_owned();
 
         let insert_row = InsertSkillRow {
             id: skill_id.clone(),
@@ -385,7 +382,10 @@ impl SkillService {
         correlation_id: &str,
     ) -> Result<SkillRecord> {
         validate_resource_inputs(&resources)?;
-        let (parsed_opt, report) = self.validator.validate_markdown(content_markdown, None).await?;
+        let (parsed_opt, report) = self
+            .validator
+            .validate_markdown(content_markdown, None)
+            .await?;
         let parsed = match parsed_opt {
             Some(doc) if report.valid => doc,
             _ => {
@@ -555,13 +555,15 @@ impl SkillService {
                 ));
             }
 
-            let permissions_elevated = detect_permission_elevation(&existing.metadata_json, &parsed);
+            let permissions_elevated =
+                detect_permission_elevation(&existing.metadata_json, &parsed);
             requires_approval = report.requires_approval;
             validation_status = SkillValidationStatus::Valid;
 
             if permissions_elevated {
                 next_approval = if input.approval_status == Some(SkillApprovalStatus::Approved)
-                    || (input.confirm_permissions && existing.source_type != SkillSourceType::SelfLearned)
+                    || (input.confirm_permissions
+                        && existing.source_type != SkillSourceType::SelfLearned)
                 {
                     SkillApprovalStatus::Approved
                 } else {
@@ -657,7 +659,9 @@ impl SkillService {
             if next_enabled {
                 // Re-verify SKILL.md on disk before allowing activation (`C2`/`C6`).
                 if !Path::new(&existing.file_path).exists() {
-                    let _ = self.revalidate_skill(actor_id, &existing.id, correlation_id).await;
+                    let _ = self
+                        .revalidate_skill(actor_id, &existing.id, correlation_id)
+                        .await;
                     return Err(CraftoriaError::validation(
                         "SKILL_NOT_VALIDATED",
                         format!("SKILL.md for '{}' is missing on disk", existing.name),
@@ -786,11 +790,7 @@ impl SkillService {
         let skill_dir = file_path.parent();
 
         let (parsed_opt, report) = match tokio::fs::read_to_string(file_path).await {
-            Ok(raw) => {
-                self.validator
-                    .validate_markdown(&raw, skill_dir)
-                    .await?
-            }
+            Ok(raw) => self.validator.validate_markdown(&raw, skill_dir).await?,
             Err(err) => {
                 let finding = ValidationFinding {
                     code: "SKILL_FILE_MISSING".to_string(),
@@ -831,8 +831,8 @@ impl SkillService {
                 None => Vec::new(),
             };
             let new_meta = build_metadata_json(&parsed, &report, &resources);
-            let keep_enabled = existing.enabled
-                && existing.approval_status == SkillApprovalStatus::Approved;
+            let keep_enabled =
+                existing.enabled && existing.approval_status == SkillApprovalStatus::Approved;
             self.repo
                 .update_content_in_tx(
                     &mut tx,
@@ -985,7 +985,10 @@ impl SkillService {
         })
     }
 
-    pub async fn list_and_search(&self, query: SkillDiscoveryQuery) -> Result<Vec<SkillDiscoveryHit>> {
+    pub async fn list_and_search(
+        &self,
+        query: SkillDiscoveryQuery,
+    ) -> Result<Vec<SkillDiscoveryHit>> {
         self.discovery.search(query).await
     }
 
@@ -1002,7 +1005,10 @@ impl SkillService {
             .await
     }
 
-    pub async fn tier1_summaries_for_agent(&self, agent_id: &str) -> Result<Vec<SkillTier1Summary>> {
+    pub async fn tier1_summaries_for_agent(
+        &self,
+        agent_id: &str,
+    ) -> Result<Vec<SkillTier1Summary>> {
         self.loader.tier1_summaries_for_agent(agent_id).await
     }
 
@@ -1059,7 +1065,10 @@ impl SkillService {
         let canonical_src = std::fs::canonicalize(source_path).map_err(|e| {
             CraftoriaError::not_found(
                 "SKILL_SOURCE_NOT_FOUND",
-                format!("skill source '{}' cannot be accessed: {e}", source_path.display()),
+                format!(
+                    "skill source '{}' cannot be accessed: {e}",
+                    source_path.display()
+                ),
             )
         })?;
 
@@ -1094,12 +1103,14 @@ impl SkillService {
             ));
         }
 
-        let content_markdown = tokio::fs::read_to_string(&skill_md_path).await.map_err(|e| {
-            CraftoriaError::validation(
-                "INVALID_SKILL_ENCODING",
-                format!("SKILL.md must be valid UTF-8: {e}"),
-            )
-        })?;
+        let content_markdown = tokio::fs::read_to_string(&skill_md_path)
+            .await
+            .map_err(|e| {
+                CraftoriaError::validation(
+                    "INVALID_SKILL_ENCODING",
+                    format!("SKILL.md must be valid UTF-8: {e}"),
+                )
+            })?;
 
         let scanned = scan_skill_resources(&skill_dir)?;
         let mut resources = Vec::with_capacity(scanned.len());
@@ -1108,7 +1119,10 @@ impl SkillService {
             let res_content = tokio::fs::read_to_string(&safe_res).await.map_err(|e| {
                 CraftoriaError::validation(
                     "INVALID_SKILL_RESOURCE",
-                    format!("resource '{}' must be readable UTF-8: {e}", entry.relative_path),
+                    format!(
+                        "resource '{}' must be readable UTF-8: {e}",
+                        entry.relative_path
+                    ),
                 )
             })?;
             resources.push(SkillResourceFileInput {
@@ -1147,7 +1161,8 @@ impl SkillService {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&self.skills_root, std::fs::Permissions::from_mode(0o700));
+            let _ =
+                std::fs::set_permissions(&self.skills_root, std::fs::Permissions::from_mode(0o700));
         }
 
         let rel = format!("{}/{}", source_type.as_str(), name);
@@ -1203,9 +1218,8 @@ fn write_skill_dir_atomic(
     for res in resources {
         let safe_path = resolve_in_skill_dir(skill_dir, &res.relative_path, true)?;
         if let Some(parent) = safe_path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| {
-                CraftoriaError::Internal(format!("create resource dir: {e}"))
-            })?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| CraftoriaError::Internal(format!("create resource dir: {e}")))?;
         }
         atomic_write_file(&safe_path, res.content.as_bytes())?;
     }
@@ -1223,9 +1237,8 @@ fn atomic_write_file(target: &Path, bytes: &[u8]) -> Result<()> {
         new_id()
     );
     let tmp_path = target.with_file_name(tmp_name);
-    std::fs::write(&tmp_path, bytes).map_err(|e| {
-        CraftoriaError::Internal(format!("failed writing temp skill file: {e}"))
-    })?;
+    std::fs::write(&tmp_path, bytes)
+        .map_err(|e| CraftoriaError::Internal(format!("failed writing temp skill file: {e}")))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1256,7 +1269,10 @@ fn build_metadata_json(
     })
 }
 
-fn detect_permission_elevation(old_meta: &serde_json::Value, new_doc: &ParsedSkillDocument) -> bool {
+fn detect_permission_elevation(
+    old_meta: &serde_json::Value,
+    new_doc: &ParsedSkillDocument,
+) -> bool {
     let old_tools: Vec<String> = old_meta
         .get("required_tools")
         .and_then(|v| v.as_array())
@@ -1267,7 +1283,11 @@ fn detect_permission_elevation(old_meta: &serde_json::Value, new_doc: &ParsedSki
         })
         .unwrap_or_default();
 
-    if new_doc.required_tools.iter().any(|t| !old_tools.contains(t)) {
+    if new_doc
+        .required_tools
+        .iter()
+        .any(|t| !old_tools.contains(t))
+    {
         return true;
     }
 

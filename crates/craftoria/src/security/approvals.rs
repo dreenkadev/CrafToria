@@ -124,9 +124,8 @@ impl ApprovalService {
             "arguments": scrubbed_args,
             "action_hash": action_hash,
         });
-        let payload_str = serde_json::to_string(&payload_obj).map_err(|e| {
-            CraftoriaError::Internal(format!("serialize approval payload: {e}"))
-        })?;
+        let payload_str = serde_json::to_string(&payload_obj)
+            .map_err(|e| CraftoriaError::Internal(format!("serialize approval payload: {e}")))?;
         let now = now_utc_iso();
         let risk_str = match risk_tier {
             RiskTier::High | RiskTier::Prohibited => "high",
@@ -346,21 +345,24 @@ impl ApprovalService {
         {
             match decision {
                 ApprovalDecision::Approved => {
-                    let skill_row = sqlx::query("SELECT validation_status FROM skills WHERE id = ?")
-                        .bind(skill_id)
-                        .fetch_optional(&mut *tx)
-                        .await?
-                        .ok_or_else(|| {
-                            CraftoriaError::not_found(
-                                "SKILL_NOT_FOUND",
-                                format!("skill '{skill_id}' referenced by approval not found"),
-                            )
-                        })?;
+                    let skill_row =
+                        sqlx::query("SELECT validation_status FROM skills WHERE id = ?")
+                            .bind(skill_id)
+                            .fetch_optional(&mut *tx)
+                            .await?
+                            .ok_or_else(|| {
+                                CraftoriaError::not_found(
+                                    "SKILL_NOT_FOUND",
+                                    format!("skill '{skill_id}' referenced by approval not found"),
+                                )
+                            })?;
                     let val_status: String = skill_row.get("validation_status");
                     if val_status != "valid" {
                         return Err(CraftoriaError::validation(
                             "SKILL_NOT_VALIDATED",
-                            format!("cannot approve skill '{skill_id}' while validation_status is '{val_status}'"),
+                            format!(
+                                "cannot approve skill '{skill_id}' while validation_status is '{val_status}'"
+                            ),
                         ));
                     }
                     let auto_enable = payload_json
@@ -444,7 +446,10 @@ impl ApprovalService {
             .bind(event_name)
             .bind(TaskStatus::AwaitingApproval.as_str())
             .bind(TaskStatus::Running.as_str())
-            .bind(serde_json::json!({ "approval_id": approval_id, "decision": new_status.as_str() }).to_string())
+            .bind(
+                serde_json::json!({ "approval_id": approval_id, "decision": new_status.as_str() })
+                    .to_string(),
+            )
             .bind(correlation_id)
             .bind(&now)
             .execute(&mut *tx)
@@ -513,18 +518,16 @@ impl ApprovalService {
         approval_id: &str,
         expected_action_hash: &str,
     ) -> Result<()> {
-        let row = sqlx::query(
-            "SELECT status, payload_redacted_json FROM approvals WHERE id = ?",
-        )
-        .bind(approval_id)
-        .fetch_optional(self.db.read_pool())
-        .await?
-        .ok_or_else(|| {
-            CraftoriaError::not_found(
-                "APPROVAL_NOT_FOUND",
-                format!("approval '{approval_id}' not found"),
-            )
-        })?;
+        let row = sqlx::query("SELECT status, payload_redacted_json FROM approvals WHERE id = ?")
+            .bind(approval_id)
+            .fetch_optional(self.db.read_pool())
+            .await?
+            .ok_or_else(|| {
+                CraftoriaError::not_found(
+                    "APPROVAL_NOT_FOUND",
+                    format!("approval '{approval_id}' not found"),
+                )
+            })?;
 
         let status: String = row.get("status");
         if status != "approved" {
@@ -658,7 +661,11 @@ impl ApprovalService {
         Ok(count)
     }
 
-    pub async fn list(&self, status: Option<&str>, task_id: Option<&str>) -> Result<Vec<ApprovalRecord>> {
+    pub async fn list(
+        &self,
+        status: Option<&str>,
+        task_id: Option<&str>,
+    ) -> Result<Vec<ApprovalRecord>> {
         let rows = sqlx::query(
             r#"
             SELECT id, task_id, tool_execution_id, action_type, risk_tier, summary,

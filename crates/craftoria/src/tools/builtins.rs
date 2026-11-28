@@ -34,7 +34,11 @@ impl ToolHandler for AskUserTool {
         true
     }
 
-    async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        _ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: AskUserArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         Ok(ToolHandlerOutput {
@@ -69,7 +73,11 @@ impl ToolHandler for UpdatePlanTool {
         true
     }
 
-    async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        _ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: UpdatePlanArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let plan = ExecutionPlan::new(parsed.steps)?;

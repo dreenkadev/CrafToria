@@ -226,12 +226,13 @@ impl McpManager {
         validate_mcp_server_name(&name)?;
         validate_transport_and_endpoint(&input.transport_type, &input.endpoint_or_cmd)?;
 
-        let config_val = input
-            .config_json
-            .unwrap_or_else(|| serde_json::json!({}));
+        let config_val = input.config_json.unwrap_or_else(|| serde_json::json!({}));
         let _parsed_cfg: McpServerConfig =
             serde_json::from_value(config_val.clone()).map_err(|e| {
-                CraftoriaError::validation("INVALID_MCP_CONFIG", format!("invalid config_json: {e}"))
+                CraftoriaError::validation(
+                    "INVALID_MCP_CONFIG",
+                    format!("invalid config_json: {e}"),
+                )
             })?;
 
         let mut secret_ref_id = input.secret_ref_id;
@@ -346,9 +347,13 @@ impl McpManager {
         validate_transport_and_endpoint(&existing.transport_type, &new_endpoint)?;
 
         let new_cfg = input.config_json.unwrap_or(existing.config_json.clone());
-        let _parsed_cfg: McpServerConfig = serde_json::from_value(new_cfg.clone()).map_err(|e| {
-            CraftoriaError::validation("INVALID_MCP_CONFIG", format!("invalid config_json: {e}"))
-        })?;
+        let _parsed_cfg: McpServerConfig =
+            serde_json::from_value(new_cfg.clone()).map_err(|e| {
+                CraftoriaError::validation(
+                    "INVALID_MCP_CONFIG",
+                    format!("invalid config_json: {e}"),
+                )
+            })?;
         let new_cfg_str = serde_json::to_string(&new_cfg)
             .map_err(|e| CraftoriaError::Internal(format!("serialize config_json: {e}")))?;
 
@@ -405,7 +410,10 @@ impl McpManager {
             return self.get_server(id).await;
         }
 
-        match self.connect_and_sync_server(id, actor, correlation_id).await {
+        match self
+            .connect_and_sync_server(id, actor, correlation_id)
+            .await
+        {
             Ok(summary) => Ok(summary.server),
             Err(err) => {
                 warn!(server_id = %id, error = %err, "MCP server connect/sync failed during update");
@@ -499,7 +507,9 @@ impl McpManager {
                 .description
                 .clone()
                 .filter(|d| !d.trim().is_empty())
-                .unwrap_or_else(|| format!("MCP tool '{}' from server '{}'", item.name, server.name));
+                .unwrap_or_else(|| {
+                    format!("MCP tool '{}' from server '{}'", item.name, server.name)
+                });
             let tool_config_str = serde_json::json!({
                 "read_only": false,
                 "untrusted_output": true,
@@ -823,7 +833,11 @@ impl McpManager {
     async fn establish_client(&self, server: &McpServerRecord) -> Result<Arc<McpClientHandle>> {
         let cfg: McpServerConfig =
             serde_json::from_value(server.config_json.clone()).unwrap_or_default();
-        let resolved_secret = match server.secret_ref_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        let resolved_secret = match server
+            .secret_ref_id
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
             Some(ref_id) => Some(self.secrets.resolve_secret(ref_id).await?),
             None => None,
         };
@@ -868,7 +882,10 @@ impl McpManager {
             "http" => {
                 let hdrs = build_mcp_headers(&cfg, resolved_secret.as_deref())?;
                 // Validate SSRF immediately before creating client handle.
-                let _ = self.ssrf.validate_and_resolve_url(&server.endpoint_url()).await?;
+                let _ = self
+                    .ssrf
+                    .validate_and_resolve_url(&server.endpoint_url())
+                    .await?;
                 McpTransport::Http(Arc::new(HttpTransportState {
                     endpoint_url: server.endpoint_or_cmd.clone(),
                     next_id: AtomicU64::new(1),
@@ -942,7 +959,11 @@ impl ToolHandler for McpToolHandler {
         &self.registered_name
     }
 
-    async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        _ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         self.manager
             .call_tool(&self.server_id, &self.remote_tool_name, args)
             .await
@@ -979,7 +1000,10 @@ impl McpClientHandle {
             McpTransport::Http(h) => {
                 let pinned = h.ssrf.validate_and_resolve_url(&h.endpoint_url).await?;
                 let client = h.ssrf.build_pinned_client(&pinned, h.timeout)?;
-                let mut req = client.post(pinned.url).headers(h.headers.clone()).json(&payload);
+                let mut req = client
+                    .post(pinned.url)
+                    .headers(h.headers.clone())
+                    .json(&payload);
                 if let Some(sid) = h.session_id.lock().await.clone() {
                     req = req.header("Mcp-Session-Id", sid);
                 }
@@ -1121,7 +1145,9 @@ async fn stdio_rpc_call(
 
     match tokio::time::timeout(Duration::from_secs(30), rx).await {
         Ok(Ok(res)) => res,
-        Ok(Err(_)) => Err(disconnected_err("MCP stdio process terminated cleanly or crashed")),
+        Ok(Err(_)) => Err(disconnected_err(
+            "MCP stdio process terminated cleanly or crashed",
+        )),
         Err(_) => {
             state.pending.lock().await.remove(&id);
             Err(CraftoriaError::ProviderTimeout(format!(
@@ -1145,13 +1171,19 @@ async fn http_rpc_call(
         "params": params,
     });
 
-    let pinned = state.ssrf.validate_and_resolve_url(&state.endpoint_url).await?;
+    let pinned = state
+        .ssrf
+        .validate_and_resolve_url(&state.endpoint_url)
+        .await?;
     let client = state.ssrf.build_pinned_client(&pinned, state.timeout)?;
 
     let mut req = client
         .post(pinned.url)
         .headers(state.headers.clone())
-        .header(reqwest::header::ACCEPT, "application/json, text/event-stream")
+        .header(
+            reqwest::header::ACCEPT,
+            "application/json, text/event-stream",
+        )
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .json(&payload);
     if let Some(sid) = state.session_id.lock().await.clone() {
@@ -1207,7 +1239,9 @@ async fn http_rpc_call(
         extract_sse_jsonrpc_by_id(&text, id)?
     } else {
         serde_json::from_str(&text).map_err(|e| {
-            CraftoriaError::Internal(format!("invalid JSON-RPC response from MCP HTTP server: {e}"))
+            CraftoriaError::Internal(format!(
+                "invalid JSON-RPC response from MCP HTTP server: {e}"
+            ))
         })?
     };
 
@@ -1292,7 +1326,9 @@ async fn connect_sse_transport(
                                     });
                                 let _ = sender.send(resolved);
                             }
-                        } else if let Ok(msg) = serde_json::from_str::<serde_json::Value>(&data_joined) {
+                        } else if let Ok(msg) =
+                            serde_json::from_str::<serde_json::Value>(&data_joined)
+                        {
                             route_jsonrpc_message(msg, &pending_bg).await;
                         }
                         current_event.clear();
@@ -1311,7 +1347,9 @@ async fn connect_sse_transport(
 
         disc_bg.store(true, Ordering::Relaxed);
         if let Some(sender) = ep_tx.take() {
-            let _ = sender.send(Err(disconnected_err("MCP SSE stream closed before endpoint event")));
+            let _ = sender.send(Err(disconnected_err(
+                "MCP SSE stream closed before endpoint event",
+            )));
         }
         fail_all_pending(&pending_bg, "MCP SSE stream closed").await;
     });
@@ -1379,7 +1417,9 @@ async fn sse_rpc_call(
         state.pending.lock().await.remove(&id);
         let st = resp.status();
         let body = resp.text().await.unwrap_or_default();
-        return Err(disconnected_err(&format!("MCP SSE POST returned {st}: {body}")));
+        return Err(disconnected_err(&format!(
+            "MCP SSE POST returned {st}: {body}"
+        )));
     }
 
     // Some servers return immediate 200 JSON while SSE handles notifications; handle both.
@@ -1492,9 +1532,8 @@ fn build_mcp_headers(cfg: &McpServerConfig, secret: Option<&str>) -> Result<Head
         } else {
             s.to_string()
         };
-        let val = HeaderValue::from_str(&val_str).map_err(|e| {
-            CraftoriaError::Internal(format!("invalid secret header value: {e}"))
-        })?;
+        let val = HeaderValue::from_str(&val_str)
+            .map_err(|e| CraftoriaError::Internal(format!("invalid secret header value: {e}")))?;
         hdrs.insert(name, val);
     }
     Ok(hdrs)
@@ -1554,7 +1593,10 @@ fn validate_transport_and_endpoint(transport_type: &str, endpoint_or_cmd: &str) 
     }
 }
 
-fn validate_mcp_tool_candidate(namespaced: &str, item: &McpToolListItem) -> std::result::Result<(), String> {
+fn validate_mcp_tool_candidate(
+    namespaced: &str,
+    item: &McpToolListItem,
+) -> std::result::Result<(), String> {
     if item.name.trim().is_empty() || item.name.len() > 80 {
         return Err("MCP tool name must be 1..=80 characters".to_string());
     }

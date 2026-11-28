@@ -141,19 +141,13 @@ pub fn build_router(state: Arc<AppState>) -> Router {
                 .patch(skills::update_skill)
                 .delete(skills::delete_skill),
         )
-        .route(
-            "/api/v1/skills/{id}/validate",
-            post(skills::validate_skill),
-        )
+        .route("/api/v1/skills/{id}/validate", post(skills::validate_skill))
         // Providers & Models (`A6`, `A7`, `L2`)
         .route(
             "/api/v1/providers",
             get(providers::list_providers).post(providers::create_provider),
         )
-        .route(
-            "/api/v1/providers/{id}",
-            patch(providers::update_provider),
-        )
+        .route("/api/v1/providers/{id}", patch(providers::update_provider))
         .route(
             "/api/v1/providers/{id}/test",
             post(providers::test_provider),
@@ -204,9 +198,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CraftoriaPorts;
     use crate::core::AppConfig;
     use crate::security::AuthPrincipal;
-    use crate::CraftoriaPorts;
     use axum::body::Body;
     use axum::http::Method;
     use tempfile::TempDir;

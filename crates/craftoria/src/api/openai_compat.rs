@@ -14,9 +14,7 @@ use crate::api::extractors::{AuthUser, RequestContext, api_err};
 use crate::core::error::CraftoriaError;
 use crate::core::ids::new_id;
 use crate::core::types::MessageRole;
-use crate::providers::{
-    NormalizedChatRequest, ProviderMessage, RequiredCapabilities, StreamChunk,
-};
+use crate::providers::{NormalizedChatRequest, ProviderMessage, RequiredCapabilities, StreamChunk};
 
 #[derive(Deserialize)]
 pub struct OpenAiChatMessage {

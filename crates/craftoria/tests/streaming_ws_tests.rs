@@ -78,7 +78,10 @@ async fn ac_a8_001_websocket_streaming_deltas_arrive_before_completion() {
 
     let client = reqwest::Client::new();
     let resp = client
-        .post(format!("http://{addr}/api/v1/sessions/{}/messages", session.id))
+        .post(format!(
+            "http://{addr}/api/v1/sessions/{}/messages",
+            session.id
+        ))
         .bearer_auth(&h.token)
         .json(&serde_json::json!({ "content": "Say hello slowly" }))
         .send()
@@ -103,12 +106,27 @@ async fn ac_a8_001_websocket_streaming_deltas_arrive_before_completion() {
         }
     })
     .await;
-    assert!(collect_res.is_ok(), "timed out waiting for WS stream events");
+    assert!(
+        collect_res.is_ok(),
+        "timed out waiting for WS stream events"
+    );
 
-    let start_idx = events_seen.iter().position(|e| e == "stream.started").unwrap();
-    let first_delta_idx = events_seen.iter().position(|e| e == "stream.text_delta").unwrap();
-    let stream_done_idx = events_seen.iter().position(|e| e == "stream.completed").unwrap();
-    let task_done_idx = events_seen.iter().position(|e| e == "task.completed").unwrap();
+    let start_idx = events_seen
+        .iter()
+        .position(|e| e == "stream.started")
+        .unwrap();
+    let first_delta_idx = events_seen
+        .iter()
+        .position(|e| e == "stream.text_delta")
+        .unwrap();
+    let stream_done_idx = events_seen
+        .iter()
+        .position(|e| e == "stream.completed")
+        .unwrap();
+    let task_done_idx = events_seen
+        .iter()
+        .position(|e| e == "task.completed")
+        .unwrap();
 
     assert!(start_idx < first_delta_idx);
     assert!(first_delta_idx < stream_done_idx);
@@ -169,7 +187,10 @@ async fn fr_a8_002_client_disconnect_mid_stream_still_persists_and_openai_sse() 
 
     let client = reqwest::Client::new();
     let resp = client
-        .post(format!("http://{addr}/api/v1/sessions/{}/messages", session.id))
+        .post(format!(
+            "http://{addr}/api/v1/sessions/{}/messages",
+            session.id
+        ))
         .bearer_auth(&h.token)
         .json(&serde_json::json!({ "content": "Disconnect test" }))
         .send()

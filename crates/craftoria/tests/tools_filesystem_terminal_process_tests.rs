@@ -38,7 +38,8 @@ async fn http_json(
     let bytes = axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024)
         .await
         .expect("read body");
-    let json_val = serde_json::from_slice(&bytes).unwrap_or(json!({ "_raw": String::from_utf8_lossy(&bytes) }));
+    let json_val = serde_json::from_slice(&bytes)
+        .unwrap_or(json!({ "_raw": String::from_utf8_lossy(&bytes) }));
     (status, json_val)
 }
 
@@ -118,7 +119,11 @@ async fn d1_anti_shadowing_and_m7_schema_validation() {
             })),
         )
         .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "reserved '{reserved}' should be forbidden: {body}");
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "reserved '{reserved}' should be forbidden: {body}"
+        );
         assert_eq!(body["error"]["code"], "BUILTIN_SHADOWING_FORBIDDEN");
     }
 
@@ -139,7 +144,11 @@ async fn d1_anti_shadowing_and_m7_schema_validation() {
             })),
         )
         .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "bad schema must fail 422: {body}");
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "bad schema must fail 422: {body}"
+        );
         assert_eq!(body["error"]["code"], "INVALID_TOOL_SCHEMA");
     }
 
@@ -187,7 +196,11 @@ async fn d1_anti_shadowing_and_m7_schema_validation() {
         })),
     )
     .await;
-    assert_eq!(s_proh, StatusCode::CREATED, "register prohibited tool: {b_proh}");
+    assert_eq!(
+        s_proh,
+        StatusCode::CREATED,
+        "register prohibited tool: {b_proh}"
+    );
     let proh_id = b_proh["data"]["id"].as_str().unwrap();
 
     let (s_patch, b_patch) = http_json(
@@ -198,7 +211,11 @@ async fn d1_anti_shadowing_and_m7_schema_validation() {
         Some(json!({ "risk_tier": "low" })),
     )
     .await;
-    assert_eq!(s_patch, StatusCode::FORBIDDEN, "prohibited risk downgrade must fail: {b_patch}");
+    assert_eq!(
+        s_patch,
+        StatusCode::FORBIDDEN,
+        "prohibited risk downgrade must fail: {b_patch}"
+    );
     assert_eq!(b_patch["error"]["code"], "PROHIBITED_TOOL_IMMUTABLE");
 }
 
@@ -385,7 +402,11 @@ async fn d2_filesystem_tools_crud_and_boundary_escape_audit() {
         .unwrap();
 
     let del = del_fut.await.unwrap().expect("delete_file");
-    assert!(del.succeeded, "delete_file failed: {}", del.output_for_model);
+    assert!(
+        del.succeeded,
+        "delete_file failed: {}",
+        del.output_for_model
+    );
     assert!(!ws_root.join("dest/moved.txt").exists());
 
     // 8. I6 Boundary escape tests (`../`, `/etc/passwd`, external symlink, dangling external symlink)
@@ -405,17 +426,40 @@ async fn d2_filesystem_tools_crud_and_boundary_escape_audit() {
     }
 
     for (cid, tool, args) in [
-        ("esc1", "read_file", json!({ "path": "../outside_secret_area/top_secret.txt" })),
+        (
+            "esc1",
+            "read_file",
+            json!({ "path": "../outside_secret_area/top_secret.txt" }),
+        ),
         ("esc2", "read_file", json!({ "path": "/etc/passwd" })),
         ("esc3", "read_file", json!({ "path": "escape_link" })),
-        ("esc4", "write_file", json!({ "path": "dangling_link", "content": "pwned" })),
-        ("esc5", "move_file", json!({ "source_path": "escape_link", "destination_path": "stolen.txt" })),
+        (
+            "esc4",
+            "write_file",
+            json!({ "path": "dangling_link", "content": "pwned" }),
+        ),
+        (
+            "esc5",
+            "move_file",
+            json!({ "source_path": "escape_link", "destination_path": "stolen.txt" }),
+        ),
     ] {
         let out = exec
-            .execute(&ctx, cid, tool, args, "prof_trusted", CancellationToken::new())
+            .execute(
+                &ctx,
+                cid,
+                tool,
+                args,
+                "prof_trusted",
+                CancellationToken::new(),
+            )
             .await
             .expect("escape exec");
-        assert!(!out.succeeded, "{cid} must be blocked: {}", out.output_for_model);
+        assert!(
+            !out.succeeded,
+            "{cid} must be blocked: {}",
+            out.output_for_model
+        );
         assert!(
             out.output_for_model.contains("permission_denied"),
             "{cid} should yield permission_denied: {}",
@@ -445,7 +489,10 @@ async fn d3_terminal_env_stripping_dangerous_escalation_and_timeout() {
     // Inject a sentinel parent env var to assert `I4`/`I5` `env_clear()` blocks inheritance.
     // SAFETY: Test-only unique env key not read concurrently by other threads.
     unsafe {
-        std::env::set_var("CRAFTORIA_TEST_PARENT_SECRET", "top_secret_parent_env_value_999");
+        std::env::set_var(
+            "CRAFTORIA_TEST_PARENT_SECRET",
+            "top_secret_parent_env_value_999",
+        );
     }
 
     let h = TestHarness::new(false).await;
@@ -477,7 +524,11 @@ async fn d3_terminal_env_stripping_dangerous_escalation_and_timeout() {
         )
         .await
         .expect("terminal env");
-    assert!(env_res.succeeded, "terminal env failed: {}", env_res.output_for_model);
+    assert!(
+        env_res.succeeded,
+        "terminal env failed: {}",
+        env_res.output_for_model
+    );
     let env_val: serde_json::Value = serde_json::from_str(&env_res.output_for_model).unwrap();
     let stdout = env_val["stdout"].as_str().unwrap_or("");
     assert!(
@@ -506,7 +557,10 @@ async fn d3_terminal_env_stripping_dangerous_escalation_and_timeout() {
             .fetch_one(h.state.db.read_pool())
             .await
             .unwrap();
-    assert_eq!(approvals_count, 0, "Prohibited commands must not create approval requests");
+    assert_eq!(
+        approvals_count, 0,
+        "Prohibited commands must not create approval requests"
+    );
 
     // 3. Dangerous inline eval (`python3 -c`) escalates to `High` risk under Trusted (`auto_low`), requiring `I3` approval!
     let exec_clone = exec.clone();
@@ -539,15 +593,26 @@ async fn d3_terminal_env_stripping_dangerous_escalation_and_timeout() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    let appr_id = approval_id.expect("dangerous python3 -c should require approval even under Trusted");
+    let appr_id =
+        approval_id.expect("dangerous python3 -c should require approval even under Trusted");
     h.state
         .approvals
-        .decide(&appr_id, ApprovalDecision::Approved, Some("ok"), "owner", "corr")
+        .decide(
+            &appr_id,
+            ApprovalDecision::Approved,
+            Some("ok"),
+            "owner",
+            "corr",
+        )
         .await
         .expect("approve eval");
 
     let eval_out = eval_fut.await.unwrap().expect("eval outcome");
-    assert!(eval_out.succeeded, "approved eval failed: {}", eval_out.output_for_model);
+    assert!(
+        eval_out.succeeded,
+        "approved eval failed: {}",
+        eval_out.output_for_model
+    );
     assert!(eval_out.output_for_model.contains("eval_approved_ok"));
 
     // 4. Out-of-workspace cwd rejected and audited (`I6`).
@@ -593,7 +658,10 @@ async fn d3_terminal_env_stripping_dangerous_escalation_and_timeout() {
             .args(["-0", &pid_num.to_string()])
             .status();
         if let Ok(st) = check {
-            assert!(!st.success(), "timed-out child process {pid_num} should be terminated");
+            assert!(
+                !st.success(),
+                "timed-out child process {pid_num} should be terminated"
+            );
         }
     }
 
@@ -699,7 +767,13 @@ async fn d4_process_lifecycle_and_task_cancellation_cleanup() {
     // 2. REST endpoints `GET /api/v1/processes` and `POST /api/v1/processes/{id}/kill`.
     let (s_list, b_list) = http_json(&router, "GET", "/api/v1/processes", &h.token, None).await;
     assert_eq!(s_list, StatusCode::OK);
-    assert!(b_list["data"].as_array().unwrap().iter().any(|p| p["id"] == proc_id));
+    assert!(
+        b_list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == proc_id)
+    );
 
     let (s_kill, b_kill) = http_json(
         &router,
@@ -767,7 +841,10 @@ async fn d4_process_lifecycle_and_task_cancellation_cleanup() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    assert!(task_proc_pid.is_some(), "runtime task did not spawn tracked process");
+    assert!(
+        task_proc_pid.is_some(),
+        "runtime task did not spawn tracked process"
+    );
 
     let cancelled = h
         .state
@@ -873,13 +950,14 @@ async fn d9_d10_d11_permissions_discovery_redaction_and_cursor_pagination() {
     assert!(denied_write.output_for_model.contains("permission_denied"));
 
     // 2. `D10` 20-tool discovery filtering via custom permission profile & tags/categories (`AC-D10-001`).
-    let mut allowed_custom = vec![
-        "discover_tools".to_string(),
-        "read_file".to_string(),
-    ];
+    let mut allowed_custom = vec!["discover_tools".to_string(), "read_file".to_string()];
     for i in 0..20 {
         let name = format!("custom:pack_tool_{i:02}");
-        let cat = if i % 2 == 0 { "analytics" } else { "formatting" };
+        let cat = if i % 2 == 0 {
+            "analytics"
+        } else {
+            "formatting"
+        };
         let tag = if i < 5 { "alpha" } else { "beta" };
         if i < 12 {
             allowed_custom.push(name.clone());
@@ -921,7 +999,11 @@ async fn d9_d10_d11_permissions_discovery_redaction_and_cursor_pagination() {
         })),
     )
     .await;
-    assert_eq!(sp_prof, StatusCode::CREATED, "profile create failed: {bp_prof}");
+    assert_eq!(
+        sp_prof,
+        StatusCode::CREATED,
+        "profile create failed: {bp_prof}"
+    );
     let custom_prof_id = bp_prof["data"]["id"].as_str().unwrap().to_string();
 
     let d10_agent = h
@@ -930,7 +1012,9 @@ async fn d9_d10_d11_permissions_discovery_redaction_and_cursor_pagination() {
     let (s_filt, b_filt) = http_json(
         &router,
         "GET",
-        &format!("/api/v1/tools?agent_id={d10_agent}&category=analytics&tag=alpha&source_type=custom"),
+        &format!(
+            "/api/v1/tools?agent_id={d10_agent}&category=analytics&tag=alpha&source_type=custom"
+        ),
         &h.token,
         None,
     )
@@ -943,7 +1027,10 @@ async fn d9_d10_d11_permissions_discovery_redaction_and_cursor_pagination() {
         .filter_map(|t| t["name"].as_str())
         .collect();
     // Analytics + alpha = indices 0, 2, 4; index 2 is in deny list (`Deny > Allow`)!
-    assert_eq!(filt_names, vec!["custom:pack_tool_00", "custom:pack_tool_04"]);
+    assert_eq!(
+        filt_names,
+        vec!["custom:pack_tool_00", "custom:pack_tool_04"]
+    );
 
     // 3. `D11` boundary-straddling redaction (`AC-D11-001`) + cursor pagination + `I9` scope enforcement.
     let std_agent = h
@@ -994,7 +1081,11 @@ async fn d9_d10_d11_permissions_discovery_redaction_and_cursor_pagination() {
             )
             .await
             .unwrap();
-        assert!(out.succeeded, "write_file pg_{i} failed: {}", out.output_for_model);
+        assert!(
+            out.succeeded,
+            "write_file pg_{i} failed: {}",
+            out.output_for_model
+        );
     }
 
     let mut seen_ids = Vec::new();
@@ -1008,11 +1099,20 @@ async fn d9_d10_d11_permissions_discovery_redaction_and_cursor_pagination() {
         assert_eq!(st, StatusCode::OK, "pagination request failed: {pg}");
         for item in pg["data"].as_array().unwrap() {
             let id = item["id"].as_str().unwrap().to_string();
-            assert!(!seen_ids.contains(&id), "duplicate row across cursor page: {id}");
+            assert!(
+                !seen_ids.contains(&id),
+                "duplicate row across cursor page: {id}"
+            );
             seen_ids.push(id);
             if let Some(out) = item["output_redacted"].as_str() {
-                assert!(!out.contains("BOUNDARYSECRET"), "plaintext secret leaked in D11 API");
-                assert!(!out.contains("sk-ant-api03-"), "prefix secret leaked in D11 API");
+                assert!(
+                    !out.contains("BOUNDARYSECRET"),
+                    "plaintext secret leaked in D11 API"
+                );
+                assert!(
+                    !out.contains("sk-ant-api03-"),
+                    "prefix secret leaked in D11 API"
+                );
             }
         }
         next_cursor = pg["meta"]["next_cursor"].as_str().map(|s| s.to_string());
@@ -1020,7 +1120,11 @@ async fn d9_d10_d11_permissions_discovery_redaction_and_cursor_pagination() {
             break;
         }
     }
-    assert_eq!(seen_ids.len(), 5, "cursor pagination should cover all 5 rows cleanly");
+    assert_eq!(
+        seen_ids.len(),
+        5,
+        "cursor pagination should cover all 5 rows cleanly"
+    );
 
     // Invalid status enum returns 400.
     let (bad_st, bad_body) = http_json(
@@ -1031,10 +1135,21 @@ async fn d9_d10_d11_permissions_discovery_redaction_and_cursor_pagination() {
         None,
     )
     .await;
-    assert_eq!(bad_st, StatusCode::BAD_REQUEST, "expected 400 on invalid status: {bad_body}");
+    assert_eq!(
+        bad_st,
+        StatusCode::BAD_REQUEST,
+        "expected 400 on invalid status: {bad_body}"
+    );
 
     // I8 / I9 enforcement: unauthenticated HTTP request returns 401; principal lacking `observability:read` gets 403 + audit log.
-    let (unauth_st, _) = http_json(&router, "GET", "/api/v1/tool-executions", "invalid_tok", None).await;
+    let (unauth_st, _) = http_json(
+        &router,
+        "GET",
+        "/api/v1/tool-executions",
+        "invalid_tok",
+        None,
+    )
+    .await;
     assert_eq!(unauth_st, StatusCode::UNAUTHORIZED);
 
     let limited_resp = craftoria::api::tools::list_tool_executions(

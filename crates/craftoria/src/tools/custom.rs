@@ -194,7 +194,11 @@ impl ToolHandler for CustomToolHandler {
         &self.name
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         match &self.spec {
             CustomHandlerSpec::Command {
                 command,
@@ -299,13 +303,15 @@ impl ToolHandler for CustomToolHandler {
                         .unwrap_or(self.default_timeout_secs)
                         .clamp(1, 120),
                 );
-                let parsed_method = Method::from_bytes(method.trim().to_ascii_uppercase().as_bytes())
-                    .map_err(|_| {
-                        CraftoriaError::validation(
-                            "INVALID_CUSTOM_TOOL_HANDLER",
-                            format!("invalid HTTP method '{method}'"),
-                        )
-                    })?;
+                let parsed_method = Method::from_bytes(
+                    method.trim().to_ascii_uppercase().as_bytes(),
+                )
+                .map_err(|_| {
+                    CraftoriaError::validation(
+                        "INVALID_CUSTOM_TOOL_HANDLER",
+                        format!("invalid HTTP method '{method}'"),
+                    )
+                })?;
 
                 let mut hdrs = HeaderMap::new();
                 for (k, v) in headers {
@@ -389,15 +395,20 @@ async fn send_guarded_custom_http(
         let mut req = client
             .request(cur_method.clone(), pinned.url.clone())
             .headers(headers.clone());
-        if matches!(cur_method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE)
-            && let Some(body) = json_body
+        if matches!(
+            cur_method,
+            Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+        ) && let Some(body) = json_body
         {
             req = req.json(body);
         }
 
         let resp = req.send().await.map_err(|e| {
             if e.is_timeout() {
-                CraftoriaError::ProviderTimeout(format!("custom HTTP request to '{}' timed out", pinned.host))
+                CraftoriaError::ProviderTimeout(format!(
+                    "custom HTTP request to '{}' timed out",
+                    pinned.host
+                ))
             } else {
                 CraftoriaError::ProviderUnavailable {
                     code: "NETWORK_ERROR",
@@ -426,7 +437,10 @@ async fn send_guarded_custom_http(
                 ));
             };
             let next = pinned.url.join(loc).map_err(|e| {
-                CraftoriaError::bad_request("INVALID_REDIRECT", format!("invalid redirect URL: {e}"))
+                CraftoriaError::bad_request(
+                    "INVALID_REDIRECT",
+                    format!("invalid redirect URL: {e}"),
+                )
             })?;
             if status == reqwest::StatusCode::SEE_OTHER
                 || ((status == reqwest::StatusCode::MOVED_PERMANENTLY

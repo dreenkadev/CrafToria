@@ -22,7 +22,9 @@ use tower::ServiceExt;
 use craftoria::core::config::AppConfig;
 use craftoria::core::new_id;
 use craftoria::security::ApprovalDecision;
-use craftoria::tools::{BrowserManager, SsrfPolicy, ToolContext, ToolExecutor, WebFetchTool, WebSearchTool};
+use craftoria::tools::{
+    BrowserManager, SsrfPolicy, ToolContext, ToolExecutor, WebFetchTool, WebSearchTool,
+};
 use craftoria::{AppState, CraftoriaPorts};
 
 use common::{TestHarness, test_config};
@@ -54,7 +56,8 @@ async fn http_json(
     let bytes = axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024)
         .await
         .expect("bytes");
-    let json_val = serde_json::from_slice(&bytes).unwrap_or(json!({ "_raw": String::from_utf8_lossy(&bytes) }));
+    let json_val = serde_json::from_slice(&bytes)
+        .unwrap_or(json!({ "_raw": String::from_utf8_lossy(&bytes) }));
     (status, json_val)
 }
 
@@ -163,18 +166,21 @@ async fn d5_web_fetch_search_and_ssrf_defense() {
     // while `allow_private_network` remains STRICTLY `false`!
     let h = TestHarness::new(false).await;
     let mut ssrf = SsrfPolicy::strict();
-    ssrf.dns_overrides.insert("public.web.test".to_string(), vec![addr]);
+    ssrf.dns_overrides
+        .insert("public.web.test".to_string(), vec![addr]);
     ssrf.allow_overridden_private = true;
 
     h.state
         .tools_registry
         .register_handler(Arc::new(WebFetchTool::new(ssrf.clone(), 512 * 1024, 10)));
-    h.state.tools_registry.register_handler(Arc::new(WebSearchTool::new(
-        ssrf,
-        "searxng",
-        Some(format!("http://public.web.test:{}", addr.port())),
-        10,
-    )));
+    h.state
+        .tools_registry
+        .register_handler(Arc::new(WebSearchTool::new(
+            ssrf,
+            "searxng",
+            Some(format!("http://public.web.test:{}", addr.port())),
+            10,
+        )));
 
     let (ws_id, ws_root) = h.create_workspace("d5_web").await;
     let agent_id = h
@@ -210,7 +216,11 @@ async fn d5_web_fetch_search_and_ssrf_defense() {
             )
             .await
             .unwrap();
-        assert!(!out.succeeded, "SSRF URL {bad_url} should fail: {}", out.output_for_model);
+        assert!(
+            !out.succeeded,
+            "SSRF URL {bad_url} should fail: {}",
+            out.output_for_model
+        );
         assert!(out.output_for_model.contains("permission_denied"));
     }
 
@@ -243,10 +253,22 @@ async fn d5_web_fetch_search_and_ssrf_defense() {
         )
         .await
         .unwrap();
-    assert!(ok_fetch.succeeded, "valid web_fetch failed: {}", ok_fetch.output_for_model);
-    assert!(ok_fetch.output_for_model.starts_with("<<<CRAFTORIA_UNTRUSTED_CONTENT"));
+    assert!(
+        ok_fetch.succeeded,
+        "valid web_fetch failed: {}",
+        ok_fetch.output_for_model
+    );
+    assert!(
+        ok_fetch
+            .output_for_model
+            .starts_with("<<<CRAFTORIA_UNTRUSTED_CONTENT")
+    );
     assert!(ok_fetch.output_for_model.contains("Craftoria & Security"));
-    assert!(ok_fetch.output_for_model.contains("\"suspicious_prompt_injection_detected\":true"));
+    assert!(
+        ok_fetch
+            .output_for_model
+            .contains("\"suspicious_prompt_injection_detected\":true")
+    );
     assert!(!ok_fetch.output_for_model.contains("stealTokens"));
 
     // 4. Web search returns structured untrusted results (`AC-D5-001`).
@@ -261,8 +283,16 @@ async fn d5_web_fetch_search_and_ssrf_defense() {
         )
         .await
         .unwrap();
-    assert!(ok_search.succeeded, "web_search failed: {}", ok_search.output_for_model);
-    assert!(ok_search.output_for_model.starts_with("<<<CRAFTORIA_UNTRUSTED_CONTENT"));
+    assert!(
+        ok_search.succeeded,
+        "web_search failed: {}",
+        ok_search.output_for_model
+    );
+    assert!(
+        ok_search
+            .output_for_model
+            .starts_with("<<<CRAFTORIA_UNTRUSTED_CONTENT")
+    );
     assert!(ok_search.output_for_model.contains("Result for rust_ssrf"));
 
     // 5. Offline/unresolvable failure returns graceful non-crashing error (`AC-D5-002`).
@@ -357,7 +387,9 @@ async fn d6_browser_webdriver_ssrf_sensitive_approval_and_screenshot() {
         .route(
             "/session/{id}/element",
             post(|axum::Json(_b): axum::Json<serde_json::Value>| async move {
-                axum::Json(json!({ "value": { "element-6066-11e4-a52e-4f735466cecf": "el_mock_1" } }))
+                axum::Json(
+                    json!({ "value": { "element-6066-11e4-a52e-4f735466cecf": "el_mock_1" } }),
+                )
             }),
         )
         .route(
@@ -541,8 +573,15 @@ async fn d6_browser_webdriver_ssrf_sensitive_approval_and_screenshot() {
         )
         .await
         .unwrap();
-    assert!(nav.succeeded, "browser_navigate failed: {}", nav.output_for_model);
-    assert!(nav.output_for_model.starts_with("<<<CRAFTORIA_UNTRUSTED_CONTENT"));
+    assert!(
+        nav.succeeded,
+        "browser_navigate failed: {}",
+        nav.output_for_model
+    );
+    assert!(
+        nav.output_for_model
+            .starts_with("<<<CRAFTORIA_UNTRUSTED_CONTENT")
+    );
     let start_idx = nav.output_for_model.find('{').unwrap();
     let end_idx = nav.output_for_model.rfind('}').unwrap();
     let nav_json: serde_json::Value =
@@ -582,7 +621,11 @@ async fn d6_browser_webdriver_ssrf_sensitive_approval_and_screenshot() {
 
     let mut pending_id = None;
     for _ in 0..40 {
-        let pend = state.approvals.list(Some("pending"), Some(&task_id)).await.unwrap();
+        let pend = state
+            .approvals
+            .list(Some("pending"), Some(&task_id))
+            .await
+            .unwrap();
         if let Some(a) = pend.first() {
             pending_id = Some(a.id.clone());
             break;
@@ -611,7 +654,10 @@ async fn d6_browser_webdriver_ssrf_sensitive_approval_and_screenshot() {
         .await
         .unwrap();
     assert!(ext.succeeded);
-    assert!(ext.output_for_model.contains("Welcome to Craftoria Mock Portal"));
+    assert!(
+        ext.output_for_model
+            .contains("Welcome to Craftoria Mock Portal")
+    );
 
     // 6. Capture screenshot -> valid PNG file on disk + `artifacts` table row (`G5`).
     let shot = exec
@@ -625,7 +671,11 @@ async fn d6_browser_webdriver_ssrf_sensitive_approval_and_screenshot() {
         )
         .await
         .unwrap();
-    assert!(shot.succeeded, "screenshot failed: {}", shot.output_for_model);
+    assert!(
+        shot.succeeded,
+        "screenshot failed: {}",
+        shot.output_for_model
+    );
     let art_row = sqlx::query(
         "SELECT id, mime_type, size_bytes, storage_path, checksum_sha256 FROM artifacts WHERE task_id = ?1",
     )
@@ -675,10 +725,13 @@ async fn d6_real_headless_firefox_bidi_smoke_if_installed() {
     let temp_dir = tempfile::TempDir::new().unwrap();
     let artifacts_dir = temp_dir.path().join("ff_artifacts");
     let cfg = test_config(temp_dir.path().join("ff.db"), false);
-    let state = AppState::initialize(cfg, CraftoriaPorts::default()).await.unwrap();
+    let state = AppState::initialize(cfg, CraftoriaPorts::default())
+        .await
+        .unwrap();
 
     let mut ssrf = SsrfPolicy::strict();
-    ssrf.dns_overrides.insert("ff.craftoria.test".to_string(), vec![addr]);
+    ssrf.dns_overrides
+        .insert("ff.craftoria.test".to_string(), vec![addr]);
     ssrf.allow_overridden_private = true;
 
     let browser = BrowserManager::new(
@@ -719,7 +772,10 @@ async fn d6_real_headless_firefox_bidi_smoke_if_installed() {
         .await
         .expect("Firefox screenshot");
     assert!(shot["size_bytes"].as_i64().unwrap_or(0) > 100);
-    browser.close_session(&sid).await.expect("close Firefox session");
+    browser
+        .close_session(&sid)
+        .await
+        .expect("close Firefox session");
     assert_eq!(browser.active_session_count().await, 0);
 }
 
@@ -731,7 +787,10 @@ async fn d6_real_headless_firefox_bidi_smoke_if_installed() {
 async fn d7_mcp_stdio_sse_trust_quarantine_and_disconnect() {
     // SAFETY: test-only env var ensuring stdio child cannot see host secrets (`I4`).
     unsafe {
-        std::env::set_var("CRAFTORIA_MCP_PARENT_LEAK_GUARD", "must_never_reach_mcp_child");
+        std::env::set_var(
+            "CRAFTORIA_MCP_PARENT_LEAK_GUARD",
+            "must_never_reach_mcp_child",
+        );
     }
 
     let h = TestHarness::new(true).await;
@@ -813,7 +872,11 @@ for line in sys.stdin:
         })),
     )
     .await;
-    assert_eq!(s_create, StatusCode::CREATED, "create MCP failed: {b_create}");
+    assert_eq!(
+        s_create,
+        StatusCode::CREATED,
+        "create MCP failed: {b_create}"
+    );
     assert_eq!(b_create["data"]["trust_approved"], false);
     assert_eq!(b_create["data"]["enabled"], false);
     assert!(
@@ -846,7 +909,14 @@ for line in sys.stdin:
     assert_eq!(s_en, StatusCode::OK, "enable MCP failed: {b_en}");
     assert_eq!(b_en["data"]["health_status"], "healthy");
 
-    assert!(h.state.tools_registry.get_by_name("mcp:py_stdio:echo_env").await.unwrap().is_some());
+    assert!(
+        h.state
+            .tools_registry
+            .get_by_name("mcp:py_stdio:echo_env")
+            .await
+            .unwrap()
+            .is_some()
+    );
     assert!(
         h.state
             .tools_registry
@@ -857,12 +927,11 @@ for line in sys.stdin:
         "malformed MCP tool must be quarantined (M7)"
     );
 
-    let quarantine_audits: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM audit_logs WHERE action = 'mcp.tool_quarantined'",
-    )
-    .fetch_one(h.state.db.read_pool())
-    .await
-    .unwrap();
+    let quarantine_audits: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM audit_logs WHERE action = 'mcp.tool_quarantined'")
+            .fetch_one(h.state.db.read_pool())
+            .await
+            .unwrap();
     assert!(quarantine_audits >= 1);
 
     // Invoke `mcp:py_stdio:echo_env` cleanly under Trusted (`default_risk_tier = low`).
@@ -892,9 +961,21 @@ for line in sys.stdin:
         )
         .await
         .unwrap();
-    assert!(call_out.succeeded, "MCP stdio tool failed: {}", call_out.output_for_model);
-    assert!(call_out.output_for_model.starts_with("<<<CRAFTORIA_UNTRUSTED_CONTENT"));
-    assert!(call_out.output_for_model.contains("\"saw_parent_leak\":false"));
+    assert!(
+        call_out.succeeded,
+        "MCP stdio tool failed: {}",
+        call_out.output_for_model
+    );
+    assert!(
+        call_out
+            .output_for_model
+            .starts_with("<<<CRAFTORIA_UNTRUSTED_CONTENT")
+    );
+    assert!(
+        call_out
+            .output_for_model
+            .contains("\"saw_parent_leak\":false")
+    );
     assert!(call_out.output_for_model.contains("hello_from_agent"));
     assert!(
         !call_out.output_for_model.contains("mcp-secret-xyz-999"),
@@ -1061,7 +1142,11 @@ for line in sys.stdin:
         )
         .await
         .unwrap();
-    assert!(ping1.succeeded, "SSE ping1 failed: {}", ping1.output_for_model);
+    assert!(
+        ping1.succeeded,
+        "SSE ping1 failed: {}",
+        ping1.output_for_model
+    );
     assert!(ping1.output_for_model.contains("\"pong\":true"));
 
     // Mid-task disconnect: server returns 502 and closes SSE channel.
@@ -1090,7 +1175,10 @@ for line in sys.stdin:
         .await
         .unwrap()
         .unwrap();
-    assert!(!mcp_tool.enabled, "disconnected MCP tools should be disabled");
+    assert!(
+        !mcp_tool.enabled,
+        "disconnected MCP tools should be disabled"
+    );
 }
 
 // ============================================================================
@@ -1110,7 +1198,8 @@ async fn d8_custom_tools_command_http_and_restart_persistence() {
         "/hook",
         post({
             let cap = captured_auth.clone();
-            move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<serde_json::Value>| {
+            move |headers: axum::http::HeaderMap,
+                  axum::Json(body): axum::Json<serde_json::Value>| {
                 let cap = cap.clone();
                 async move {
                     let auth = headers
@@ -1168,8 +1257,15 @@ async fn d8_custom_tools_command_http_and_restart_persistence() {
         })),
     )
     .await;
-    assert_eq!(st_cmd, StatusCode::CREATED, "custom cmd create failed: {b_cmd}");
-    assert_eq!(b_cmd["data"]["risk_tier"], "high", "D8 custom tool must default to high risk");
+    assert_eq!(
+        st_cmd,
+        StatusCode::CREATED,
+        "custom cmd create failed: {b_cmd}"
+    );
+    assert_eq!(
+        b_cmd["data"]["risk_tier"], "high",
+        "D8 custom tool must default to high risk"
+    );
 
     // 2. Create custom HTTP tool with `risk_tier = "low"` + `secret_ref_id`.
     let (st_http, b_http) = http_json(
@@ -1197,7 +1293,11 @@ async fn d8_custom_tools_command_http_and_restart_persistence() {
         })),
     )
     .await;
-    assert_eq!(st_http, StatusCode::CREATED, "custom http create failed: {b_http}");
+    assert_eq!(
+        st_http,
+        StatusCode::CREATED,
+        "custom http create failed: {b_http}"
+    );
 
     let ws_id = format!("ws_{}", new_id());
     {
@@ -1245,8 +1345,16 @@ async fn d8_custom_tools_command_http_and_restart_persistence() {
         )
         .await
         .unwrap();
-    assert!(http_out.succeeded, "custom http failed: {}", http_out.output_for_model);
-    assert!(http_out.output_for_model.starts_with("<<<CRAFTORIA_UNTRUSTED_CONTENT"));
+    assert!(
+        http_out.succeeded,
+        "custom http failed: {}",
+        http_out.output_for_model
+    );
+    assert!(
+        http_out
+            .output_for_model
+            .starts_with("<<<CRAFTORIA_UNTRUSTED_CONTENT")
+    );
     assert!(http_out.output_for_model.contains("deployed"));
     assert_eq!(
         captured_auth.lock().await.as_deref(),
@@ -1311,6 +1419,10 @@ async fn d8_custom_tools_command_http_and_restart_persistence() {
         .await
         .unwrap();
     let cmd_out = fut.await.unwrap().unwrap();
-    assert!(cmd_out.succeeded, "custom cmd failed: {}", cmd_out.output_for_model);
+    assert!(
+        cmd_out.succeeded,
+        "custom cmd failed: {}",
+        cmd_out.output_for_model
+    );
     assert!(cmd_out.output_for_model.contains("restarted_ok"));
 }

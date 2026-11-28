@@ -77,7 +77,8 @@ impl ProviderAdapter for OllamaAdapter {
         req.stream = false;
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/api/chat");
-        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints).await?;
+        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
+            .await?;
 
         let resp = self
             .client
@@ -113,7 +114,8 @@ impl ProviderAdapter for OllamaAdapter {
         req.stream = true;
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/api/chat");
-        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints).await?;
+        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
+            .await?;
 
         let resp = self
             .client
@@ -148,12 +150,11 @@ impl ProviderAdapter for OllamaAdapter {
                     continue;
                 }
 
-                let parsed: OllamaChatChunk = serde_json::from_str(&raw_line).map_err(|e| {
-                    ProviderError::ServerError {
+                let parsed: OllamaChatChunk =
+                    serde_json::from_str(&raw_line).map_err(|e| ProviderError::ServerError {
                         status: 502,
                         message: format!("malformed Ollama NDJSON chunk: {e}"),
-                    }
-                })?;
+                    })?;
 
                 if let Some(msg) = parsed.message {
                     if !msg.content.is_empty() {
@@ -205,7 +206,8 @@ impl ProviderAdapter for OllamaAdapter {
     async fn health_check(&self, ctx: &AdapterCallContext) -> Result<u64, ProviderError> {
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/api/tags");
-        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints).await?;
+        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
+            .await?;
 
         let started = Instant::now();
         let resp = self

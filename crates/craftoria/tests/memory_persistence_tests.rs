@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use craftoria::core::{new_uuid, CraftoriaError};
+use craftoria::core::{CraftoriaError, new_uuid};
 use craftoria::events::EventBus;
 use craftoria::memory::{
     CreateMemoryInput, MemoryPrecedenceTier, MemoryRuntimePort, MemoryScope, MemoryScopeType,
@@ -159,7 +159,10 @@ async fn ac_b1_001_persistent_memory_survives_backend_restart() {
     assert_eq!(results.items.len(), 1);
     assert_eq!(results.items[0].memory.id, stored_id);
 
-    storage_reopened.shutdown().await.expect("shutdown reopened db");
+    storage_reopened
+        .shutdown()
+        .await
+        .expect("shutdown reopened db");
 }
 
 #[tokio::test]
@@ -368,7 +371,9 @@ async fn ac_b4_001_session_memory_isolation_and_explicit_promotion() {
             PromoteSessionMemoryInput {
                 session_memory_id: saved_s1.memory.id.clone(),
                 target_scope: MemoryScope::project("ws_1"),
-                edited_content: Some("Confirmed root cause: keep SQLite transactions under 10ms.".into()),
+                edited_content: Some(
+                    "Confirmed root cause: keep SQLite transactions under 10ms.".into(),
+                ),
                 additional_tags: vec!["sqlite".into()],
                 secret_policy: Default::default(),
             },
@@ -419,7 +424,10 @@ async fn validation_rejects_empty_oversized_bad_timestamp_and_missing_fk() {
 
     // Empty / whitespace content
     let empty_err = svc
-        .store_memory(&owner, CreateMemoryInput::new(MemoryScope::user("default"), "   \n  "))
+        .store_memory(
+            &owner,
+            CreateMemoryInput::new(MemoryScope::user("default"), "   \n  "),
+        )
         .await
         .expect_err("empty content rejected");
     assert_eq!(empty_err.error_code(), "EMPTY_MEMORY_CONTENT");
@@ -427,7 +435,10 @@ async fn validation_rejects_empty_oversized_bad_timestamp_and_missing_fk() {
     // Oversized content > 32 KiB
     let huge = "a".repeat(33 * 1024);
     let big_err = svc
-        .store_memory(&owner, CreateMemoryInput::new(MemoryScope::user("default"), huge))
+        .store_memory(
+            &owner,
+            CreateMemoryInput::new(MemoryScope::user("default"), huge),
+        )
         .await
         .expect_err("oversized content rejected");
     assert_eq!(big_err.error_code(), "MEMORY_CONTENT_TOO_LARGE");

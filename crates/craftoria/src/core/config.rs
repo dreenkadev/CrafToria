@@ -202,7 +202,9 @@ impl AppConfig {
 
         // Security invariant (SECURITY-ARCHITECTURE Section 10.1):
         // Binding to non-loopback or running in cloud mode always enforces authentication.
-        if cfg.server.deployment_mode == DeploymentMode::Cloud || !is_loopback_host(&cfg.server.host) {
+        if cfg.server.deployment_mode == DeploymentMode::Cloud
+            || !is_loopback_host(&cfg.server.host)
+        {
             cfg.server.require_auth = true;
         }
 

@@ -50,7 +50,10 @@ impl MemoryPolicy {
         // Untrusted external inputs (`I10`: web, browser, MCP, webhooks) must never
         // be written into trusted persistent scopes (`User` or `Project`).
         if (caller.untrusted_origin || trust_level == MemoryTrustLevel::UntrustedExternal)
-            && matches!(scope.scope_type, MemoryScopeType::User | MemoryScopeType::Project)
+            && matches!(
+                scope.scope_type,
+                MemoryScopeType::User | MemoryScopeType::Project
+            )
         {
             return Err(CraftoriaError::Forbidden {
                 code: "UNTRUSTED_MEMORY_BLOCKED",
@@ -121,8 +124,9 @@ impl MemoryPolicy {
                         {
                             return Err(CraftoriaError::Forbidden {
                                 code: "SUBAGENT_CURATION_FORBIDDEN",
-                                message: "Subagents cannot overwrite or supersede project memories."
-                                    .to_owned(),
+                                message:
+                                    "Subagents cannot overwrite or supersede project memories."
+                                        .to_owned(),
                             });
                         }
                     }
@@ -188,9 +192,8 @@ impl MemoryPolicy {
                 {
                     return Err(CraftoriaError::Forbidden {
                         code: "SUBAGENT_CURATION_FORBIDDEN",
-                        message:
-                            "Subagent cannot mutate a memory created by a different agent."
-                                .to_owned(),
+                        message: "Subagent cannot mutate a memory created by a different agent."
+                            .to_owned(),
                     });
                 }
 
@@ -327,37 +330,44 @@ mod tests {
         let read_only = CallerContext::owner("default", ["memories:read"]);
         let scope = MemoryScope::user("default");
         assert!(MemoryPolicy::authorize_read_scope(&read_only, &scope).is_ok());
-        assert!(MemoryPolicy::authorize_write_scope(
-            &read_only,
-            &scope,
-            MemoryTrustLevel::UserCurated,
-            false
-        )
-        .is_err());
+        assert!(
+            MemoryPolicy::authorize_write_scope(
+                &read_only,
+                &scope,
+                MemoryTrustLevel::UserCurated,
+                false
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn enforces_subagent_and_untrusted_origin_boundaries() {
-        let sub = CallerContext::subagent("sub_1", "main_1", Some("ws_a".into()), Some("s1".into()));
+        let sub =
+            CallerContext::subagent("sub_1", "main_1", Some("ws_a".into()), Some("s1".into()));
         assert!(MemoryPolicy::authorize_read_scope(&sub, &MemoryScope::project("ws_a")).is_ok());
         assert!(MemoryPolicy::authorize_read_scope(&sub, &MemoryScope::project("ws_b")).is_err());
         assert!(MemoryPolicy::authorize_read_scope(&sub, &MemoryScope::agent("main_1")).is_err());
-        assert!(MemoryPolicy::authorize_write_scope(
-            &sub,
-            &MemoryScope::project("ws_a"),
-            MemoryTrustLevel::AgentExtracted,
-            false
-        )
-        .is_err());
+        assert!(
+            MemoryPolicy::authorize_write_scope(
+                &sub,
+                &MemoryScope::project("ws_a"),
+                MemoryTrustLevel::AgentExtracted,
+                false
+            )
+            .is_err()
+        );
 
         let untrusted = CallerContext::main_agent("main_1", Some("ws_a".into()), Some("s1".into()))
             .with_untrusted_origin(true);
-        assert!(MemoryPolicy::authorize_write_scope(
-            &untrusted,
-            &MemoryScope::user("default"),
-            MemoryTrustLevel::AgentExtracted,
-            false
-        )
-        .is_err());
+        assert!(
+            MemoryPolicy::authorize_write_scope(
+                &untrusted,
+                &MemoryScope::user("default"),
+                MemoryTrustLevel::AgentExtracted,
+                false
+            )
+            .is_err()
+        );
     }
 }

@@ -99,7 +99,10 @@ fn canonicalize_existing_root(root: &Path) -> Result<PathBuf> {
     std::fs::canonicalize(root).map_err(|e| {
         CraftoriaError::validation(
             "INVALID_WORKSPACE_PATH",
-            format!("workspace root '{}' cannot be resolved: {e}", root.display()),
+            format!(
+                "workspace root '{}' cannot be resolved: {e}",
+                root.display()
+            ),
         )
     })
 }

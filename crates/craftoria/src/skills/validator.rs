@@ -347,7 +347,8 @@ impl SkillValidator {
                 severity: ValidationSeverity::Warning,
                 field: Some("requested_permissions.elevated".to_string()),
                 line: None,
-                message: "skill requests elevated permissions; explicit approval required".to_string(),
+                message: "skill requests elevated permissions; explicit approval required"
+                    .to_string(),
             });
         }
 
@@ -359,7 +360,8 @@ impl SkillValidator {
                 severity: ValidationSeverity::Warning,
                 field: Some("requested_permissions.network".to_string()),
                 line: None,
-                message: "skill requests network capability (subject to SSRF and profile rules)".to_string(),
+                message: "skill requests network capability (subject to SSRF and profile rules)"
+                    .to_string(),
             });
         }
 
@@ -372,7 +374,9 @@ impl SkillValidator {
                     severity: ValidationSeverity::Error,
                     field: Some("requested_permissions.filesystem".to_string()),
                     line: None,
-                    message: format!("filesystem permission '{fs}' violates I6 workspace isolation"),
+                    message: format!(
+                        "filesystem permission '{fs}' violates I6 workspace isolation"
+                    ),
                 });
             } else if lower.contains("write") || lower.contains("delete") || lower == "rw" {
                 *requires_approval = true;
@@ -412,10 +416,13 @@ impl SkillValidator {
                         severity: ValidationSeverity::Error,
                         field: Some("requested_permissions".to_string()),
                         line: None,
-                        message: format!("requested permission references prohibited tool '{scope}'"),
+                        message: format!(
+                            "requested permission references prohibited tool '{scope}'"
+                        ),
                     });
                 } else if info.risk_tier == RiskTier::High
-                    || (info.risk_tier == RiskTier::Medium && is_high_risk_permission_keyword(&lower))
+                    || (info.risk_tier == RiskTier::Medium
+                        && is_high_risk_permission_keyword(&lower))
                 {
                     *requires_approval = true;
                     *highest_risk_tier = (*highest_risk_tier).max(RiskTier::High);

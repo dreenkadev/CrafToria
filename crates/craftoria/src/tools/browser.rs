@@ -60,7 +60,8 @@ enum BrowserBackend {
         pgid: Option<u32>,
         browsing_context_id: String,
         next_cmd_id: AtomicU64,
-        cmd_tx: tokio::sync::mpsc::Sender<(u64, String, oneshot::Sender<Result<serde_json::Value>>)>,
+        cmd_tx:
+            tokio::sync::mpsc::Sender<(u64, String, oneshot::Sender<Result<serde_json::Value>>)>,
         ws_task: JoinHandle<()>,
     },
 }
@@ -245,11 +246,7 @@ impl BrowserManager {
         profile_dir: &Path,
         proxy_addr: SocketAddr,
     ) -> Result<BrowserBackend> {
-        if let Some(driver_url) = self
-            .driver_url
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        {
+        if let Some(driver_url) = self.driver_url.as_deref().filter(|s| !s.trim().is_empty()) {
             let driver_base = driver_url.trim_end_matches('/').to_string();
             let proxy_str = proxy_addr.to_string();
             let payload = serde_json::json!({
@@ -426,7 +423,9 @@ impl BrowserManager {
                     }))
                     .send()
                     .await
-                    .map_err(|e| CraftoriaError::Internal(format!("WebDriver find element error: {e}")))?;
+                    .map_err(|e| {
+                        CraftoriaError::Internal(format!("WebDriver find element error: {e}"))
+                    })?;
                 let find_json: serde_json::Value = find_resp.json().await.map_err(|e| {
                     CraftoriaError::Internal(format!("invalid WebDriver find element JSON: {e}"))
                 })?;
@@ -455,7 +454,9 @@ impl BrowserManager {
                             .json(&serde_json::json!({}))
                             .send()
                             .await
-                            .map_err(|e| CraftoriaError::Internal(format!("WebDriver click failed: {e}")))?;
+                            .map_err(|e| {
+                                CraftoriaError::Internal(format!("WebDriver click failed: {e}"))
+                            })?;
                         if !resp.status().is_success() {
                             return Err(CraftoriaError::Internal(format!(
                                 "WebDriver click returned {}",
@@ -479,7 +480,9 @@ impl BrowserManager {
                             .json(&serde_json::json!({ "text": txt }))
                             .send()
                             .await
-                            .map_err(|e| CraftoriaError::Internal(format!("WebDriver sendKeys failed: {e}")))?;
+                            .map_err(|e| {
+                                CraftoriaError::Internal(format!("WebDriver sendKeys failed: {e}"))
+                            })?;
                         if !resp.status().is_success() {
                             return Err(CraftoriaError::Internal(format!(
                                 "WebDriver sendKeys returned {}",
@@ -509,7 +512,9 @@ impl BrowserManager {
                             }))
                             .send()
                             .await
-                            .map_err(|e| CraftoriaError::Internal(format!("WebDriver submit failed: {e}")))?;
+                            .map_err(|e| {
+                                CraftoriaError::Internal(format!("WebDriver submit failed: {e}"))
+                            })?;
                         if !resp.status().is_success() {
                             return Err(CraftoriaError::Internal(format!(
                                 "WebDriver submit returned {}",
@@ -543,9 +548,10 @@ impl BrowserManager {
                 }))
             }
             BrowserBackend::FirefoxBidi { .. } => {
-                let sel_json = serde_json::to_string(selector).unwrap_or_else(|_| "\"\"".to_string());
-                let txt_json =
-                    serde_json::to_string(text.unwrap_or("")).unwrap_or_else(|_| "\"\"".to_string());
+                let sel_json =
+                    serde_json::to_string(selector).unwrap_or_else(|_| "\"\"".to_string());
+                let txt_json = serde_json::to_string(text.unwrap_or(""))
+                    .unwrap_or_else(|_| "\"\"".to_string());
                 let expr = match action {
                     "click" => format!(
                         "(() => {{ const el = document.querySelector({sel_json}); if (!el) return 'NOT_FOUND'; el.click(); return 'OK'; }})()"
@@ -637,7 +643,9 @@ impl BrowserManager {
                         .json(&serde_json::json!({ "using": "css selector", "value": sel }))
                         .send()
                         .await
-                        .map_err(|e| CraftoriaError::Internal(format!("WebDriver extract find failed: {e}")))?;
+                        .map_err(|e| {
+                            CraftoriaError::Internal(format!("WebDriver extract find failed: {e}"))
+                        })?;
                     let fj: serde_json::Value = find_resp.json().await.unwrap_or_default();
                     let el_id = fj
                         .get("value")
@@ -654,7 +662,9 @@ impl BrowserManager {
                         })?;
                     wd_get_string(
                         &self.http,
-                        &format!("{driver_base}/session/{webdriver_session_id}/element/{el_id}/text"),
+                        &format!(
+                            "{driver_base}/session/{webdriver_session_id}/element/{el_id}/text"
+                        ),
                     )
                     .await
                     .unwrap_or_default()
@@ -697,7 +707,8 @@ impl BrowserManager {
                     .await
                     .ok();
                 let content = if let Some(sel) = selector.filter(|s| !s.trim().is_empty()) {
-                    let sel_json = serde_json::to_string(sel).unwrap_or_else(|_| "\"\"".to_string());
+                    let sel_json =
+                        serde_json::to_string(sel).unwrap_or_else(|_| "\"\"".to_string());
                     let expr = format!(
                         "(() => {{ const el = document.querySelector({sel_json}); return el ? (el.innerText || el.textContent || '') : '__NOT_FOUND__'; }})()"
                     );
@@ -763,9 +774,7 @@ impl BrowserManager {
             ));
         }
 
-        let artifact = self
-            .persist_png_artifact(ctx, filename, &png_bytes)
-            .await?;
+        let artifact = self.persist_png_artifact(ctx, filename, &png_bytes).await?;
 
         Ok(serde_json::json!({
             "artifact_id": artifact.id,
@@ -851,9 +860,11 @@ impl BrowserManager {
         };
 
         let storage_path = base_dir.join(format!("{artifact_id}_{final_filename}"));
-        tokio::fs::write(&storage_path, png_bytes).await.map_err(|e| {
-            CraftoriaError::Internal(format!("failed to write screenshot artifact: {e}"))
-        })?;
+        tokio::fs::write(&storage_path, png_bytes)
+            .await
+            .map_err(|e| {
+                CraftoriaError::Internal(format!("failed to write screenshot artifact: {e}"))
+            })?;
 
         let mut hasher = Sha256::new();
         hasher.update(png_bytes);
@@ -944,7 +955,11 @@ impl ToolHandler for BrowserNavigateTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: BrowserNavigateArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let (sid, final_url, title) = self
@@ -964,10 +979,7 @@ impl ToolHandler for BrowserNavigateTool {
             "untrusted_source": true,
         });
         if parsed.capture_screenshot {
-            let shot = self
-                .browser
-                .screenshot(ctx, Some(&sid), None, None)
-                .await?;
+            let shot = self.browser.screenshot(ctx, Some(&sid), None, None).await?;
             payload["screenshot"] = shot;
         }
         Ok(ToolHandlerOutput::text(payload.to_string()))
@@ -999,7 +1011,11 @@ impl ToolHandler for BrowserInteractTool {
         true
     }
 
-    async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        _ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: BrowserInteractArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let res = self
@@ -1035,7 +1051,11 @@ impl ToolHandler for BrowserExtractTool {
         true
     }
 
-    async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        _ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: BrowserExtractArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let res = self
@@ -1067,7 +1087,11 @@ impl ToolHandler for BrowserScreenshotTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: BrowserScreenshotArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let res = self
@@ -1102,7 +1126,11 @@ impl ToolHandler for BrowserCloseTool {
         true
     }
 
-    async fn execute(&self, _ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        _ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: BrowserCloseArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         self.browser.close_session(&parsed.session_id).await?;
@@ -1121,9 +1149,9 @@ impl ToolHandler for BrowserCloseTool {
 // ============================================================================
 
 async fn spawn_ssrf_proxy(ssrf: SsrfPolicy) -> Result<(SocketAddr, JoinHandle<()>)> {
-    let listener = TcpListener::bind("127.0.0.1:0").await.map_err(|e| {
-        CraftoriaError::Internal(format!("failed to bind browser SSRF proxy: {e}"))
-    })?;
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| CraftoriaError::Internal(format!("failed to bind browser SSRF proxy: {e}")))?;
     let addr = listener.local_addr().map_err(|e| {
         CraftoriaError::Internal(format!("failed to inspect browser proxy addr: {e}"))
     })?;
@@ -1333,11 +1361,13 @@ async fn launch_firefox_bidi(
         });
     }
 
-    let mut child = cmd.spawn().map_err(|e| CraftoriaError::ProviderUnavailable {
-        code: "BROWSER_UNAVAILABLE",
-        message: format!("failed to start headless Firefox ({firefox_bin}): {e}"),
-        retryable: false,
-    })?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| CraftoriaError::ProviderUnavailable {
+            code: "BROWSER_UNAVAILABLE",
+            message: format!("failed to start headless Firefox ({firefox_bin}): {e}"),
+            retryable: false,
+        })?;
     let pgid = child.id();
 
     let stderr = child.stderr.take();
@@ -1388,11 +1418,8 @@ async fn launch_firefox_bidi(
 
     let (mut ws_read, mut ws_write) = ws_connect_loopback(&ws_url).await?;
 
-    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<(
-        u64,
-        String,
-        oneshot::Sender<Result<serde_json::Value>>,
-    )>(32);
+    let (cmd_tx, mut cmd_rx) =
+        tokio::sync::mpsc::channel::<(u64, String, oneshot::Sender<Result<serde_json::Value>>)>(32);
 
     let pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<serde_json::Value>>>>> =
         Arc::new(Mutex::new(HashMap::new()));
@@ -1414,7 +1441,10 @@ async fn launch_firefox_bidi(
                         "Firefox BiDi error: {emsg}"
                     ))));
                 } else {
-                    let res = val.get("result").cloned().unwrap_or(serde_json::Value::Null);
+                    let res = val
+                        .get("result")
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Null);
                     let _ = tx.send(Ok(res));
                 }
             }
@@ -1457,7 +1487,12 @@ async fn launch_firefox_bidi(
         serde_json::json!({ "capabilities": {} }),
     )
     .await?;
-    let tree = bidi_call(&mut backend, "browsingContext.getTree", serde_json::json!({})).await?;
+    let tree = bidi_call(
+        &mut backend,
+        "browsingContext.getTree",
+        serde_json::json!({}),
+    )
+    .await?;
     let ctx_id = tree
         .get("contexts")
         .and_then(|c| c.as_array())
@@ -1492,9 +1527,7 @@ fn libc_setpgid() {
 
 type WsReader = tokio::io::Chain<std::io::Cursor<Vec<u8>>, tokio::net::tcp::OwnedReadHalf>;
 
-async fn ws_connect_loopback(
-    ws_url: &str,
-) -> Result<(WsReader, tokio::net::tcp::OwnedWriteHalf)> {
+async fn ws_connect_loopback(ws_url: &str) -> Result<(WsReader, tokio::net::tcp::OwnedWriteHalf)> {
     let parsed = Url::parse(ws_url).map_err(|e| CraftoriaError::ProviderUnavailable {
         code: "BROWSER_UNAVAILABLE",
         message: format!("invalid Firefox BiDi WebSocket URL '{ws_url}': {e}"),
@@ -1669,7 +1702,9 @@ async fn ws_read_text_frame(rd: &mut WsReader) -> std::io::Result<Option<String>
 fn extract_bidi_ws_url(line: &str) -> Option<String> {
     let idx = line.find("ws://")?;
     let raw = line[idx..].split_whitespace().next()?;
-    let trimmed = raw.trim_end_matches(|c: char| !c.is_ascii_alphanumeric() && c != '/' && c != ':' && c != '.' && c != '-' && c != '_');
+    let trimmed = raw.trim_end_matches(|c: char| {
+        !c.is_ascii_alphanumeric() && c != '/' && c != ':' && c != '.' && c != '-' && c != '_'
+    });
     let base = trimmed.trim_end_matches('/');
     if base.ends_with("/session") {
         Some(base.to_string())
@@ -1689,7 +1724,9 @@ async fn bidi_call(
         ..
     } = backend
     else {
-        return Err(CraftoriaError::Internal("expected FirefoxBiDi backend".into()));
+        return Err(CraftoriaError::Internal(
+            "expected FirefoxBiDi backend".into(),
+        ));
     };
 
     let id = next_cmd_id.fetch_add(1, Ordering::Relaxed);
@@ -1926,9 +1963,18 @@ mod tests {
 
     #[test]
     fn host_port_splitter_handles_ipv4_and_ipv6() {
-        assert_eq!(split_host_port("example.com:8443", 443), ("example.com".to_string(), 8443));
-        assert_eq!(split_host_port("[::1]:8080", 443), ("::1".to_string(), 8080));
-        assert_eq!(split_host_port("169.254.169.254", 80), ("169.254.169.254".to_string(), 80));
+        assert_eq!(
+            split_host_port("example.com:8443", 443),
+            ("example.com".to_string(), 8443)
+        );
+        assert_eq!(
+            split_host_port("[::1]:8080", 443),
+            ("::1".to_string(), 8080)
+        );
+        assert_eq!(
+            split_host_port("169.254.169.254", 80),
+            ("169.254.169.254".to_string(), 80)
+        );
     }
 
     #[test]

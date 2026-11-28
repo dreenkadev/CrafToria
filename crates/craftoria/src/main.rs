@@ -92,7 +92,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             // Re-enforce non-loopback auth guard after CLI overrides.
             if config.server.deployment_mode == craftoria::core::config::DeploymentMode::Cloud
-                || (config.server.host != "127.0.0.1" && config.server.host != "localhost" && config.server.host != "::1")
+                || (config.server.host != "127.0.0.1"
+                    && config.server.host != "localhost"
+                    && config.server.host != "::1")
             {
                 config.server.require_auth = true;
             }
@@ -112,7 +114,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             axum::serve(listener, router)
                 .with_graceful_shutdown(async move {
                     shutdown_signal().await;
-                    info!("shutdown signal received; cancelling active tasks and checkpointing WAL");
+                    info!(
+                        "shutdown signal received; cancelling active tasks and checkpointing WAL"
+                    );
                     state_shutdown.runtime.steering().cancel_all().await;
                     state_shutdown.shutdown_tools().await;
                 })

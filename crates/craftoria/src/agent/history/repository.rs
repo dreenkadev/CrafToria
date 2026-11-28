@@ -63,11 +63,10 @@ impl MessageRepository {
 
         let mut tx = self.db.begin_write().await?;
 
-        let exists: Option<(String,)> =
-            sqlx::query_as("SELECT id FROM sessions WHERE id = ?")
-                .bind(session_id)
-                .fetch_optional(&mut *tx)
-                .await?;
+        let exists: Option<(String,)> = sqlx::query_as("SELECT id FROM sessions WHERE id = ?")
+            .bind(session_id)
+            .fetch_optional(&mut *tx)
+            .await?;
         if exists.is_none() {
             return Err(CraftoriaError::not_found(
                 "SESSION_NOT_FOUND",

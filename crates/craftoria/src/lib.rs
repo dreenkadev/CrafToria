@@ -16,17 +16,15 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 
+use crate::agent::AgentRepository;
 use crate::agent::context::{ContextCompactor, ContextManager};
 use crate::agent::history::{ConversationHistoryService, MessageRepository};
 use crate::agent::runtime::{
     ActiveTaskRegistry, AgentRuntimeEngine, PlannerService, TaskRepository,
 };
 use crate::agent::session::{SessionRepository, SessionService};
-use crate::agent::AgentRepository;
 use crate::api::extractors::IdempotencyCache;
-use crate::contracts::{
-    MemoryPort, SkillPort, SqliteWorkspacePort, WorkspacePort,
-};
+use crate::contracts::{MemoryPort, SkillPort, SqliteWorkspacePort, WorkspacePort};
 use crate::core::{AppConfig, Result};
 use crate::events::EventBus;
 use crate::memory::{MemoryPortAdapter, MemoryService, MemoryServiceConfig};
@@ -97,12 +95,8 @@ impl AppState {
         let audit = AuditLogger::new(db.clone(), redactor.clone());
         let auth = AuthService::new(db.clone(), audit.clone());
         let permissions = PermissionEvaluator::new(db.clone());
-        let approvals = ApprovalService::new(
-            db.clone(),
-            events.clone(),
-            audit.clone(),
-            redactor.clone(),
-        );
+        let approvals =
+            ApprovalService::new(db.clone(), events.clone(), audit.clone(), redactor.clone());
 
         let memory_storage = SqliteStorage::from_database(db.clone());
         let memory_service = MemoryService::new(
@@ -227,7 +221,10 @@ impl AppState {
         let task_repo = TaskRepository::new(db.clone(), events.clone(), redactor.clone());
         let recovered = task_repo.recover_interrupted_on_startup().await?;
         if recovered > 0 {
-            tracing::info!(recovered_tasks = recovered, "K6 startup recovery paused orphaned tasks");
+            tracing::info!(
+                recovered_tasks = recovered,
+                "K6 startup recovery paused orphaned tasks"
+            );
         }
 
         let planner = PlannerService::new(task_repo.clone(), fallback_executor.clone());

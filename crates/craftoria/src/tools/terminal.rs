@@ -53,10 +53,7 @@ pub fn inspect_invocation_risk(
                 .get("is_sensitive")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
-            let selector = args
-                .get("selector")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let selector = args.get("selector").and_then(|v| v.as_str()).unwrap_or("");
             if is_sensitive || action == "submit" || is_sensitive_browser_target(selector) {
                 return Ok(Some(RiskTier::High));
             }
@@ -67,10 +64,7 @@ pub fn inspect_invocation_risk(
 }
 
 fn build_command_string(args: &serde_json::Value) -> String {
-    let command = args
-        .get("command")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    let command = args.get("command").and_then(|v| v.as_str()).unwrap_or("");
     let extra = args
         .get("args")
         .and_then(|v| v.as_array())
@@ -104,7 +98,10 @@ pub fn classify_command_risk(command_line: &str) -> Option<RiskTier> {
     static PROHIBITED_RE: OnceLock<Vec<Regex>> = OnceLock::new();
     static HIGH_RISK_RE: OnceLock<Vec<Regex>> = OnceLock::new();
 
-    let compact: String = command_line.chars().filter(|c| !c.is_whitespace()).collect();
+    let compact: String = command_line
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
     if compact.contains(":(){:|:&};:") || compact.contains("(){:|:&};:") {
         return Some(RiskTier::Prohibited);
     }
@@ -193,7 +190,11 @@ impl ToolHandler for TerminalTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: TerminalArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
 

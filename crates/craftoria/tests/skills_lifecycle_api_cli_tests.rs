@@ -1,8 +1,8 @@
 mod common;
 
 use common::TestHarness;
-use craftoria::agent::runtime::SubmitTaskInput;
 use craftoria::agent::runtime::PlanningMode;
+use craftoria::agent::runtime::SubmitTaskInput;
 use craftoria::core::types::TaskStatus;
 use craftoria::security::{AuthPrincipal, CallerContext};
 use craftoria::skills::{SkillCliCommand, run_skill_cli};
@@ -110,7 +110,10 @@ async fn ac_c5_001_and_ac_c5_002_http_group_h_lifecycle_idempotency_and_restart_
         .send()
         .await
         .unwrap();
-    assert_eq!(no_confirm.status(), reqwest::StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        no_confirm.status(),
+        reqwest::StatusCode::UNPROCESSABLE_ENTITY
+    );
 
     // Confirming permissions explicitly enables it -> 200 OK
     let confirmed = client
@@ -161,7 +164,10 @@ async fn ac_c5_001_and_ac_c5_002_http_group_h_lifecycle_idempotency_and_restart_
         .send()
         .await
         .unwrap();
-    assert_eq!(bad_update.status(), reqwest::StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        bad_update.status(),
+        reqwest::StatusCode::UNPROCESSABLE_ENTITY
+    );
 
     let detail_after_bad: serde_json::Value = client
         .get(format!("http://{addr}/api/v1/skills/{custom_id}"))
@@ -239,7 +245,9 @@ async fn ac_c5_001_and_ac_c5_002_http_group_h_lifecycle_idempotency_and_restart_
 
     // Invalid query enum -> 400
     let bad_q = client
-        .get(format!("http://{addr2}/api/v1/skills?validation_status=bogus"))
+        .get(format!(
+            "http://{addr2}/api/v1/skills?validation_status=bogus"
+        ))
         .bearer_auth(&h.token)
         .send()
         .await
@@ -393,7 +401,10 @@ async fn ac_m1_001_and_ac_m1_002_self_learned_skill_i3_approval_and_non_escalati
         .await
         .unwrap();
     assert!(!proposal.skill.enabled);
-    assert_eq!(proposal.skill.approval_status, craftoria::skills::SkillApprovalStatus::Pending);
+    assert_eq!(
+        proposal.skill.approval_status,
+        craftoria::skills::SkillApprovalStatus::Pending
+    );
     let apr_id = proposal.approval_id.clone().expect("approval row created");
 
     // Verify `skill.proposed` event emitted

@@ -60,9 +60,9 @@ async fn atomic_write_bytes(safe_path: &Path, bytes: &[u8]) -> Result<()> {
         new_id()
     );
     let tmp_path = safe_path.with_file_name(tmp_name);
-    tokio::fs::write(&tmp_path, bytes).await.map_err(|e| {
-        CraftoriaError::Internal(format!("failed to write temporary file: {e}"))
-    })?;
+    tokio::fs::write(&tmp_path, bytes)
+        .await
+        .map_err(|e| CraftoriaError::Internal(format!("failed to write temporary file: {e}")))?;
 
     if let Err(e) = tokio::fs::rename(&tmp_path, safe_path).await {
         let _ = tokio::fs::remove_file(&tmp_path).await;
@@ -77,11 +77,7 @@ fn to_workspace_rel(canonical_root: &Path, path: &Path) -> String {
     match path.strip_prefix(canonical_root) {
         Ok(rel) => {
             let s = rel.to_string_lossy().replace('\\', "/");
-            if s.is_empty() {
-                ".".to_string()
-            } else {
-                s
-            }
+            if s.is_empty() { ".".to_string() } else { s }
         }
         Err(_) => path.to_string_lossy().replace('\\', "/"),
     }
@@ -127,14 +123,21 @@ impl ToolHandler for ReadFileTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: ReadFileArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let root = require_workspace_root(ctx)?;
         let safe_path = canonicalize_in_workspace(root, &parsed.path, false)?;
 
         let meta = tokio::fs::metadata(&safe_path).await.map_err(|e| {
-            CraftoriaError::validation("FILE_NOT_FOUND", format!("cannot access '{}': {e}", parsed.path))
+            CraftoriaError::validation(
+                "FILE_NOT_FOUND",
+                format!("cannot access '{}': {e}", parsed.path),
+            )
         })?;
         if meta.is_dir() {
             return Err(CraftoriaError::validation(
@@ -217,7 +220,11 @@ impl ToolHandler for ListDirTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: ListDirArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let root = require_workspace_root(ctx)?;
@@ -225,7 +232,10 @@ impl ToolHandler for ListDirTool {
         let safe_dir = canonicalize_in_workspace(root, &parsed.path, false)?;
 
         let dir_meta = tokio::fs::metadata(&safe_dir).await.map_err(|e| {
-            CraftoriaError::validation("DIR_NOT_FOUND", format!("cannot access '{}': {e}", parsed.path))
+            CraftoriaError::validation(
+                "DIR_NOT_FOUND",
+                format!("cannot access '{}': {e}", parsed.path),
+            )
         })?;
         if !dir_meta.is_dir() {
             return Err(CraftoriaError::validation(
@@ -242,14 +252,16 @@ impl ToolHandler for ListDirTool {
             if items.len() >= limit {
                 break;
             }
-            let mut rd = tokio::fs::read_dir(&current_dir).await.map_err(|e| {
-                CraftoriaError::Internal(format!("failed to list directory: {e}"))
-            })?;
+            let mut rd = tokio::fs::read_dir(&current_dir)
+                .await
+                .map_err(|e| CraftoriaError::Internal(format!("failed to list directory: {e}")))?;
 
             let mut level_entries = Vec::new();
-            while let Some(entry) = rd.next_entry().await.map_err(|e| {
-                CraftoriaError::Internal(format!("failed to read dir entry: {e}"))
-            })? {
+            while let Some(entry) = rd
+                .next_entry()
+                .await
+                .map_err(|e| CraftoriaError::Internal(format!("failed to read dir entry: {e}")))?
+            {
                 level_entries.push(entry);
             }
             level_entries.sort_by_key(|e| e.file_name());
@@ -328,7 +340,11 @@ impl ToolHandler for WriteFileTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: WriteFileArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let root = require_workspace_root(ctx)?;
@@ -379,7 +395,11 @@ impl ToolHandler for EditFileTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: EditFileArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         if parsed.target.is_empty() {
@@ -392,7 +412,10 @@ impl ToolHandler for EditFileTool {
         let root = require_workspace_root(ctx)?;
         let safe_path = canonicalize_in_workspace(root, &parsed.path, false)?;
         let bytes = tokio::fs::read(&safe_path).await.map_err(|e| {
-            CraftoriaError::validation("FILE_NOT_FOUND", format!("cannot read '{}': {e}", parsed.path))
+            CraftoriaError::validation(
+                "FILE_NOT_FOUND",
+                format!("cannot read '{}': {e}", parsed.path),
+            )
         })?;
         let original = String::from_utf8(bytes).map_err(|_| {
             CraftoriaError::validation(
@@ -419,7 +442,10 @@ impl ToolHandler for EditFileTool {
         }
 
         let (updated, replacements) = if parsed.replace_all {
-            (original.replace(&parsed.target, &parsed.replacement), occurrences)
+            (
+                original.replace(&parsed.target, &parsed.replacement),
+                occurrences,
+            )
         } else {
             (original.replacen(&parsed.target, &parsed.replacement, 1), 1)
         };
@@ -474,7 +500,11 @@ impl ToolHandler for SearchFilesTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: SearchFilesArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         if parsed.query.is_empty() {
@@ -486,11 +516,8 @@ impl ToolHandler for SearchFilesTool {
 
         let root = require_workspace_root(ctx)?;
         let canonical_root = canonicalize_in_workspace(root, "", false)?;
-        let search_base = canonicalize_in_workspace(
-            root,
-            parsed.path.as_deref().unwrap_or(""),
-            false,
-        )?;
+        let search_base =
+            canonicalize_in_workspace(root, parsed.path.as_deref().unwrap_or(""), false)?;
 
         let compiled_regex = if parsed.regex {
             Some(
@@ -637,7 +664,11 @@ impl ToolHandler for MoveFileTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: MoveFileArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let root = require_workspace_root(ctx)?;
@@ -726,7 +757,11 @@ impl ToolHandler for DeleteFileTool {
         true
     }
 
-    async fn execute(&self, ctx: &ToolContext, args: serde_json::Value) -> Result<ToolHandlerOutput> {
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
         let parsed: DeleteFileArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let root = require_workspace_root(ctx)?;
@@ -740,12 +775,18 @@ impl ToolHandler for DeleteFileTool {
         }
 
         let meta = tokio::fs::symlink_metadata(&safe_path).await.map_err(|e| {
-            CraftoriaError::validation("FILE_NOT_FOUND", format!("cannot delete '{}': {e}", parsed.path))
+            CraftoriaError::validation(
+                "FILE_NOT_FOUND",
+                format!("cannot delete '{}': {e}", parsed.path),
+            )
         })?;
         if meta.is_dir() {
             return Err(CraftoriaError::validation(
                 "PATH_IS_DIRECTORY",
-                format!("'{}' is a directory; delete_file only removes files", parsed.path),
+                format!(
+                    "'{}' is a directory; delete_file only removes files",
+                    parsed.path
+                ),
             ));
         }
 

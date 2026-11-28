@@ -14,13 +14,18 @@ pub mod web;
 use std::sync::Arc;
 
 pub use browser::{
-    BrowserCloseTool, BrowserExtractTool, BrowserInteractTool, BrowserManager,
-    BrowserNavigateTool, BrowserScreenshotTool,
+    BrowserCloseTool, BrowserExtractTool, BrowserInteractTool, BrowserManager, BrowserNavigateTool,
+    BrowserScreenshotTool,
 };
 pub use builtins::register_builtin_tools;
-pub use custom::{CustomHandlerSpec, CustomToolHandler, parse_and_validate_custom_handler, reload_persisted_custom_tools};
+pub use custom::{
+    CustomHandlerSpec, CustomToolHandler, parse_and_validate_custom_handler,
+    reload_persisted_custom_tools,
+};
 pub use executor::{ToolControlSignal, ToolExecutionOutcome, ToolExecutor};
-pub use logs::{ExecutionLogService, ToolExecutionFilter, ToolExecutionLogEntry, ToolExecutionPage};
+pub use logs::{
+    ExecutionLogService, ToolExecutionFilter, ToolExecutionLogEntry, ToolExecutionPage,
+};
 pub use mcp::{
     CreateMcpServerInput, McpManager, McpServerRecord, McpSyncSummary, UpdateMcpServerInput,
 };

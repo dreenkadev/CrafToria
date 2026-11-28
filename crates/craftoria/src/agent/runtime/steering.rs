@@ -43,10 +43,7 @@ impl ActiveTaskRegistry {
         &self,
         task_id: impl Into<String>,
         session_id: Option<String>,
-    ) -> (
-        CancellationToken,
-        mpsc::Receiver<SteeringSignal>,
-    ) {
+    ) -> (CancellationToken, mpsc::Receiver<SteeringSignal>) {
         let task_id = task_id.into();
         let cancel_token = CancellationToken::new();
         let (steer_tx, steer_rx) = mpsc::channel(32);
