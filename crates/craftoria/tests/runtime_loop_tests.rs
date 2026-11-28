@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use common::{TestHarness, wait_for_task_status};
 use craftoria::agent::domain::PlanStepStatus;
-use craftoria::agent::runtime::{PlanningMode, SteerAction, SubmitTaskInput};
+use craftoria::agent::runtime::{
+    PlanningMode, SteerAction, SubmitSessionMessageInput, SubmitTaskInput,
+};
 use craftoria::agent::session::CreateSessionInput;
 use craftoria::core::types::{RiskTier, TaskStatus};
 use craftoria::providers::adapters::mock::MockTurn;
@@ -86,15 +88,15 @@ async fn ac_a1_001_sequential_tool_calls_complete_and_persist_events() {
     let (_, task) = h
         .state
         .runtime
-        .submit_session_message(
-            &session.id,
-            "Write and read notes.txt".into(),
-            vec![],
-            vec![],
-            None,
-            PlanningMode::Auto,
-            "cor_a1_001".into(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: "Write and read notes.txt".into(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: None,
+            planning_mode: PlanningMode::Auto,
+            correlation_id: "cor_a1_001".into(),
+        })
         .await
         .unwrap();
 
@@ -531,15 +533,15 @@ async fn ac_m3_clarify_m4_cancel_and_k6_crash_recovery() {
     let (_, task) = h
         .state
         .runtime
-        .submit_session_message(
-            &session.id,
-            "Setup DB".into(),
-            vec![],
-            vec![],
-            None,
-            PlanningMode::Skip,
-            "cor_m3".into(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: "Setup DB".into(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: None,
+            planning_mode: PlanningMode::Skip,
+            correlation_id: "cor_m3".into(),
+        })
         .await
         .unwrap();
 
@@ -563,15 +565,15 @@ async fn ac_m3_clarify_m4_cancel_and_k6_crash_recovery() {
     let (_, task_cancel) = h
         .state
         .runtime
-        .submit_session_message(
-            &session.id,
-            "Long task".into(),
-            vec![],
-            vec![],
-            None,
-            PlanningMode::Skip,
-            "cor_m4".into(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: "Long task".into(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: None,
+            planning_mode: PlanningMode::Skip,
+            correlation_id: "cor_m4".into(),
+        })
         .await
         .unwrap();
 
@@ -829,15 +831,15 @@ async fn m4_live_redirect_steering_and_f9_pause_resume() {
     let (_, task_redir) = h
         .state
         .runtime
-        .submit_session_message(
-            &session.id,
-            "Original slow prompt".into(),
-            vec![],
-            vec![],
-            None,
-            PlanningMode::Skip,
-            "cor_redir".into(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: "Original slow prompt".into(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: None,
+            planning_mode: PlanningMode::Skip,
+            correlation_id: "cor_redir".into(),
+        })
         .await
         .unwrap();
 
@@ -880,15 +882,15 @@ async fn m4_live_redirect_steering_and_f9_pause_resume() {
     let (_, task_pause) = h
         .state
         .runtime
-        .submit_session_message(
-            &session.id,
-            "Long pauseable job".into(),
-            vec![],
-            vec![],
-            None,
-            PlanningMode::Skip,
-            "cor_f9".into(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: "Long pauseable job".into(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: None,
+            planning_mode: PlanningMode::Skip,
+            correlation_id: "cor_f9".into(),
+        })
         .await
         .unwrap();
 

@@ -55,6 +55,17 @@ pub struct SubmitTaskInput {
     pub is_subagent: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct SubmitSessionMessageInput {
+    pub session_id: String,
+    pub content: String,
+    pub file_refs: Vec<String>,
+    pub attachments: Vec<MediaAttachment>,
+    pub explicit_model_id: Option<String>,
+    pub planning_mode: PlanningMode,
+    pub correlation_id: String,
+}
+
 /// Core `A1` Autonomous Tool-Calling Loop & Task Execution Engine.
 /// Runs asynchronously in Tokio independently of World View or WebSocket connections (`AC-A1-003`).
 #[derive(Clone)]
@@ -222,15 +233,18 @@ impl AgentRuntimeEngine {
     /// Submit a chat message to a session: persists `messages` (`A10`) and launches an `A1` task.
     pub async fn submit_session_message(
         &self,
-        session_id: &str,
-        content: String,
-        file_refs: Vec<String>,
-        attachments: Vec<MediaAttachment>,
-        explicit_model_id: Option<String>,
-        planning_mode: PlanningMode,
-        correlation_id: String,
+        input: SubmitSessionMessageInput,
     ) -> Result<(String, TaskRecord)> {
-        let session = self.sessions.get(session_id).await?;
+        let SubmitSessionMessageInput {
+            session_id,
+            content,
+            file_refs,
+            attachments,
+            explicit_model_id,
+            planning_mode,
+            correlation_id,
+        } = input;
+        let session = self.sessions.get(&session_id).await?;
 
         // Validate file refs before persisting message/task.
         if !file_refs.is_empty() {
@@ -275,7 +289,7 @@ impl AgentRuntimeEngine {
             .history
             .append(AppendMessageInput {
                 message_id: None,
-                session_id: session_id.to_string(),
+                session_id: session_id.clone(),
                 task_id: None,
                 role: MessageRole::User,
                 content: content.clone(),
@@ -288,7 +302,7 @@ impl AgentRuntimeEngine {
         let task = self
             .submit_task(SubmitTaskInput {
                 agent_id: session.agent_id,
-                session_id: Some(session_id.to_string()),
+                session_id: Some(session_id),
                 workspace_id: session.workspace_id,
                 goal_id: None,
                 prompt: content,

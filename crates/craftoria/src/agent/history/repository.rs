@@ -19,6 +19,17 @@ pub struct MessageRecord {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct AppendMessageRow<'a> {
+    pub message_id: Option<String>,
+    pub session_id: &'a str,
+    pub task_id: Option<&'a str>,
+    pub role: MessageRole,
+    pub content_redacted: &'a str,
+    pub attachments_json: Option<&'a serde_json::Value>,
+    pub metadata_json: Option<&'a serde_json::Value>,
+}
+
 #[derive(Clone)]
 pub struct MessageRepository {
     db: Database,
@@ -29,16 +40,16 @@ impl MessageRepository {
         Self { db }
     }
 
-    pub async fn append(
-        &self,
-        message_id: Option<String>,
-        session_id: &str,
-        task_id: Option<&str>,
-        role: MessageRole,
-        content_redacted: &str,
-        attachments_json: Option<&serde_json::Value>,
-        metadata_json: Option<&serde_json::Value>,
-    ) -> Result<MessageRecord> {
+    pub async fn append(&self, input: AppendMessageRow<'_>) -> Result<MessageRecord> {
+        let AppendMessageRow {
+            message_id,
+            session_id,
+            task_id,
+            role,
+            content_redacted,
+            attachments_json,
+            metadata_json,
+        } = input;
         let id = message_id.unwrap_or_else(|| format!("msg_{}", new_id()));
         let now = now_utc_iso();
         let att_str = attachments_json

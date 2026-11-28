@@ -9,7 +9,7 @@ use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::{new_id, now_utc_iso};
 use crate::core::types::{RiskTier, SourceDomain, ToolExecutionStatus};
 use crate::events::{EventBus, EventEnvelope};
-use crate::security::approvals::{ApprovalDecision, ApprovalService};
+use crate::security::approvals::{ApprovalDecision, ApprovalService, CreateToolApprovalInput};
 use crate::security::audit::{AuditEntry, AuditLogger};
 use crate::security::permissions::{PermissionDecision, PermissionEvaluator};
 use crate::security::prompt_guard::wrap_untrusted_content;
@@ -303,16 +303,16 @@ impl ToolExecutor {
                 let summary = format!("{reason} (args: {scrubbed_args_str})");
                 let (req, rx) = self
                     .approvals
-                    .create_tool_approval(
-                        &ctx.task_id,
-                        &ctx.agent_id,
-                        &exec_id,
+                    .create_tool_approval(CreateToolApprovalInput {
+                        task_id: &ctx.task_id,
+                        agent_id: &ctx.agent_id,
+                        tool_execution_id: &exec_id,
                         tool_name,
                         risk_tier,
-                        &arguments,
+                        args: &arguments,
                         summary,
-                        &ctx.correlation_id,
-                    )
+                        correlation_id: &ctx.correlation_id,
+                    })
                     .await?;
 
                 self.events.publish(EventEnvelope::new(

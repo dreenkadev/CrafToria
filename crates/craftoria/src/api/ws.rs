@@ -134,15 +134,11 @@ async fn handle_ws_socket(
     if principal_and_token.is_none() {
         // Expect initial `auth` frame within 10s if header/cookie wasn't supplied.
         let auth_wait = tokio::time::timeout(Duration::from_secs(10), receiver.next()).await;
-        match auth_wait {
-            Ok(Some(Ok(Message::Text(txt)))) => {
-                if let Ok(WsClientMessage::Auth { token }) = serde_json::from_str(&txt)
-                    && let Ok(p) = state.auth.verify_bearer_token(&token).await
-                {
-                    principal_and_token = Some((p, token));
-                }
-            }
-            _ => {}
+        if let Ok(Some(Ok(Message::Text(txt)))) = auth_wait
+            && let Ok(WsClientMessage::Auth { token }) = serde_json::from_str(&txt)
+            && let Ok(p) = state.auth.verify_bearer_token(&token).await
+        {
+            principal_and_token = Some((p, token));
         }
     }
 
@@ -295,18 +291,17 @@ fn domain_event_matches_topics(ev: &EventEnvelope, topics: &HashSet<String>) -> 
     if topics.is_empty() || topics.contains("*") {
         return true;
     }
-    if ev.event_type.starts_with("task.")
+    if (ev.event_type.starts_with("task.")
         || ev.event_type.starts_with("tool.")
-        || ev.event_type.starts_with("agent.")
+        || ev.event_type.starts_with("agent."))
+        && topics.contains("tasks")
     {
-        if topics.contains("tasks") {
-            return true;
-        }
+        return true;
     }
-    if ev.event_type.starts_with("approval.") || ev.event_type.starts_with("notification.") {
-        if topics.contains("notifications") || topics.contains("tasks") {
-            return true;
-        }
+    if (ev.event_type.starts_with("approval.") || ev.event_type.starts_with("notification."))
+        && (topics.contains("notifications") || topics.contains("tasks"))
+    {
+        return true;
     }
     if ev.event_type.starts_with("system.") && topics.contains("system") {
         return true;

@@ -42,6 +42,18 @@ pub struct PendingApprovalRequest {
     pub action_hash: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct CreateToolApprovalInput<'a> {
+    pub task_id: &'a str,
+    pub agent_id: &'a str,
+    pub tool_execution_id: &'a str,
+    pub tool_name: &'a str,
+    pub risk_tier: RiskTier,
+    pub args: &'a serde_json::Value,
+    pub summary: String,
+    pub correlation_id: &'a str,
+}
+
 /// Manages parameter-bound `I3` human approvals.
 ///
 /// Approvals bind to an explicit SHA-256 `action_hash` computed over
@@ -92,15 +104,18 @@ impl ApprovalService {
     /// Pause task in `AWAITING_APPROVAL`, persist `approvals` row + notification, and register waiter.
     pub async fn create_tool_approval(
         &self,
-        task_id: &str,
-        agent_id: &str,
-        tool_execution_id: &str,
-        tool_name: &str,
-        risk_tier: RiskTier,
-        args: &serde_json::Value,
-        summary: String,
-        correlation_id: &str,
+        input: CreateToolApprovalInput<'_>,
     ) -> Result<(PendingApprovalRequest, oneshot::Receiver<ApprovalDecision>)> {
+        let CreateToolApprovalInput {
+            task_id,
+            agent_id,
+            tool_execution_id,
+            tool_name,
+            risk_tier,
+            args,
+            summary,
+            correlation_id,
+        } = input;
         let approval_id = format!("apr_{}", new_id());
         let action_hash = Self::compute_action_hash("tool_call", tool_name, args);
         let scrubbed_args = self.redactor.redact_json(args);

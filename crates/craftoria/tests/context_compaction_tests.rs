@@ -2,7 +2,7 @@ mod common;
 
 use common::{TestHarness, make_project_slice, wait_for_task_status};
 use craftoria::agent::history::AppendMessageInput;
-use craftoria::agent::runtime::PlanningMode;
+use craftoria::agent::runtime::{PlanningMode, SubmitSessionMessageInput};
 use craftoria::agent::session::CreateSessionInput;
 use craftoria::contracts::{MemoryScope, MemorySlice};
 use craftoria::core::types::{MessageRole, TaskStatus};
@@ -64,15 +64,15 @@ async fn ac_a4_001_cross_workspace_memory_and_symlink_isolation() {
     let (_, task) = h
         .state
         .runtime
-        .submit_session_message(
-            &sess_a.id,
-            "What database does this project use?".into(),
-            vec![],
-            vec![],
-            None,
-            PlanningMode::Skip,
-            "cor_a4_1".into(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: sess_a.id.clone(),
+            content: "What database does this project use?".into(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: None,
+            planning_mode: PlanningMode::Skip,
+            correlation_id: "cor_a4_1".into(),
+        })
         .await
         .unwrap();
 
@@ -155,15 +155,15 @@ async fn ac_a4_002_and_ac_a5_001_compaction_preserves_raw_messages_and_fits_budg
     let (_, task) = h
         .state
         .runtime
-        .submit_session_message(
-            &session.id,
-            "Continue based on our earlier architecture discussion.".into(),
-            vec![],
-            vec![],
-            None,
-            PlanningMode::Skip,
-            "cor_a5".into(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: "Continue based on our earlier architecture discussion.".into(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: None,
+            planning_mode: PlanningMode::Skip,
+            correlation_id: "cor_a5".into(),
+        })
         .await
         .unwrap();
 
@@ -237,15 +237,15 @@ async fn ac_i4_001_secret_redaction_across_messages_and_tool_logs() {
     let (_, task) = h
         .state
         .runtime
-        .submit_session_message(
-            &session.id,
-            format!("Read leaky.txt with key {leaked_key}"),
-            vec![],
-            vec![],
-            None,
-            PlanningMode::Skip,
-            "cor_i4".into(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: format!("Read leaky.txt with key {leaked_key}"),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: None,
+            planning_mode: PlanningMode::Skip,
+            correlation_id: "cor_i4".into(),
+        })
         .await
         .unwrap();
 
@@ -325,15 +325,15 @@ async fn a5_compaction_falls_back_to_extractive_summary_when_provider_fails() {
     let (_, task) = h
         .state
         .runtime
-        .submit_session_message(
-            &session.id,
-            "Proceed now.".into(),
-            vec![],
-            vec![],
-            None,
-            PlanningMode::Skip,
-            "cor_cmp_fb".into(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: "Proceed now.".into(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: None,
+            planning_mode: PlanningMode::Skip,
+            correlation_id: "cor_cmp_fb".into(),
+        })
         .await
         .unwrap();
 

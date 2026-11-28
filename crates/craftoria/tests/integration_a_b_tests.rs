@@ -6,7 +6,7 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use common::wait_for_task_status;
 use craftoria::agent::CreateAgentInput;
-use craftoria::agent::runtime::{PlanningMode, StreamCoordinator};
+use craftoria::agent::runtime::{PlanningMode, StreamCoordinator, SubmitSessionMessageInput};
 use craftoria::agent::session::CreateSessionInput;
 use craftoria::contracts::{MemoryPort, SessionMemoryNote};
 use craftoria::core::types::{ProviderType, TaskStatus};
@@ -156,15 +156,15 @@ async fn integrated_runtime_retrieves_scoped_memories_and_records_session_notes_
 
     let (_, task) = state
         .runtime
-        .submit_session_message(
-            &session.id,
-            "Recall cargo test command and user preference".to_string(),
-            vec![],
-            vec![],
-            Some(model.id.clone()),
-            PlanningMode::Auto,
-            "cor_ab_1".to_string(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: "Recall cargo test command and user preference".to_string(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: Some(model.id.clone()),
+            planning_mode: PlanningMode::Auto,
+            correlation_id: "cor_ab_1".to_string(),
+        })
         .await
         .expect("submit task");
 

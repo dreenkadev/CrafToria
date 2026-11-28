@@ -132,7 +132,7 @@ enum McpTransport {
 struct StdioTransportState {
     next_id: AtomicU64,
     stdin_tx: mpsc::Sender<String>,
-    pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<serde_json::Value>>>>>,
+    pending: PendingRpcMap,
     child: Mutex<Option<Child>>,
     scratch_dir: Mutex<Option<std::path::PathBuf>>,
     reader_task: Mutex<Option<JoinHandle<()>>>,
@@ -154,7 +154,7 @@ struct SseTransportState {
     headers: HeaderMap,
     ssrf: SsrfPolicy,
     timeout: Duration,
-    pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<serde_json::Value>>>>>,
+    pending: PendingRpcMap,
     sse_task: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -684,7 +684,7 @@ impl McpManager {
                         "untrusted_source": true,
                         "suspicious_prompt_injection_detected": suspicious,
                         "result": serde_json::from_str::<serde_json::Value>(&redacted_text)
-                            .unwrap_or_else(|_| serde_json::Value::String(redacted_text)),
+                            .unwrap_or(serde_json::Value::String(redacted_text)),
                     })
                     .to_string(),
                 ))
@@ -1325,10 +1325,10 @@ async fn connect_sse_transport(
         .map_err(|_| disconnected_err("MCP SSE task exited unexpectedly"))??;
 
     // SSRF-check the SSE-advertised message POST URL too (`SECURITY-ARCHITECTURE` §21.2).
-    let _ = ssrf.validate_and_resolve_url(&post_url).await.map_err(|e| {
-        sse_task.abort();
-        e
-    })?;
+    let _ = ssrf
+        .validate_and_resolve_url(&post_url)
+        .await
+        .inspect_err(|_| sse_task.abort())?;
 
     Ok(Arc::new(SseTransportState {
         post_url,
@@ -1414,10 +1414,9 @@ async fn sse_rpc_call(
 // JSON-RPC, Validation, and Helpers
 // ============================================================================
 
-async fn route_jsonrpc_message(
-    msg: serde_json::Value,
-    pending: &Arc<Mutex<HashMap<u64, oneshot::Sender<Result<serde_json::Value>>>>>,
-) {
+type PendingRpcMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<serde_json::Value>>>>>;
+
+async fn route_jsonrpc_message(msg: serde_json::Value, pending: &PendingRpcMap) {
     let Some(id) = msg.get("id").and_then(|v| v.as_u64()) else {
         return;
     };
@@ -1426,10 +1425,7 @@ async fn route_jsonrpc_message(
     }
 }
 
-async fn fail_all_pending(
-    pending: &Arc<Mutex<HashMap<u64, oneshot::Sender<Result<serde_json::Value>>>>>,
-    reason: &str,
-) {
+async fn fail_all_pending(pending: &PendingRpcMap, reason: &str) {
     let mut map = pending.lock().await;
     for (_, tx) in map.drain() {
         let _ = tx.send(Err(disconnected_err(reason)));

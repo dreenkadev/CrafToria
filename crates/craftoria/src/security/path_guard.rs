@@ -44,25 +44,24 @@ pub fn canonicalize_in_workspace(
         // Reject dangling symlinks that point outside the workspace boundary.
         if let Ok(meta) = std::fs::symlink_metadata(&joined)
             && meta.file_type().is_symlink()
+            && let Ok(target) = std::fs::read_link(&joined)
         {
-            if let Ok(target) = std::fs::read_link(&joined) {
-                if target.is_absolute() {
-                    if !target.starts_with(&canonical_root) {
-                        return Err(CraftoriaError::forbidden(
-                            "WORKSPACE_BOUNDARY_VIOLATION",
-                            format!("dangling symlink '{requested_rel}' targets outside workspace"),
-                        ));
-                    }
-                } else if let Some(parent) = joined.parent()
-                    && let Ok(canon_parent) = std::fs::canonicalize(parent)
-                {
-                    let normalized = lexically_normalize(&canon_parent.join(&target));
-                    if !normalized.starts_with(&canonical_root) {
-                        return Err(CraftoriaError::forbidden(
-                            "WORKSPACE_BOUNDARY_VIOLATION",
-                            format!("dangling symlink '{requested_rel}' escapes workspace"),
-                        ));
-                    }
+            if target.is_absolute() {
+                if !target.starts_with(&canonical_root) {
+                    return Err(CraftoriaError::forbidden(
+                        "WORKSPACE_BOUNDARY_VIOLATION",
+                        format!("dangling symlink '{requested_rel}' targets outside workspace"),
+                    ));
+                }
+            } else if let Some(parent) = joined.parent()
+                && let Ok(canon_parent) = std::fs::canonicalize(parent)
+            {
+                let normalized = lexically_normalize(&canon_parent.join(&target));
+                if !normalized.starts_with(&canonical_root) {
+                    return Err(CraftoriaError::forbidden(
+                        "WORKSPACE_BOUNDARY_VIOLATION",
+                        format!("dangling symlink '{requested_rel}' escapes workspace"),
+                    ));
                 }
             }
         }

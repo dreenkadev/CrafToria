@@ -181,17 +181,17 @@ impl MemoryPolicy {
 
                 // Prevent a subagent from editing or deleting records authored by another agent
                 // even inside shared workspace scope unless explicitly permitted.
-                if *is_subagent {
-                    if let Some(author) = existing.created_by_agent_id.as_deref() {
-                        if author != agent_id && !can_modify_parent_or_project_memory {
-                            return Err(CraftoriaError::Forbidden {
-                                code: "SUBAGENT_CURATION_FORBIDDEN",
-                                message:
-                                    "Subagent cannot mutate a memory created by a different agent."
-                                        .to_owned(),
-                            });
-                        }
-                    }
+                if *is_subagent
+                    && let Some(author) = existing.created_by_agent_id.as_deref()
+                    && author != agent_id
+                    && !can_modify_parent_or_project_memory
+                {
+                    return Err(CraftoriaError::Forbidden {
+                        code: "SUBAGENT_CURATION_FORBIDDEN",
+                        message:
+                            "Subagent cannot mutate a memory created by a different agent."
+                                .to_owned(),
+                    });
                 }
 
                 Ok(())

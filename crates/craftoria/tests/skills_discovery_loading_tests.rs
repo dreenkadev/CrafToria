@@ -1,6 +1,7 @@
 mod common;
 
 use common::{TestHarness, wait_for_task_status};
+use craftoria::agent::runtime::{PlanningMode, SubmitSessionMessageInput};
 use craftoria::agent::session::CreateSessionInput;
 use craftoria::core::types::TaskStatus;
 use craftoria::providers::adapters::mock::MockTurn;
@@ -107,15 +108,15 @@ async fn ac_c2_001_and_ac_c3_001_progressive_disclosure_and_dynamic_loading_life
     let (_, t1) = h
         .state
         .runtime
-        .submit_session_message(
-            &session.id,
-            "Hello, let's check what we can work on today.".into(),
-            vec![],
-            vec![],
-            None,
-            craftoria::agent::runtime::PlanningMode::Skip,
-            "cor_c2_t1".into(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: "Hello, let's check what we can work on today.".into(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: None,
+            planning_mode: PlanningMode::Skip,
+            correlation_id: "cor_c2_t1".into(),
+        })
         .await
         .unwrap();
     wait_for_task_status(&h.state, &t1.id, &[TaskStatus::Completed]).await;
@@ -172,15 +173,15 @@ async fn ac_c2_001_and_ac_c3_001_progressive_disclosure_and_dynamic_loading_life
     let (_, t2) = h
         .state
         .runtime
-        .submit_session_message(
-            &session.id,
-            "Please help with a standard check.".into(),
-            vec![],
-            vec![],
-            None,
-            craftoria::agent::runtime::PlanningMode::Skip,
-            "cor_c2_t2".into(),
-        )
+        .submit_session_message(SubmitSessionMessageInput {
+            session_id: session.id.clone(),
+            content: "Please help with a standard check.".into(),
+            file_refs: vec![],
+            attachments: vec![],
+            explicit_model_id: None,
+            planning_mode: PlanningMode::Skip,
+            correlation_id: "cor_c2_t2".into(),
+        })
         .await
         .unwrap();
     let done2 = wait_for_task_status(&h.state, &t2.id, &[TaskStatus::Completed, TaskStatus::Failed]).await;

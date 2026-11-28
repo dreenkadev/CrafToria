@@ -230,6 +230,7 @@ impl SkillLoader {
     /// 1. Any skills explicitly activated in `Task(task_id)` or `Session(session_id)`.
     /// 2. Any skills explicitly selected in `prompt` via `/skill <name>`, `$<name>`,
     ///    or an explicit frontmatter `triggers` phrase match (`C2`).
+    ///
     /// Ordinary prompts without activation or explicit trigger load ZERO full bodies (`AC-C2-001`, `AC-C3-001`).
     pub async fn load_active_for_context(
         &self,

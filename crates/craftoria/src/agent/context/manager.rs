@@ -112,7 +112,7 @@ impl ContextManager {
             let plan_text = plan
                 .steps
                 .iter()
-                .map(|s| format!("- [{}] {}: {}", format!("{:?}", s.status), s.step_id, s.description))
+                .map(|s| format!("- [{:?}] {}: {}", s.status, s.step_id, s.description))
                 .collect::<Vec<_>>()
                 .join("\n");
             system_sections.push(format!("[ACTIVE EXECUTION PLAN]\n{plan_text}"));

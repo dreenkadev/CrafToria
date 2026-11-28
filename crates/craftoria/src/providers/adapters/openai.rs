@@ -512,7 +512,7 @@ pub(crate) fn map_http_error(
             .map(|secs| secs * 1000);
         return ProviderError::RateLimited {
             retry_after_ms,
-            message: format!("HTTP 429 rate limited"),
+            message: "HTTP 429 rate limited".to_string(),
         };
     }
     if status == 400

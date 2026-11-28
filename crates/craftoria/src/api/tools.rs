@@ -278,8 +278,7 @@ pub async fn update_tool(
                         .ok()
                         .flatten()
                 })
-            {
-                if let Err(e) = state.tools_registry.register_external_handler(
+                && let Err(e) = state.tools_registry.register_external_handler(
                     &updated.source_type,
                     Arc::new(CustomToolHandler {
                         name: updated.name.clone(),
@@ -290,9 +289,9 @@ pub async fn update_tool(
                         redactor: state.redactor.clone(),
                         default_timeout_secs: state.config.runtime.tool_timeout_secs,
                     }),
-                ) {
-                    return api_err(&state, e, &ctx.request_id);
-                }
+                )
+            {
+                return api_err(&state, e, &ctx.request_id);
             }
             ok_json(updated, ctx.request_id).into_response()
         }
