@@ -11,6 +11,18 @@ use crate::core::types::SourceDomain;
 use crate::events::EventEnvelope;
 use crate::storage::{Database, insert_outbox_event};
 
+#[derive(Debug, Clone, Copy)]
+pub struct InsertNotificationInput<'a> {
+    pub category: &'a str,
+    pub severity: &'a str,
+    pub title: &'a str,
+    pub body: &'a str,
+    pub target_ref: Option<&'a str>,
+    pub correlation_id: &'a str,
+    pub causation_id: Option<&'a str>,
+    pub hook_depth: u32,
+}
+
 #[derive(Clone)]
 pub struct AutomationRepository {
     db: Database,
@@ -762,21 +774,14 @@ impl AutomationRepository {
     pub async fn insert_notification_in_tx(
         &self,
         conn: &mut SqliteConnection,
-        category: &str,
-        severity: &str,
-        title: &str,
-        body: &str,
-        target_ref: Option<&str>,
-        correlation_id: &str,
-        causation_id: Option<&str>,
-        hook_depth: u32,
+        input: InsertNotificationInput<'_>,
     ) -> Result<EventEnvelope> {
-        let valid_cat = match category {
-            "task" | "approval" | "input" | "system" | "budget" => category,
+        let valid_cat = match input.category {
+            "task" | "approval" | "input" | "system" | "budget" => input.category,
             _ => "system",
         };
-        let valid_sev = match severity {
-            "info" | "warning" | "error" => severity,
+        let valid_sev = match input.severity {
+            "info" | "warning" | "error" => input.severity,
             _ => "info",
         };
         let notif_id = format!("ntf_{}", new_id());
@@ -791,9 +796,9 @@ impl AutomationRepository {
         .bind(&notif_id)
         .bind(valid_cat)
         .bind(valid_sev)
-        .bind(title)
-        .bind(body)
-        .bind(target_ref)
+        .bind(input.title)
+        .bind(input.body)
+        .bind(input.target_ref)
         .bind(&now)
         .execute(&mut *conn)
         .await?;
@@ -803,16 +808,16 @@ impl AutomationRepository {
             "notify-svc",
             SourceDomain::Infra,
             notif_id.clone(),
-            correlation_id.to_string(),
-            causation_id.map(str::to_string),
+            input.correlation_id.to_string(),
+            input.causation_id.map(str::to_string),
             serde_json::json!({
                 "notification_id": notif_id,
                 "category": valid_cat,
                 "severity": valid_sev,
-                "title": title,
-                "body": body,
-                "target_ref": target_ref,
-                "hook_depth": hook_depth,
+                "title": input.title,
+                "body": input.body,
+                "target_ref": input.target_ref,
+                "hook_depth": input.hook_depth,
             }),
         );
         insert_outbox_event(conn, &evt).await?;

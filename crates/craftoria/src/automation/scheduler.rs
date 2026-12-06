@@ -638,14 +638,16 @@ impl SchedulerService {
                 .repo
                 .insert_notification_in_tx(
                     &mut tx,
-                    "budget",
-                    "warning",
-                    "Heartbeat paused: compute budget exceeded",
-                    &reason,
-                    Some(&agent.id),
-                    correlation_id,
-                    None,
-                    0,
+                    crate::automation::repository::InsertNotificationInput {
+                        category: "budget",
+                        severity: "warning",
+                        title: "Heartbeat paused: compute budget exceeded",
+                        body: &reason,
+                        target_ref: Some(&agent.id),
+                        correlation_id,
+                        causation_id: None,
+                        hook_depth: 0,
+                    },
                 )
                 .await?;
             let hb_evt = EventEnvelope::new(
@@ -1258,14 +1260,16 @@ impl SchedulerService {
                 .repo
                 .insert_notification_in_tx(
                     &mut *tx,
-                    "task",
-                    "error",
-                    &format!("Scheduled job '{}' disabled after failed retries", job.name),
-                    error_msg,
-                    Some(&job.id),
-                    correlation_id,
-                    Some(&failed_evt_id),
-                    0,
+                    crate::automation::repository::InsertNotificationInput {
+                        category: "task",
+                        severity: "error",
+                        title: &format!("Scheduled job '{}' disabled after failed retries", job.name),
+                        body: error_msg,
+                        target_ref: Some(&job.id),
+                        correlation_id,
+                        causation_id: Some(&failed_evt_id),
+                        hook_depth: 0,
+                    },
                 )
                 .await?;
             events.push(notif_evt);

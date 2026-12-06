@@ -532,14 +532,16 @@ impl EventHookService {
                     .repo
                     .insert_notification_in_tx(
                         &mut tx,
-                        category,
-                        severity,
-                        &title,
-                        &body,
-                        Some(&envelope.aggregate_id),
-                        &envelope.correlation_id,
-                        Some(&envelope.event_id),
-                        next_depth,
+                        crate::automation::repository::InsertNotificationInput {
+                            category,
+                            severity,
+                            title: &title,
+                            body: &body,
+                            target_ref: Some(&envelope.aggregate_id),
+                            correlation_id: &envelope.correlation_id,
+                            causation_id: Some(&envelope.event_id),
+                            hook_depth: next_depth,
+                        },
                     )
                     .await?;
                 tx.commit().await?;

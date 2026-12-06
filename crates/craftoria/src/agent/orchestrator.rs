@@ -288,11 +288,17 @@ impl OrchestratorService {
         let mut join_set: JoinSet<Result<(String, SubagentRunRecord)>> = JoinSet::new();
         let mut spawned_run_ids = Vec::with_capacity(prepared_items.len());
 
+        struct ParallelBranchLaunch {
+            spawned: SpawnedSubagent,
+            lock_ws: Option<String>,
+            model_override: Option<String>,
+            max_iterations: Option<u32>,
+        }
+
         // Persist records upfront so lineage & run IDs exist atomically in SQLite,
         // then acquire workspace write lock BEFORE shared per-parent concurrency permit
         // so lock waiters never starve concurrent read-only/disjoint branches (`E2`).
-        let mut to_execute: Vec<(SpawnedSubagent, Option<String>, Option<String>, Option<u32>)> =
-            Vec::with_capacity(prepared_items.len());
+        let mut to_execute = Vec::with_capacity(prepared_items.len());
         for (idx, prep) in prepared_items.into_iter().enumerate() {
             let lock_ws: Option<String> = if needs_ws_lock[idx] {
                 prep.effective_workspace_id.clone()
@@ -303,10 +309,21 @@ impl OrchestratorService {
             let max_iterations = prep.max_iterations;
             let spawned = self.persist_subagent_record(&prep).await?;
             spawned_run_ids.push(spawned.subagent_run_id.clone());
-            to_execute.push((spawned, lock_ws, model_override, max_iterations));
+            to_execute.push(ParallelBranchLaunch {
+                spawned,
+                lock_ws,
+                model_override,
+                max_iterations,
+            });
         }
 
-        for (spawned, lock_ws, model_override, max_iterations) in to_execute {
+        for ParallelBranchLaunch {
+            spawned,
+            lock_ws,
+            model_override,
+            max_iterations,
+        } in to_execute
+        {
             let svc = self.clone();
             let sem = parent_sem.clone();
             let parent_cancel = cancel.clone();

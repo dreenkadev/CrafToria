@@ -235,15 +235,9 @@ fn intersect_allow_patterns(a: &[String], b: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for pa in a {
         for pb in b {
-            let narrowed = if pa == "*" {
+            let narrowed = if pa == "*" || pattern_subsumes(pa, pb) {
                 Some(pb.clone())
-            } else if pb == "*" {
-                Some(pa.clone())
-            } else if pa == pb {
-                Some(pa.clone())
-            } else if pattern_subsumes(pa, pb) {
-                Some(pb.clone())
-            } else if pattern_subsumes(pb, pa) {
+            } else if pb == "*" || pattern_subsumes(pb, pa) {
                 Some(pa.clone())
             } else {
                 None
