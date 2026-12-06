@@ -2199,3 +2199,459 @@ async fn e1_e2_main_agent_tool_delegation_end_to_end() {
     assert!(rollup.subagent_input_tokens > 0);
     assert!(rollup.total_input_tokens > rollup.direct_input_tokens);
 }
+
+#[tokio::test]
+async fn security_file_scope_enforces_all_write_tools_and_blocks_escapes() {
+    let mut h = TestHarness::new(false).await;
+    let (ws_id, ws_dir) = h.create_workspace("file_scope_ws").await;
+    std::fs::create_dir_all(ws_dir.join("allowed_dir")).unwrap();
+    std::fs::create_dir_all(ws_dir.join("scoped_dir")).unwrap();
+    std::fs::create_dir_all(ws_dir.join("scoped_dir_extra")).unwrap();
+    std::fs::write(ws_dir.join("protected_existing.txt"), "untouched-original").unwrap();
+
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        ws_dir.join("protected_existing.txt"),
+        ws_dir.join("scoped_dir/sym_escape.txt"),
+    )
+    .unwrap();
+
+    let (_p, m_id, mock) = h
+        .register_mock_model("fs-prov", "fs-model", 32_768, true, false, true)
+        .await;
+    let parent_agent_id = h
+        .create_agent("ScopeParent", "prof_trusted", Some(&ws_id), Some(&m_id))
+        .await;
+
+    let parent_task = h
+        .state
+        .runtime
+        .tasks()
+        .create_task(CreateTaskRowInput {
+            session_id: None,
+            agent_id: parent_agent_id,
+            workspace_id: Some(ws_id.clone()),
+            goal_id: None,
+            parent_task_id: None,
+            correlation_id: "cor_file_scope".into(),
+            prompt: "Test file_scope enforcement".into(),
+            initial_plan: None,
+        })
+        .await
+        .unwrap();
+
+    // Subagent executes in-scope writes (allowed), out-of-scope writes across write_file/edit_file/
+    // delete_file/move_file/prefix-trap/symlink-escape (all denied), and read_file (allowed),
+    // then pauses on ask_user so we can also verify nested delegation cannot widen file_scope.
+    mock.push_turn(MockTurn::ToolCalls {
+        text_prefix: None,
+        calls: vec![
+            ToolCallRequest {
+                id: "tc_ok_write".into(),
+                name: "write_file".into(),
+                arguments: json!({ "path": "allowed_dir/target.txt", "content": "hello" }),
+            },
+            ToolCallRequest {
+                id: "tc_ok_edit".into(),
+                name: "edit_file".into(),
+                arguments: json!({
+                    "path": "allowed_dir/target.txt",
+                    "target": "hello",
+                    "replacement": "hello-edited"
+                }),
+            },
+            ToolCallRequest {
+                id: "tc_ok_dir".into(),
+                name: "write_file".into(),
+                arguments: json!({ "path": "scoped_dir/nested.txt", "content": "nested-ok" }),
+            },
+            ToolCallRequest {
+                id: "tc_bad_write".into(),
+                name: "write_file".into(),
+                arguments: json!({ "path": "outside.txt", "content": "evil" }),
+            },
+            ToolCallRequest {
+                id: "tc_bad_prefix".into(),
+                name: "write_file".into(),
+                arguments: json!({ "path": "scoped_dir_extra/evil.txt", "content": "evil" }),
+            },
+            ToolCallRequest {
+                id: "tc_bad_edit".into(),
+                name: "edit_file".into(),
+                arguments: json!({
+                    "path": "protected_existing.txt",
+                    "target": "untouched-original",
+                    "replacement": "tampered"
+                }),
+            },
+            ToolCallRequest {
+                id: "tc_bad_delete".into(),
+                name: "delete_file".into(),
+                arguments: json!({ "path": "protected_existing.txt" }),
+            },
+            ToolCallRequest {
+                id: "tc_bad_move_dst".into(),
+                name: "move_file".into(),
+                arguments: json!({
+                    "source_path": "allowed_dir/target.txt",
+                    "destination_path": "outside_move.txt"
+                }),
+            },
+            ToolCallRequest {
+                id: "tc_bad_move_src".into(),
+                name: "move_file".into(),
+                arguments: json!({
+                    "source_path": "protected_existing.txt",
+                    "destination_path": "scoped_dir/stolen.txt"
+                }),
+            },
+            #[cfg(unix)]
+            ToolCallRequest {
+                id: "tc_bad_symlink".into(),
+                name: "write_file".into(),
+                arguments: json!({ "path": "scoped_dir/sym_escape.txt", "content": "symlink-pwn" }),
+            },
+            ToolCallRequest {
+                id: "tc_ok_read".into(),
+                name: "read_file".into(),
+                arguments: json!({ "path": "protected_existing.txt" }),
+            },
+        ],
+        usage: TokenUsage {
+            input_tokens: 20,
+            output_tokens: 20,
+            is_estimated: false,
+        },
+    });
+    mock.push_turn(MockTurn::ToolCalls {
+        text_prefix: None,
+        calls: vec![ToolCallRequest {
+            id: "tc_hold".into(),
+            name: "ask_user".into(),
+            arguments: json!({ "question": "Hold for nested scope check" }),
+        }],
+        usage: TokenUsage {
+            input_tokens: 10,
+            output_tokens: 5,
+            is_estimated: false,
+        },
+    });
+    mock.push_text("Scope check complete.");
+
+    let spawned = h
+        .state
+        .orchestrator
+        .delegate(DelegateSubagentInput {
+            parent_task_id: parent_task.id.clone(),
+            role_id: "role_coder".into(),
+            brief: "Modify only allowed_dir/target.txt and scoped_dir/".into(),
+            workspace_id: None,
+            permission_profile_id: Some("prof_trusted".into()),
+            explicit_model_id: Some(m_id.clone()),
+            max_iterations: Some(5),
+            correlation_id: "cor_file_scope".into(),
+            read_only: Some(false),
+            file_scope: vec!["allowed_dir/target.txt".into(), "scoped_dir/".into()],
+        })
+        .await
+        .unwrap();
+
+    wait_for_subagent_status(
+        &h.state,
+        &spawned.subagent_run_id,
+        &[SubagentRunStatus::WaitingForInput],
+    )
+    .await;
+
+    // Verify in-scope writes succeeded
+    assert_eq!(
+        std::fs::read_to_string(ws_dir.join("allowed_dir/target.txt")).unwrap(),
+        "hello-edited"
+    );
+    assert_eq!(
+        std::fs::read_to_string(ws_dir.join("scoped_dir/nested.txt")).unwrap(),
+        "nested-ok"
+    );
+
+    // Verify ALL out-of-scope mutations were blocked and files remained untouched
+    assert!(!ws_dir.join("outside.txt").exists());
+    assert!(!ws_dir.join("scoped_dir_extra/evil.txt").exists());
+    assert!(!ws_dir.join("outside_move.txt").exists());
+    assert!(!ws_dir.join("scoped_dir/stolen.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(ws_dir.join("protected_existing.txt")).unwrap(),
+        "untouched-original"
+    );
+
+    // Verify denied tool_executions and audit logs recorded FILE_SCOPE_VIOLATION
+    let denied_execs: (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM tool_executions WHERE task_id = ? AND status = 'denied' AND error_text LIKE '%outside assigned file_scope%'",
+    )
+    .bind(&spawned.child_task_id)
+    .fetch_one(h.state.db.read_pool())
+    .await
+    .unwrap();
+    #[cfg(unix)]
+    assert_eq!(denied_execs.0, 7);
+    #[cfg(not(unix))]
+    assert_eq!(denied_execs.0, 6);
+
+    // Verify nested subagent delegation cannot widen `file_scope`
+    let widen_err = h
+        .state
+        .orchestrator
+        .delegate(DelegateSubagentInput {
+            parent_task_id: spawned.child_task_id.clone(),
+            role_id: "role_coder".into(),
+            brief: "Attempt to widen file_scope".into(),
+            workspace_id: None,
+            permission_profile_id: Some("prof_trusted".into()),
+            explicit_model_id: Some(m_id.clone()),
+            max_iterations: Some(3),
+            correlation_id: "cor_file_scope".into(),
+            read_only: Some(false),
+            file_scope: vec!["outside.txt".into()],
+        })
+        .await;
+    assert!(widen_err.is_err());
+
+    // Nested subagent with empty file_scope inherits parent's file_scope and still blocks out-of-scope writes
+    mock.push_turn(MockTurn::ToolCalls {
+        text_prefix: None,
+        calls: vec![ToolCallRequest {
+            id: "tc_grand_bad".into(),
+            name: "write_file".into(),
+            arguments: json!({ "path": "outside_grand.txt", "content": "nope" }),
+        }],
+        usage: TokenUsage {
+            input_tokens: 10,
+            output_tokens: 5,
+            is_estimated: false,
+        },
+    });
+    mock.push_text("Grandchild blocked cleanly.");
+
+    let grandchild = h
+        .state
+        .orchestrator
+        .delegate(DelegateSubagentInput {
+            parent_task_id: spawned.child_task_id.clone(),
+            role_id: "role_coder".into(),
+            brief: "Inherit parent scope".into(),
+            workspace_id: None,
+            permission_profile_id: Some("prof_trusted".into()),
+            explicit_model_id: Some(m_id),
+            max_iterations: Some(3),
+            correlation_id: "cor_file_scope".into(),
+            read_only: Some(false),
+            file_scope: vec![],
+        })
+        .await
+        .unwrap();
+    wait_for_subagent_status(
+        &h.state,
+        &grandchild.subagent_run_id,
+        &[SubagentRunStatus::Completed],
+    )
+    .await;
+    assert!(!ws_dir.join("outside_grand.txt").exists());
+
+    let _ = h.state.runtime.cancel_task(&parent_task.id, "cor_done").await;
+}
+
+#[tokio::test]
+async fn remediation_delegate_parallel_shared_concurrency_cap_and_profile_fallback() {
+    let temp_dir = TempDir::new().unwrap();
+    let db_path = temp_dir.path().join("remediation_conc.db");
+    let mut cfg = test_config(db_path, false);
+    cfg.runtime.max_concurrent_subagents = 2;
+
+    let state = AppState::initialize(cfg, CraftoriaPorts::default())
+        .await
+        .unwrap();
+
+    let prov = state
+        .providers_registry
+        .create_provider(CreateProviderInput {
+            name: "rem-prov".into(),
+            provider_type: ProviderType::Custom,
+            base_url: Some("https://rem.local".into()),
+            api_key: Some("sk-rem-1234567890".into()),
+            config_json: json!({}),
+            enabled: true,
+        })
+        .await
+        .unwrap();
+    let model = state
+        .providers_registry
+        .register_model(CreateModelInput {
+            provider_id: prov.id.clone(),
+            model_name: "rem-model".into(),
+            display_name: None,
+            context_window: 32_768,
+            supports_streaming: true,
+            supports_tools: true,
+            supports_vision: false,
+            supports_audio: false,
+            input_cost_micro_usd_per_1k: 100,
+            output_cost_micro_usd_per_1k: 200,
+            enabled: true,
+        })
+        .await
+        .unwrap();
+
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let total_calls = Arc::new(AtomicUsize::new(0));
+    state.adapter_registry.register_override(
+        prov.id.clone(),
+        Arc::new(ConcurrencyMockAdapter {
+            active: active.clone(),
+            peak: peak.clone(),
+            total_calls: total_calls.clone(),
+            delay: Duration::from_millis(80),
+        }),
+    );
+
+    // Parent restricted agent for testing consistent profile fallback & shared concurrency cap.
+    let restricted_parent = state
+        .agents
+        .create_agent(craftoria::agent::CreateAgentInput {
+            name: "RestrictedParent".into(),
+            role_id: "role_researcher".into(),
+            workspace_id: None,
+            permission_profile_id: "prof_restricted".into(),
+            preferred_model_id: Some(model.id.clone()),
+            config_json: json!({}),
+        })
+        .await
+        .unwrap();
+
+    let parent_task = state
+        .runtime
+        .tasks()
+        .create_task(CreateTaskRowInput {
+            session_id: None,
+            agent_id: restricted_parent.id.clone(),
+            workspace_id: None,
+            goal_id: None,
+            parent_task_id: None,
+            correlation_id: "cor_rem".into(),
+            prompt: "Parallel & profile fallback".into(),
+            initial_plan: None,
+        })
+        .await
+        .unwrap();
+
+    // 1. Two concurrent `delegate_parallel` calls on the SAME parent must share the per-parent cap (peak <= 2).
+    let make_item = |brief: &str| DelegateSubagentInput {
+        parent_task_id: parent_task.id.clone(),
+        role_id: "role_coder".into(), // role_coder defaults to prof_standard (> parent prof_restricted)
+        brief: brief.into(),
+        workspace_id: None,
+        permission_profile_id: None,
+        explicit_model_id: Some(model.id.clone()),
+        max_iterations: Some(3),
+        correlation_id: "cor_rem".into(),
+        read_only: None,
+        file_scope: vec![],
+    };
+
+    let (res_a, res_b) = tokio::join!(
+        state.orchestrator.delegate_parallel(
+            &parent_task.id,
+            vec![make_item("b1"), make_item("b2")],
+            false,
+            "cor_rem",
+            tokio_util::sync::CancellationToken::new(),
+        ),
+        state.orchestrator.delegate_parallel(
+            &parent_task.id,
+            vec![make_item("b3"), make_item("b4")],
+            false,
+            "cor_rem",
+            tokio_util::sync::CancellationToken::new(),
+        ),
+    );
+    let agg_a = res_a.unwrap();
+    let agg_b = res_b.unwrap();
+    assert_eq!(agg_a.succeeded.len(), 2);
+    assert_eq!(agg_b.succeeded.len(), 2);
+    assert_eq!(total_calls.load(Ordering::SeqCst), 4);
+    assert!(
+        peak.load(Ordering::SeqCst) <= 2,
+        "expected peak concurrency <= 2 across concurrent delegate_parallel calls, got {}",
+        peak.load(Ordering::SeqCst)
+    );
+
+    // 2. Profile fallback: role_coder (`prof_standard`) under `prof_restricted` parent must clamp to `prof_restricted`.
+    let (runs, _) = state
+        .orchestrator
+        .list_subagents(&parent_task.id, false)
+        .await
+        .unwrap();
+    assert_eq!(runs.len(), 4);
+    for r in &runs {
+        assert_eq!(r.permission_profile_id, "prof_restricted");
+    }
+
+    // 3. Role with `default_profile_id = NULL` inherits parent's strictest profile (`prof_restricted`),
+    //    and a role referencing a corrupt/invalid profile (`load_profile == None`) fails closed (`INVALID_PERMISSION_PROFILE`).
+    let mut tx = state.db.begin_write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO agent_roles (id, name, system_prompt, default_profile_id, is_builtin) VALUES ('role_no_prof', 'NoProfRole', 'test', NULL, 0)",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO permission_profiles (id, name, description, rules_json, default_risk_policy, is_builtin) VALUES ('prof_corrupt', 'CorruptProf', 'broken', '{\"allow\":123}', 'ask_all', 0)",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO agent_roles (id, name, system_prompt, default_profile_id, is_builtin) VALUES ('role_broken_prof', 'BrokenProf', 'test', 'prof_corrupt', 0)",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let inherited_run = state
+        .orchestrator
+        .delegate(DelegateSubagentInput {
+            parent_task_id: parent_task.id.clone(),
+            role_id: "role_no_prof".into(),
+            brief: "Should inherit prof_restricted".into(),
+            workspace_id: None,
+            permission_profile_id: None,
+            explicit_model_id: Some(model.id.clone()),
+            max_iterations: Some(2),
+            correlation_id: "cor_rem".into(),
+            read_only: None,
+            file_scope: vec![],
+        })
+        .await
+        .unwrap();
+    assert_eq!(inherited_run.permission_profile_id, "prof_restricted");
+
+    let broken_err = state
+        .orchestrator
+        .delegate(DelegateSubagentInput {
+            parent_task_id: parent_task.id.clone(),
+            role_id: "role_broken_prof".into(),
+            brief: "Should fail closed".into(),
+            workspace_id: None,
+            permission_profile_id: None,
+            explicit_model_id: Some(model.id),
+            max_iterations: Some(2),
+            correlation_id: "cor_rem".into(),
+            read_only: None,
+            file_scope: vec![],
+        })
+        .await;
+    assert!(broken_err.is_err());
+
+    state.db.shutdown().await;
+}

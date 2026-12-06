@@ -119,7 +119,8 @@ impl AgentRuntimeEngine {
         let subagent_cap = runtime_cfg
             .max_concurrent_subagents
             .max(1)
-            .saturating_mul(runtime_cfg.max_concurrent_tasks.max(1));
+            .saturating_mul(runtime_cfg.max_concurrent_tasks.max(1))
+            .max(runtime_cfg.max_delegation_depth as usize + 1);
         let subagent_sem = Arc::new(Semaphore::new(subagent_cap));
         Self {
             agents,
@@ -839,6 +840,37 @@ impl AgentRuntimeEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn run_subagent_inline(
+        &self,
+        task_id: String,
+        explicit_model_id: Option<String>,
+        planning_mode: PlanningMode,
+        file_refs: Vec<String>,
+        attachments: Vec<MediaAttachment>,
+        max_iterations: Option<u32>,
+    ) {
+        let permit = match self.subagent_sem.clone().acquire_owned().await {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        if let Err(err) = self
+            .run_task_loop(
+                &task_id,
+                explicit_model_id,
+                planning_mode,
+                file_refs,
+                attachments,
+                max_iterations,
+                true,
+            )
+            .await
+        {
+            error!(task_id = %task_id, error = %err, "subagent runtime loop terminated with error");
+        }
+        drop(permit);
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn spawn_subagent_worker(
         &self,
         task_id: String,
@@ -850,25 +882,16 @@ impl AgentRuntimeEngine {
     ) {
         let engine = self.clone();
         tokio::spawn(async move {
-            let permit = match engine.subagent_sem.clone().acquire_owned().await {
-                Ok(p) => p,
-                Err(_) => return,
-            };
-            if let Err(err) = engine
-                .run_task_loop(
-                    &task_id,
+            engine
+                .run_subagent_inline(
+                    task_id,
                     explicit_model_id,
                     planning_mode,
                     file_refs,
                     attachments,
                     max_iterations,
-                    true,
                 )
-                .await
-            {
-                error!(task_id = %task_id, error = %err, "subagent runtime loop terminated with error");
-            }
-            drop(permit);
+                .await;
         });
     }
 

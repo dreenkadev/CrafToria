@@ -200,7 +200,7 @@ fn pattern_matches(pattern: &str, tool_name: &str) -> bool {
     false
 }
 
-fn risk_policy_permissiveness_rank(policy: DefaultRiskPolicy) -> u8 {
+pub(crate) fn risk_policy_permissiveness_rank(policy: DefaultRiskPolicy) -> u8 {
     match policy {
         DefaultRiskPolicy::DenyAll => 0,
         DefaultRiskPolicy::AskAll => 1,

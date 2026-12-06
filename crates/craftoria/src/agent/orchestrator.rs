@@ -17,9 +17,13 @@ use crate::core::types::{SourceDomain, SubagentRunStatus};
 use crate::events::EventEnvelope;
 use crate::observability::{BudgetCheckOutcome, ComputeBudgetChecker, TaskUsageRollup, UsageTracker};
 use crate::security::audit::{AuditEntry, AuditLogger};
-use crate::security::permissions::is_profile_broader;
+use crate::security::path_guard::canonicalize_in_workspace;
+use crate::security::permissions::{
+    intersect_profiles, is_profile_broader, risk_policy_permissiveness_rank,
+};
 use crate::security::prompt_guard::{contains_suspicious_override, wrap_untrusted_content};
 use crate::storage::insert_outbox_event;
+use crate::tools::executor::path_matches_scope_entry;
 
 const MAX_AGENT_MESSAGES_PER_RUN: i64 = 100;
 
@@ -176,6 +180,7 @@ pub struct OrchestratorInner {
     usage_tracker: UsageTracker,
     budget_checker: ComputeBudgetChecker,
     workspace_write_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    parent_semaphores: Mutex<HashMap<String, Arc<Semaphore>>>,
 }
 
 /// Multi-Agent Orchestrator (`E1`–`E9`): bounded subagent delegation, parallel Tokio execution,
@@ -200,6 +205,7 @@ impl OrchestratorService {
                 usage_tracker,
                 budget_checker,
                 workspace_write_locks: Mutex::new(HashMap::new()),
+                parent_semaphores: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -275,13 +281,7 @@ impl OrchestratorService {
         // disjoint-file-scope branches run concurrently, while overlapping writes serialize (`E2`, `E3`).
         let needs_ws_lock = compute_workspace_lock_flags(&prepared_items);
 
-        let concurrency_limit = self
-            .inner
-            .runtime
-            .runtime_cfg()
-            .max_concurrent_subagents
-            .max(1);
-        let branch_sem = Arc::new(Semaphore::new(concurrency_limit));
+        let parent_sem = self.parent_semaphore_for(parent_task_id).await;
         let timeout_secs = self.inner.runtime.runtime_cfg().subagent_timeout_secs;
 
         let batch_cancel = CancellationToken::new();
@@ -289,7 +289,8 @@ impl OrchestratorService {
         let mut spawned_run_ids = Vec::with_capacity(prepared_items.len());
 
         // Persist records upfront so lineage & run IDs exist atomically in SQLite,
-        // then launch workers only once semaphore permit and workspace write lock are acquired (`E2`).
+        // then acquire workspace write lock BEFORE shared per-parent concurrency permit
+        // so lock waiters never starve concurrent read-only/disjoint branches (`E2`).
         let mut to_execute: Vec<(SpawnedSubagent, Option<String>, Option<String>, Option<u32>)> =
             Vec::with_capacity(prepared_items.len());
         for (idx, prep) in prepared_items.into_iter().enumerate() {
@@ -307,19 +308,69 @@ impl OrchestratorService {
 
         for (spawned, lock_ws, model_override, max_iterations) in to_execute {
             let svc = self.clone();
-            let sem = branch_sem.clone();
+            let sem = parent_sem.clone();
             let parent_cancel = cancel.clone();
             let sib_cancel = batch_cancel.clone();
             join_set.spawn(async move {
-                let _permit = sem.acquire_owned().await.map_err(|_| {
-                    CraftoriaError::Internal("parallel subagent semaphore closed".into())
-                })?;
-
                 let _ws_guard = if let Some(ref ws_id) = lock_ws {
                     let mutex = svc.workspace_lock_for(ws_id).await;
-                    Some(mutex.lock_owned().await)
+                    tokio::select! {
+                        biased;
+                        _ = parent_cancel.cancelled() => {
+                            let _ = svc
+                                .inner
+                                .runtime
+                                .cancel_task(&spawned.child_task_id, &spawned.root_correlation_id)
+                                .await;
+                            return Err(CraftoriaError::conflict(
+                                "SUBAGENT_CANCELLED",
+                                "subagent cancelled while waiting for workspace write lock",
+                            ));
+                        }
+                        _ = sib_cancel.cancelled() => {
+                            let _ = svc
+                                .inner
+                                .runtime
+                                .cancel_task(&spawned.child_task_id, &spawned.root_correlation_id)
+                                .await;
+                            return Err(CraftoriaError::conflict(
+                                "SUBAGENT_CANCELLED",
+                                "subagent cancelled by fail-fast sibling",
+                            ));
+                        }
+                        guard = mutex.lock_owned() => Some(guard),
+                    }
                 } else {
                     None
+                };
+
+                let _permit = tokio::select! {
+                    biased;
+                    _ = parent_cancel.cancelled() => {
+                        let _ = svc
+                            .inner
+                            .runtime
+                            .cancel_task(&spawned.child_task_id, &spawned.root_correlation_id)
+                            .await;
+                        return Err(CraftoriaError::conflict(
+                            "SUBAGENT_CANCELLED",
+                            "subagent cancelled before acquiring concurrency permit",
+                        ));
+                    }
+                    _ = sib_cancel.cancelled() => {
+                        let _ = svc
+                            .inner
+                            .runtime
+                            .cancel_task(&spawned.child_task_id, &spawned.root_correlation_id)
+                            .await;
+                        return Err(CraftoriaError::conflict(
+                            "SUBAGENT_CANCELLED",
+                            "subagent cancelled by fail-fast sibling",
+                        ));
+                    }
+                    res = sem.acquire_owned() => res.map_err(|_| {
+                        CraftoriaError::Internal("parallel subagent semaphore closed".into())
+                    })?,
                 };
 
                 if parent_cancel.is_cancelled() || sib_cancel.is_cancelled() {
@@ -334,7 +385,7 @@ impl OrchestratorService {
                     ));
                 }
 
-                svc.launch_subagent_worker(&spawned, model_override, max_iterations)
+                svc.launch_subagent_worker_unbounded(&spawned, model_override, max_iterations)
                     .await;
 
                 let combined = CancellationToken::new();
@@ -1190,18 +1241,88 @@ impl OrchestratorService {
             None => parent_task.workspace_id.clone(),
         };
 
+        let mut effective_file_scope = Vec::with_capacity(input.file_scope.len());
+        for entry in &input.file_scope {
+            let trimmed = entry.trim();
+            if trimmed.is_empty() {
+                return Err(CraftoriaError::validation(
+                    "INVALID_FILE_SCOPE",
+                    "file_scope entries cannot be empty",
+                ));
+            }
+            effective_file_scope.push(trimmed.to_string());
+        }
+
         if let Some(ref ws_id) = effective_workspace_id {
-            let exists = self
+            let ws_root = self
                 .inner
                 .runtime
                 .workspaces()
                 .get_workspace_root(ws_id)
                 .await?;
-            if exists.is_none() {
+            let Some(root_path) = ws_root else {
                 return Err(CraftoriaError::not_found(
                     "WORKSPACE_NOT_FOUND",
                     format!("workspace '{ws_id}' not found"),
                 ));
+            };
+            for entry in &effective_file_scope {
+                canonicalize_in_workspace(&root_path, entry, true)?;
+            }
+
+            // Enforce & inherit parent `file_scope` so nested delegations cannot widen write scope (`E3`).
+            let parent_scope_layers = self
+                .collect_task_file_scope_layers(&parent_task.id, &parent_agent)
+                .await?;
+            if !parent_scope_layers.is_empty() {
+                if effective_file_scope.is_empty() {
+                    effective_file_scope = parent_scope_layers[0].clone();
+                } else {
+                    let root_canon = std::fs::canonicalize(&root_path).map_err(|e| {
+                        CraftoriaError::validation(
+                            "INVALID_WORKSPACE_PATH",
+                            format!("workspace root cannot be resolved: {e}"),
+                        )
+                    })?;
+                    for child_entry in &effective_file_scope {
+                        let child_canon = canonicalize_in_workspace(&root_path, child_entry, true)?;
+                        let child_rel = child_canon.strip_prefix(&root_canon).map_err(|_| {
+                            CraftoriaError::forbidden(
+                                "FILE_SCOPE_VIOLATION",
+                                format!("file_scope '{child_entry}' escapes workspace"),
+                            )
+                        })?;
+                        for layer in &parent_scope_layers {
+                            let covered = layer.iter().try_fold(false, |acc, p_entry| {
+                                if acc {
+                                    Ok(true)
+                                } else {
+                                    path_matches_scope_entry(
+                                        &root_path,
+                                        &root_canon,
+                                        child_rel,
+                                        p_entry,
+                                    )
+                                }
+                            })?;
+                            if !covered {
+                                return Err(CraftoriaError::forbidden(
+                                    "FILE_SCOPE_VIOLATION",
+                                    format!(
+                                        "requested file_scope '{child_entry}' exceeds parent file_scope boundary"
+                                    ),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            let parent_scope_layers = self
+                .collect_task_file_scope_layers(&parent_task.id, &parent_agent)
+                .await?;
+            if !parent_scope_layers.is_empty() && effective_file_scope.is_empty() {
+                effective_file_scope = parent_scope_layers[0].clone();
             }
         }
 
@@ -1243,6 +1364,10 @@ impl OrchestratorService {
             .map(|t| t.name)
             .collect();
 
+        let parent_fallback_profile_id = self
+            .resolve_strictest_persisted_profile_id(&parent_task.id, &parent_agent)
+            .await?;
+
         let chosen_profile_id = if let Some(req_prof_id) = &input.permission_profile_id {
             let Some(req_prof) = self
                 .inner
@@ -1269,7 +1394,7 @@ impl OrchestratorService {
                         outcome: "deny".to_string(),
                         metadata: serde_json::json!({
                             "parent_task_id": parent_task.id,
-                            "parent_profile_id": parent_agent.permission_profile_id,
+                            "parent_profile_id": parent_fallback_profile_id,
                             "requested_profile_id": req_prof_id,
                         }),
                         correlation_id: Some(root_correlation_id.clone()),
@@ -1297,43 +1422,41 @@ impl OrchestratorService {
             }
             req_prof.id
         } else if let Some(role_prof_id) = &target_role.default_profile_id {
-            if let Some(role_prof) = self
+            let Some(role_prof) = self
                 .inner
                 .runtime
                 .permissions()
                 .load_profile(role_prof_id)
                 .await?
-            {
-                if !is_profile_broader(&role_prof, &parent_prof, &known_tools) {
-                    role_prof.id
-                } else if matches!(
-                    (role_prof.default_risk_policy, parent_prof.default_risk_policy),
-                    (
-                        crate::core::types::DefaultRiskPolicy::DenyAll,
-                        _
-                    ) | (
-                        crate::core::types::DefaultRiskPolicy::AskAll,
-                        crate::core::types::DefaultRiskPolicy::AskMedium
-                            | crate::core::types::DefaultRiskPolicy::AutoLow
-                    )
-                ) {
-                    role_prof.id
-                } else {
-                    parent_agent.permission_profile_id.clone()
-                }
+            else {
+                return Err(CraftoriaError::validation(
+                    "INVALID_PERMISSION_PROFILE",
+                    format!(
+                        "role '{}' references missing default permission profile '{role_prof_id}'",
+                        target_role.id
+                    ),
+                ));
+            };
+
+            if !is_profile_broader(&role_prof, &parent_prof, &known_tools) {
+                role_prof.id
             } else {
-                parent_agent.permission_profile_id.clone()
+                // Role default profile exceeds parent boundary: clamp consistently to strictest parent profile.
+                parent_fallback_profile_id
             }
         } else {
-            parent_agent.permission_profile_id.clone()
+            parent_fallback_profile_id
         };
 
-        let effective_prof = self
+        let chosen_prof = self
             .inner
             .runtime
             .permissions()
             .load_profile(&chosen_profile_id)
             .await?;
+        let effective_prof = chosen_prof.as_ref().and_then(|cp| {
+            intersect_profiles(&[cp, &parent_prof], target_role.allowed_tools.as_deref())
+        });
         let explicit_read_only = input.read_only.unwrap_or(false);
         let is_read_only = input.read_only.unwrap_or_else(|| {
             effective_prof
@@ -1365,7 +1488,7 @@ impl OrchestratorService {
             depth,
             explicit_read_only,
             is_read_only,
-            file_scope: input.file_scope.clone(),
+            file_scope: effective_file_scope,
         })
     }
 
@@ -1374,7 +1497,7 @@ impl OrchestratorService {
         prep: PreparedDelegation,
     ) -> Result<SpawnedSubagent> {
         let spawned = self.persist_subagent_record(&prep).await?;
-        self.launch_subagent_worker(&spawned, prep.effective_model_id, prep.max_iterations)
+        self.launch_subagent_worker_bounded(&spawned, prep.effective_model_id, prep.max_iterations)
             .await;
         Ok(spawned)
     }
@@ -1656,13 +1779,13 @@ impl OrchestratorService {
         })
     }
 
-    async fn launch_subagent_worker(
+    async fn launch_subagent_worker_unbounded(
         &self,
         spawned: &SpawnedSubagent,
         model_override: Option<String>,
         max_iterations: Option<u32>,
     ) {
-        // Spawn isolated subagent loop on Tokio (`E2`/`E3`/`E7`).
+        // Caller already holds the per-parent concurrency permit (`E2`).
         self.inner
             .runtime
             .spawn_subagent_worker(
@@ -1674,6 +1797,47 @@ impl OrchestratorService {
                 max_iterations,
             )
             .await;
+    }
+
+    async fn launch_subagent_worker_bounded(
+        &self,
+        spawned: &SpawnedSubagent,
+        model_override: Option<String>,
+        max_iterations: Option<u32>,
+    ) {
+        let svc = self.clone();
+        let spawned_clone = spawned.clone();
+        let parent_sem = self.parent_semaphore_for(&spawned.parent_task_id).await;
+        let parent_cancel = self.parent_cancel_token(&spawned.parent_task_id).await;
+        tokio::spawn(async move {
+            let permit = tokio::select! {
+                biased;
+                _ = parent_cancel.cancelled() => {
+                    let _ = svc
+                        .inner
+                        .runtime
+                        .cancel_task(&spawned_clone.child_task_id, &spawned_clone.root_correlation_id)
+                        .await;
+                    return;
+                }
+                res = parent_sem.acquire_owned() => match res {
+                    Ok(p) => p,
+                    Err(_) => return,
+                },
+            };
+            svc.inner
+                .runtime
+                .run_subagent_inline(
+                    spawned_clone.child_task_id,
+                    model_override,
+                    PlanningMode::Skip,
+                    Vec::new(),
+                    Vec::new(),
+                    max_iterations,
+                )
+                .await;
+            drop(permit);
+        });
     }
 
     async fn await_subagent_run(
@@ -1845,6 +2009,134 @@ impl OrchestratorService {
             .entry(workspace_id.to_string())
             .or_insert_with(|| Arc::new(Mutex::new(())))
             .clone()
+    }
+
+    async fn parent_semaphore_for(&self, parent_task_id: &str) -> Arc<Semaphore> {
+        let limit = self
+            .inner
+            .runtime
+            .runtime_cfg()
+            .max_concurrent_subagents
+            .max(1);
+        let mut guard = self.inner.parent_semaphores.lock().await;
+        guard
+            .entry(parent_task_id.to_string())
+            .or_insert_with(|| Arc::new(Semaphore::new(limit)))
+            .clone()
+    }
+
+    async fn collect_task_file_scope_layers(
+        &self,
+        task_id: &str,
+        agent: &crate::agent::domain::AgentRecord,
+    ) -> Result<Vec<Vec<String>>> {
+        let mut layers = Vec::new();
+        if let Some(arr) = agent.config_json.get("file_scope").and_then(|v| v.as_array()) {
+            let items: Vec<String> = arr
+                .iter()
+                .filter_map(|v| v.as_str().map(str::trim))
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
+            if !items.is_empty() {
+                layers.push(items);
+            }
+        }
+        let mut cur_parent = self
+            .inner
+            .runtime
+            .tasks()
+            .get_task(task_id)
+            .await?
+            .and_then(|t| t.parent_task_id);
+        let mut hops = 0usize;
+        while let Some(pid) = cur_parent {
+            hops += 1;
+            if hops > 16 {
+                break;
+            }
+            let Some(pt) = self.inner.runtime.tasks().get_task(&pid).await? else {
+                break;
+            };
+            if let Some(pa) = self.inner.runtime.agents().get_agent(&pt.agent_id).await?
+                && let Some(arr) = pa.config_json.get("file_scope").and_then(|v| v.as_array())
+            {
+                let items: Vec<String> = arr
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::trim))
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                if !items.is_empty() {
+                    layers.push(items);
+                }
+            }
+            cur_parent = pt.parent_task_id;
+        }
+        Ok(layers)
+    }
+
+    async fn resolve_strictest_persisted_profile_id(
+        &self,
+        parent_task_id: &str,
+        parent_agent: &crate::agent::domain::AgentRecord,
+    ) -> Result<String> {
+        let mut best_id = parent_agent.permission_profile_id.clone();
+        let Some(mut best_prof) = self
+            .inner
+            .runtime
+            .permissions()
+            .load_profile(&best_id)
+            .await?
+        else {
+            return Err(CraftoriaError::forbidden(
+                "PERMISSION_ESCALATION_DENIED",
+                "parent permission profile is missing or invalid (fail-closed)",
+            ));
+        };
+
+        let mut cur_parent = self
+            .inner
+            .runtime
+            .tasks()
+            .get_task(parent_task_id)
+            .await?
+            .and_then(|t| t.parent_task_id);
+        let mut hops = 0usize;
+        while let Some(pid) = cur_parent {
+            hops += 1;
+            if hops > 16 {
+                break;
+            }
+            let Some(pt) = self.inner.runtime.tasks().get_task(&pid).await? else {
+                break;
+            };
+            let Some(pa) = self.inner.runtime.agents().get_agent(&pt.agent_id).await? else {
+                break;
+            };
+            let Some(ap) = self
+                .inner
+                .runtime
+                .permissions()
+                .load_profile(&pa.permission_profile_id)
+                .await?
+            else {
+                return Err(CraftoriaError::forbidden(
+                    "PERMISSION_ESCALATION_DENIED",
+                    "ancestor permission profile is missing or invalid (fail-closed)",
+                ));
+            };
+            if risk_policy_permissiveness_rank(ap.default_risk_policy)
+                < risk_policy_permissiveness_rank(best_prof.default_risk_policy)
+                || (ap.default_risk_policy == best_prof.default_risk_policy
+                    && ap.rules.allow.len() < best_prof.rules.allow.len())
+            {
+                best_id = ap.id.clone();
+                best_prof = ap;
+            }
+            cur_parent = pt.parent_task_id;
+        }
+        Ok(best_id)
     }
 }
 
