@@ -4,7 +4,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sqlx::Row;
+use sqlx::{Row, SqliteConnection};
 use tokio::sync::Mutex;
 use tracing::{debug, error, info, warn};
 
@@ -18,6 +18,7 @@ use crate::automation::models::{
     ensure_json_object,
 };
 use crate::automation::repository::AutomationRepository;
+use crate::automation::retry::AutomationRetryPolicy;
 use crate::core::config::AutomationConfig;
 use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::{new_id, now_utc_iso, parse_utc_timestamp};
@@ -356,6 +357,9 @@ impl SchedulerService {
         }
 
         if job.status == JobStatus::Active && (schedule_changed || prev_status != JobStatus::Active) {
+            if prev_status != JobStatus::Active {
+                job.retry_count = 0;
+            }
             if let Some(next) = compute_next_run_for_job(&job, now_dt)? {
                 // Keep future one_time timestamp if already in the future; otherwise use computed.
                 let keep_existing_one_time = job.job_type == JobType::OneTime
@@ -792,22 +796,73 @@ impl SchedulerService {
             }
         }
 
-        // Advance persistent schedule cursor BEFORE releasing transaction (`F7`).
-        if !manual_trigger {
-            match job.job_type {
-                JobType::OneTime => {
-                    job.status = JobStatus::Completed;
-                    job.next_run_at = None;
+        // Validate target BEFORE advancing `job.status` / `next_run_at` so a failed
+        // dispatch never marks a `one_time` job as `completed`.
+        if job.target_type == JobTargetType::Heartbeat {
+            let agent_row = sqlx::query("SELECT enabled, status FROM agents WHERE id = ?")
+                .bind(&job.target_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            let Some(ar) = agent_row else {
+                let msg = format!("target agent '{}' not found", job.target_id);
+                let mut fail_evts = Vec::new();
+                if !manual_trigger {
+                    fail_evts = self
+                        .record_dispatch_failure_in_tx(
+                            &mut tx,
+                            &mut job,
+                            now_dt,
+                            "AGENT_NOT_FOUND",
+                            &msg,
+                            correlation_id,
+                        )
+                        .await?;
+                    tx.commit().await?;
                 }
-                JobType::Recurring => {
-                    job.next_run_at = compute_next_run_for_job(&job, now_dt)?;
+                for evt in fail_evts {
+                    self.events.publish(evt);
+                }
+                return Err(CraftoriaError::validation("AGENT_NOT_FOUND", msg));
+            };
+            if ar.get::<i64, _>("enabled") != 1
+                || ar.get::<String, _>("status") == AgentStatus::Disabled.as_str()
+            {
+                let msg = format!("target agent '{}' is disabled", job.target_id);
+                let mut fail_evts = Vec::new();
+                if !manual_trigger {
+                    fail_evts = self
+                        .record_dispatch_failure_in_tx(
+                            &mut tx,
+                            &mut job,
+                            now_dt,
+                            "AGENT_DISABLED",
+                            &msg,
+                            correlation_id,
+                        )
+                        .await?;
+                    tx.commit().await?;
+                }
+                for evt in fail_evts {
+                    self.events.publish(evt);
+                }
+                return Err(CraftoriaError::validation("AGENT_DISABLED", msg));
+            }
+
+            if !manual_trigger {
+                match job.job_type {
+                    JobType::OneTime => {
+                        job.status = JobStatus::Completed;
+                        job.next_run_at = None;
+                    }
+                    JobType::Recurring => {
+                        job.next_run_at = compute_next_run_for_job(&job, now_dt)?;
+                    }
                 }
             }
-        }
-        job.last_run_at = Some(now_iso.clone());
-        job.updated_at = now_iso.clone();
+            job.retry_count = 0;
+            job.last_run_at = Some(now_iso.clone());
+            job.updated_at = now_iso.clone();
 
-        if job.target_type == JobTargetType::Heartbeat {
             self.repo.update_job_in_tx(&mut tx, &job).await?;
             let trig_evt = EventEnvelope::new(
                 "scheduler.job_triggered",
@@ -849,28 +904,48 @@ impl SchedulerService {
                     .fetch_optional(&mut *tx)
                     .await?;
                 let Some(ar) = agent_row else {
+                    let msg = format!("target agent '{}' not found", job.target_id);
+                    let mut fail_evts = Vec::new();
                     if !manual_trigger {
-                        job.retry_count += 1;
-                        self.repo.update_job_in_tx(&mut tx, &job).await?;
+                        fail_evts = self
+                            .record_dispatch_failure_in_tx(
+                                &mut tx,
+                                &mut job,
+                                now_dt,
+                                "AGENT_NOT_FOUND",
+                                &msg,
+                                correlation_id,
+                            )
+                            .await?;
                         tx.commit().await?;
                     }
-                    return Err(CraftoriaError::validation(
-                        "AGENT_NOT_FOUND",
-                        format!("target agent '{}' not found", job.target_id),
-                    ));
+                    for evt in fail_evts {
+                        self.events.publish(evt);
+                    }
+                    return Err(CraftoriaError::validation("AGENT_NOT_FOUND", msg));
                 };
                 if ar.get::<i64, _>("enabled") != 1
                     || ar.get::<String, _>("status") == AgentStatus::Disabled.as_str()
                 {
+                    let msg = format!("target agent '{}' is disabled", job.target_id);
+                    let mut fail_evts = Vec::new();
                     if !manual_trigger {
-                        job.retry_count += 1;
-                        self.repo.update_job_in_tx(&mut tx, &job).await?;
+                        fail_evts = self
+                            .record_dispatch_failure_in_tx(
+                                &mut tx,
+                                &mut job,
+                                now_dt,
+                                "AGENT_DISABLED",
+                                &msg,
+                                correlation_id,
+                            )
+                            .await?;
                         tx.commit().await?;
                     }
-                    return Err(CraftoriaError::validation(
-                        "AGENT_DISABLED",
-                        format!("target agent '{}' is disabled", job.target_id),
-                    ));
+                    for evt in fail_evts {
+                        self.events.publish(evt);
+                    }
+                    return Err(CraftoriaError::validation("AGENT_DISABLED", msg));
                 }
 
                 let prompt = job
@@ -943,25 +1018,47 @@ impl SchedulerService {
                     .fetch_optional(&mut *tx)
                     .await?;
                 let Some(wf_row) = wf_row else {
-                    job.retry_count += 1;
-                    self.repo.update_job_in_tx(&mut tx, &job).await?;
-                    tx.commit().await?;
-                    return Err(CraftoriaError::not_found(
-                        "WORKFLOW_NOT_FOUND",
-                        format!("workflow '{}' not found", job.target_id),
-                    ));
+                    let msg = format!("workflow '{}' not found", job.target_id);
+                    let mut fail_evts = Vec::new();
+                    if !manual_trigger {
+                        fail_evts = self
+                            .record_dispatch_failure_in_tx(
+                                &mut tx,
+                                &mut job,
+                                now_dt,
+                                "WORKFLOW_NOT_FOUND",
+                                &msg,
+                                correlation_id,
+                            )
+                            .await?;
+                        tx.commit().await?;
+                    }
+                    for evt in fail_evts {
+                        self.events.publish(evt);
+                    }
+                    return Err(CraftoriaError::not_found("WORKFLOW_NOT_FOUND", msg));
                 };
                 let enabled: i64 = wf_row.get("enabled");
                 if enabled != 1 {
+                    let msg = format!("workflow '{}' is disabled", job.target_id);
+                    let mut fail_evts = Vec::new();
                     if !manual_trigger {
-                        job.retry_count += 1;
-                        self.repo.update_job_in_tx(&mut tx, &job).await?;
+                        fail_evts = self
+                            .record_dispatch_failure_in_tx(
+                                &mut tx,
+                                &mut job,
+                                now_dt,
+                                "WORKFLOW_DISABLED",
+                                &msg,
+                                correlation_id,
+                            )
+                            .await?;
                         tx.commit().await?;
                     }
-                    return Err(CraftoriaError::conflict(
-                        "WORKFLOW_DISABLED",
-                        format!("workflow '{}' is disabled", job.target_id),
-                    ));
+                    for evt in fail_evts {
+                        self.events.publish(evt);
+                    }
+                    return Err(CraftoriaError::conflict("WORKFLOW_DISABLED", msg));
                 }
                 let def: Value = serde_json::from_str(&wf_row.get::<String, _>("definition_json"))
                     .unwrap_or_else(|_| serde_json::json!({}));
@@ -1015,6 +1112,21 @@ impl SchedulerService {
             JobTargetType::Heartbeat => unreachable!(),
         }
 
+        // Advance persistent schedule cursor only AFTER target dispatch succeeds (`F7`).
+        if !manual_trigger {
+            match job.job_type {
+                JobType::OneTime => {
+                    job.status = JobStatus::Completed;
+                    job.next_run_at = None;
+                }
+                JobType::Recurring => {
+                    job.next_run_at = compute_next_run_for_job(&job, now_dt)?;
+                }
+            }
+        }
+        job.retry_count = 0;
+        job.last_run_at = Some(now_iso.clone());
+        job.updated_at = now_iso;
         self.repo.update_job_in_tx(&mut tx, &job).await?;
 
         let trig_evt = EventEnvelope::new(
@@ -1069,6 +1181,98 @@ impl SchedulerService {
             workflow_run_id,
             status: "CREATED".to_string(),
         }))
+    }
+
+    async fn record_dispatch_failure_in_tx(
+        &self,
+        tx: &mut SqliteConnection,
+        job: &mut ScheduledJobRecord,
+        now_dt: DateTime<Utc>,
+        error_code: &str,
+        error_msg: &str,
+        correlation_id: &str,
+    ) -> Result<Vec<EventEnvelope>> {
+        let now_iso = now_dt.to_rfc3339_opts(SecondsFormat::Millis, true);
+        let max_attempts = self.config.retry_max_attempts.max(1);
+        job.retry_count = job.retry_count.saturating_add(1);
+        job.updated_at = now_iso;
+
+        let mut events = Vec::new();
+        if job.retry_count < max_attempts {
+            let policy = AutomationRetryPolicy::from(&self.config);
+            let delay = policy.next_jittered_delay(job.retry_count - 1, None);
+            let chrono_delay = Duration::from_std(delay).unwrap_or_else(|_| {
+                Duration::milliseconds(self.config.retry_max_delay_ms as i64)
+            });
+            let retry_at = now_dt + chrono_delay;
+            job.next_run_at = Some(retry_at.to_rfc3339_opts(SecondsFormat::Millis, true));
+            // Keep Active for both one_time and recurring so bounded retries can execute.
+            job.status = JobStatus::Active;
+
+            let retry_evt = EventEnvelope::new(
+                "job.retry_scheduled",
+                "scheduler",
+                SourceDomain::Agent,
+                job.id.clone(),
+                correlation_id.to_string(),
+                None,
+                serde_json::json!({
+                    "job_id": job.id,
+                    "retry_count": job.retry_count,
+                    "max_attempts": max_attempts,
+                    "next_run_at": job.next_run_at,
+                    "error_code": error_code,
+                    "error": error_msg,
+                }),
+            );
+            insert_outbox_event(&mut *tx, &retry_evt).await?;
+            events.push(retry_evt);
+        } else {
+            // Exhausted retry_max_attempts: disable job rather than marking Completed or tight-looping.
+            job.status = JobStatus::Disabled;
+            if job.job_type == JobType::Recurring {
+                job.next_run_at = compute_next_run_for_job(job, now_dt)?;
+            }
+
+            let failed_evt = EventEnvelope::new(
+                "job.failed",
+                "scheduler",
+                SourceDomain::Agent,
+                job.id.clone(),
+                correlation_id.to_string(),
+                None,
+                serde_json::json!({
+                    "job_id": job.id,
+                    "retry_count": job.retry_count,
+                    "max_attempts": max_attempts,
+                    "status": job.status,
+                    "error_code": error_code,
+                    "error": error_msg,
+                }),
+            );
+            insert_outbox_event(&mut *tx, &failed_evt).await?;
+            let failed_evt_id = failed_evt.event_id.clone();
+            events.push(failed_evt);
+
+            let notif_evt = self
+                .repo
+                .insert_notification_in_tx(
+                    &mut *tx,
+                    "task",
+                    "error",
+                    &format!("Scheduled job '{}' disabled after failed retries", job.name),
+                    error_msg,
+                    Some(&job.id),
+                    correlation_id,
+                    Some(&failed_evt_id),
+                    0,
+                )
+                .await?;
+            events.push(notif_evt);
+        }
+
+        self.repo.update_job_in_tx(&mut *tx, job).await?;
+        Ok(events)
     }
 }
 

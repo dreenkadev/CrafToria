@@ -8,50 +8,13 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use crate::AppState;
-use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json};
+use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json, require_scope};
 use crate::automation::{
     CreateEventHookInput, CreateScheduledJobInput, CreateWebhookInput, JobStatus, JobType,
     UpdateEventHookInput, UpdateScheduledJobInput, UpdateWebhookInput,
 };
 use crate::core::error::{CraftoriaError, ErrorBody, ErrorResponse};
 use crate::core::ids::now_utc_iso;
-use crate::security::AuthPrincipal;
-use crate::security::audit::AuditEntry;
-
-async fn require_scope(
-    state: &AppState,
-    principal: &AuthPrincipal,
-    scope: &str,
-    target: &str,
-    ctx: &RequestContext,
-) -> std::result::Result<(), Response> {
-    if principal.has_scope(scope) {
-        return Ok(());
-    }
-    let _ = state
-        .audit
-        .record(AuditEntry {
-            actor_type: "user".to_string(),
-            actor_id: Some(principal.user_id.clone()),
-            action: "api.scope_denied".to_string(),
-            target_resource: target.to_string(),
-            outcome: "deny".to_string(),
-            metadata: serde_json::json!({
-                "required_scope": scope,
-                "request_id": ctx.request_id,
-            }),
-            correlation_id: Some(ctx.correlation_id.clone()),
-        })
-        .await;
-    Err(api_err(
-        state,
-        CraftoriaError::forbidden(
-            "INSUFFICIENT_SCOPE",
-            format!("caller lacks required scope '{scope}'"),
-        ),
-        &ctx.request_id,
-    ))
-}
 
 // ============================================================================
 // Group J: Automation & Scheduling (`/api/v1/jobs`, `/api/v1/hooks`)

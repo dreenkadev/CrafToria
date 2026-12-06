@@ -1806,3 +1806,369 @@ async fn f1_f4_f5_f6_management_routes_bearer_replay_rotation_and_filtering() {
     assert_eq!(cfg.automation.retry_max_attempts, 3);
     assert_eq!(cfg.automation.webhook_replay_window_secs, 300);
 }
+
+#[tokio::test]
+async fn scheduled_job_disabled_target_never_completes_one_time_and_enforces_retry_backoff() {
+    let mut h = TestHarness::new(true).await;
+    h.state.automation.shutdown();
+    h.state.db.shutdown().await;
+
+    // Configure deterministic retry backoff on scheduled_jobs: max 3 attempts, 40ms base, no jitter.
+    let mut cfg = common::test_config(h.db_path.clone(), true);
+    cfg.automation.scheduler_poll_interval_ms = 60_000;
+    cfg.automation.retry_max_attempts = 3;
+    cfg.automation.retry_base_delay_ms = 40;
+    cfg.automation.retry_max_delay_ms = 200;
+    cfg.automation.retry_jitter_ratio = 0.0;
+    h.state = craftoria::AppState::initialize(
+        cfg,
+        CraftoriaPorts {
+            memory: Some(h.memory_port.clone()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    let (_, model_id, mock) = h
+        .register_mock_model("mock-dis", "gpt-dis", 16000, true, false, true)
+        .await;
+    let agent_id = h
+        .create_agent("dis-ag", "prof_restricted", None, Some(&model_id))
+        .await;
+    let app = h.state.router();
+
+    // 1. Create a due one_time job targeting agent_id, then disable the agent.
+    let due_past = (Utc::now() - chrono::Duration::seconds(2))
+        .to_rfc3339_opts(SecondsFormat::Millis, true);
+    let one_time_fail = h
+        .state
+        .automation
+        .scheduler
+        .create_job(
+            craftoria::automation::CreateScheduledJobInput {
+                name: "OneTime Disabled Agent".into(),
+                job_type: JobType::OneTime,
+                cron_expr: None,
+                run_at: Some(due_past.clone()),
+                interval_secs: None,
+                timezone: "UTC".into(),
+                target_type: craftoria::automation::JobTargetType::AgentTask,
+                target_id: agent_id.clone(),
+                payload_json: json!({ "prompt": "Should fail dispatch", "planning_mode": "skip" }),
+                misfire_policy: Default::default(),
+                run_if_past: true,
+            },
+            None,
+            "cor_dis_1",
+        )
+        .await
+        .unwrap();
+
+    let (dis_ag_st, _) = http_json(
+        &app,
+        "PATCH",
+        &format!("/api/v1/agents/{agent_id}"),
+        &h.token,
+        Some(json!({ "enabled": false })),
+        &[],
+    )
+    .await;
+    assert_eq!(dis_ag_st, StatusCode::OK);
+
+    // Manual trigger against disabled agent fails cleanly (422) without marking one_time Completed.
+    let (man_st, man_body) = http_json(
+        &app,
+        "POST",
+        &format!("/api/v1/jobs/{}/trigger", one_time_fail.id),
+        &h.token,
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(man_st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(man_body["error"]["code"], "AGENT_DISABLED");
+    let after_manual = h
+        .state
+        .automation
+        .scheduler
+        .get_job(&one_time_fail.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_manual.status, JobStatus::Active);
+
+    // Attempt 1 via scheduler tick: MUST NOT become Completed; stays Active with retry_count=1 and backoff next_run_at.
+    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    let after_try1 = h
+        .state
+        .automation
+        .scheduler
+        .get_job(&one_time_fail.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_try1.status, JobStatus::Active);
+    assert_eq!(after_try1.retry_count, 1);
+    assert!(after_try1.next_run_at.as_deref().unwrap() > due_past.as_str());
+
+    // Immediate tick before 40ms backoff expires does NOT re-attempt.
+    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    let still_try1 = h
+        .state
+        .automation
+        .scheduler
+        .get_job(&one_time_fail.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(still_try1.retry_count, 1);
+
+    // Attempt 2 after 40ms backoff: retry_count=2, still Active, next_run_at backed off ~80ms.
+    tokio::time::sleep(Duration::from_millis(55)).await;
+    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    let after_try2 = h
+        .state
+        .automation
+        .scheduler
+        .get_job(&one_time_fail.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_try2.status, JobStatus::Active);
+    assert_eq!(after_try2.retry_count, 2);
+
+    // Attempt 3 after 80ms backoff: exhausts retry_max_attempts=3 -> Disabled (never Completed!).
+    tokio::time::sleep(Duration::from_millis(95)).await;
+    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    let after_try3 = h
+        .state
+        .automation
+        .scheduler
+        .get_job(&one_time_fail.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_try3.status, JobStatus::Disabled);
+    assert_eq!(after_try3.retry_count, 3);
+
+    let failed_tasks: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM tasks WHERE scheduled_job_id = ?")
+        .bind(&one_time_fail.id)
+        .fetch_one(h.state.db.read_pool())
+        .await
+        .unwrap();
+    assert_eq!(failed_tasks.0, 0);
+
+    let dis_notifs: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM notifications WHERE target_ref = ?")
+            .bind(&one_time_fail.id)
+            .fetch_one(h.state.db.read_pool())
+            .await
+            .unwrap();
+    assert_eq!(dis_notifs.0, 1);
+
+    // 2. Recovery check: if agent is re-enabled before max attempts are exhausted, one_time succeeds & completes!
+    let one_time_rec = h
+        .state
+        .automation
+        .scheduler
+        .create_job(
+            craftoria::automation::CreateScheduledJobInput {
+                name: "OneTime Recoverable".into(),
+                job_type: JobType::OneTime,
+                cron_expr: None,
+                run_at: Some(due_past.clone()),
+                interval_secs: None,
+                timezone: "UTC".into(),
+                target_type: craftoria::automation::JobTargetType::AgentTask,
+                target_id: agent_id.clone(),
+                payload_json: json!({ "prompt": "Recover after re-enable", "planning_mode": "skip" }),
+                misfire_policy: Default::default(),
+                run_if_past: true,
+            },
+            None,
+            "cor_dis_rec",
+        )
+        .await
+        .unwrap();
+
+    // Fail once while agent disabled
+    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    let rec_try1 = h
+        .state
+        .automation
+        .scheduler
+        .get_job(&one_time_rec.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec_try1.status, JobStatus::Active);
+    assert_eq!(rec_try1.retry_count, 1);
+
+    // Re-enable agent, wait backoff, push mock text -> dispatches once and transitions to Completed with retry_count=0!
+    let (en_ag_st, _) = http_json(
+        &app,
+        "PATCH",
+        &format!("/api/v1/agents/{agent_id}"),
+        &h.token,
+        Some(json!({ "enabled": true })),
+        &[],
+    )
+    .await;
+    assert_eq!(en_ag_st, StatusCode::OK);
+    mock.push_text("Recovered one_time job succeeded.");
+
+    tokio::time::sleep(Duration::from_millis(55)).await;
+    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 1);
+    let rec_done = h
+        .state
+        .automation
+        .scheduler
+        .get_job(&one_time_rec.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rec_done.status, JobStatus::Completed);
+    assert_eq!(rec_done.retry_count, 0);
+    assert!(rec_done.next_run_at.is_none());
+
+    // 3. Negative test for disabled target workflow (`one_time` + `recurring`)
+    let wf_id = "wf_disabled_target".to_string();
+    {
+        let mut tx = h.state.db.begin_write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO workflows (id, name, version, definition_json, enabled) VALUES (?, 'Disabled WF', 1, ?, 1)",
+        )
+        .bind(&wf_id)
+        .bind(json!({ "steps": [{ "id": "s1", "agent_id": agent_id, "prompt": "Run WF" }] }).to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    let wf_one_time = h
+        .state
+        .automation
+        .scheduler
+        .create_job(
+            craftoria::automation::CreateScheduledJobInput {
+                name: "OneTime Disabled WF".into(),
+                job_type: JobType::OneTime,
+                cron_expr: None,
+                run_at: Some(due_past.clone()),
+                interval_secs: None,
+                timezone: "UTC".into(),
+                target_type: craftoria::automation::JobTargetType::Workflow,
+                target_id: wf_id.clone(),
+                payload_json: json!({}),
+                misfire_policy: Default::default(),
+                run_if_past: true,
+            },
+            None,
+            "cor_wf_dis_1",
+        )
+        .await
+        .unwrap();
+
+    let wf_recurring = h
+        .state
+        .automation
+        .scheduler
+        .create_job(
+            craftoria::automation::CreateScheduledJobInput {
+                name: "Recurring Disabled WF".into(),
+                job_type: JobType::Recurring,
+                cron_expr: Some("*/5 * * * *".into()),
+                run_at: None,
+                interval_secs: None,
+                timezone: "UTC".into(),
+                target_type: craftoria::automation::JobTargetType::Workflow,
+                target_id: wf_id.clone(),
+                payload_json: json!({}),
+                misfire_policy: Default::default(),
+                run_if_past: false,
+            },
+            None,
+            "cor_wf_dis_2",
+        )
+        .await
+        .unwrap();
+
+    // Disable workflow and force recurring job due as well
+    {
+        let mut tx = h.state.db.begin_write().await.unwrap();
+        sqlx::query("UPDATE workflows SET enabled = 0 WHERE id = ?")
+            .bind(&wf_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE scheduled_jobs SET next_run_at = ? WHERE id = ?")
+            .bind(&due_past)
+            .bind(&wf_recurring.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    // Manual trigger on disabled workflow returns 409 WORKFLOW_DISABLED and leaves one_time Active
+    let (wf_man_st, wf_man_body) = http_json(
+        &app,
+        "POST",
+        &format!("/api/v1/jobs/{}/trigger", wf_one_time.id),
+        &h.token,
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(wf_man_st, StatusCode::CONFLICT);
+    assert_eq!(wf_man_body["error"]["code"], "WORKFLOW_DISABLED");
+
+    // Exhaust 3 attempts on both disabled-workflow jobs
+    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    let wf_ot_1 = h
+        .state
+        .automation
+        .scheduler
+        .get_job(&wf_one_time.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(wf_ot_1.status, JobStatus::Active);
+    assert_eq!(wf_ot_1.retry_count, 1);
+
+    tokio::time::sleep(Duration::from_millis(55)).await;
+    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    tokio::time::sleep(Duration::from_millis(95)).await;
+    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+
+    let wf_ot_final = h
+        .state
+        .automation
+        .scheduler
+        .get_job(&wf_one_time.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let wf_rec_final = h
+        .state
+        .automation
+        .scheduler
+        .get_job(&wf_recurring.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(wf_ot_final.status, JobStatus::Disabled);
+    assert_eq!(wf_ot_final.retry_count, 3);
+    assert_eq!(wf_rec_final.status, JobStatus::Disabled);
+    assert_eq!(wf_rec_final.retry_count, 3);
+
+    let wf_runs: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM workflow_runs WHERE workflow_id = ?")
+            .bind(&wf_id)
+            .fetch_one(h.state.db.read_pool())
+            .await
+            .unwrap();
+    assert_eq!(wf_runs.0, 0);
+}
