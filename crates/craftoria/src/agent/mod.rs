@@ -1,10 +1,21 @@
+pub mod cli;
 pub mod context;
 pub mod domain;
 pub mod history;
+pub mod multi_agent_tools;
+pub mod orchestrator;
 pub mod runtime;
 pub mod session;
 
+pub use cli::{AgentCliCommand, AgentRoleCliCommand, run_agent_cli};
 pub use domain::{
-    AgentRecord, AgentRepository, AgentRoleRecord, CreateAgentInput, ExecutionPlan, PlanStep,
-    PlanStepStatus, TaskEventRecord, TaskRecord, UpdateAgentInput,
+    AgentCapabilities, AgentDetails, AgentRecord, AgentRepository, AgentRoleRecord,
+    CreateAgentInput, CreateRoleInput, ExecutionPlan, PlanStep, PlanStepStatus, TaskEventRecord,
+    TaskRecord, UpdateAgentExtendedInput, UpdateAgentInput, UpdateRoleInput,
+};
+pub use multi_agent_tools::register_multi_agent_tools;
+pub use orchestrator::{
+    AgentMessageRecord, AggregatedSubagentResults, DelegateSubagentInput, OrchestratorService,
+    PartialFailurePolicy, SendAgentMessageInput, SpawnedSubagent, SubagentFailureItem,
+    SubagentPendingItem, SubagentRunRecord, SubagentSuccessItem,
 };

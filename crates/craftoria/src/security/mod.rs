@@ -17,6 +17,7 @@ pub use caller::{ActorIdentity, CallerContext};
 pub use path_guard::canonicalize_in_workspace;
 pub use permissions::{
     PermissionDecision, PermissionEvaluator, PermissionProfileRecord, PermissionRules,
+    intersect_profiles, is_profile_broader, restrict_profile_to_tools,
 };
 pub use prompt_guard::{contains_suspicious_override, wrap_untrusted_content};
 pub use redaction::{

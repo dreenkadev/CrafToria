@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 
-use crate::agent::AgentRepository;
+use crate::agent::{AgentRepository, OrchestratorService, register_multi_agent_tools};
 use crate::agent::context::{ContextCompactor, ContextManager};
 use crate::agent::history::{ConversationHistoryService, MessageRepository};
 use crate::agent::runtime::{
@@ -70,6 +70,7 @@ pub struct AppState {
     pub provider_router: ProviderRouter,
     pub fallback_executor: ModelFallbackExecutor,
     pub runtime: AgentRuntimeEngine,
+    pub orchestrator: OrchestratorService,
     pub idempotency: IdempotencyCache,
 }
 
@@ -108,7 +109,7 @@ impl AppState {
         let memory: Arc<dyn MemoryPort> = ports
             .memory
             .unwrap_or_else(|| Arc::new(MemoryPortAdapter::new(Arc::new(memory_service.clone()))));
-        let agents = AgentRepository::new(db.clone());
+        let agents = AgentRepository::new(db.clone()).with_services(events.clone(), audit.clone());
         let workspaces: Arc<dyn WorkspacePort> = ports
             .workspaces
             .unwrap_or_else(|| Arc::new(SqliteWorkspacePort::new(db.clone())));
@@ -214,8 +215,8 @@ impl AppState {
         let fallback_executor = ModelFallbackExecutor::new(
             provider_router.clone(),
             &config.providers,
-            usage_tracker,
-            budget_checker,
+            usage_tracker.clone(),
+            budget_checker.clone(),
         );
 
         let task_repo = TaskRepository::new(db.clone(), events.clone(), redactor.clone());
@@ -267,6 +268,14 @@ impl AppState {
             config.runtime.clone(),
         );
 
+        let orchestrator = OrchestratorService::new(
+            runtime.clone(),
+            audit.clone(),
+            usage_tracker,
+            budget_checker,
+        );
+        register_multi_agent_tools(&tools_registry, orchestrator.downgrade());
+
         Ok(Arc::new(Self {
             config,
             started_at: Instant::now(),
@@ -294,6 +303,7 @@ impl AppState {
             provider_router,
             fallback_executor,
             runtime,
+            orchestrator,
             idempotency: IdempotencyCache::default(),
         }))
     }

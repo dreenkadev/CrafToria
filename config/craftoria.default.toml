@@ -26,6 +26,9 @@ tool_output_cap_bytes = 1048576
 tool_timeout_secs = 60
 event_bus_capacity = 1024
 max_concurrent_tasks = 4
+max_concurrent_subagents = 4
+max_delegation_depth = 3
+subagent_timeout_secs = 300
 
 [providers]
 default_timeout_secs = 60

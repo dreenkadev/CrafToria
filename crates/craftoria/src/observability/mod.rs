@@ -3,6 +3,6 @@ pub mod usage;
 
 pub use logging::init_tracing;
 pub use usage::{
-    BudgetActionOnExceed, BudgetCheckOutcome, ComputeBudgetChecker, RecordUsageInput, UsageSummary,
-    UsageTracker,
+    BudgetActionOnExceed, BudgetCheckOutcome, ComputeBudgetChecker, RecordUsageInput,
+    TaskUsageRollup, UsageSummary, UsageTracker,
 };

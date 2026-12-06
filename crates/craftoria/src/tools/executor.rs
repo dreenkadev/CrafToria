@@ -11,7 +11,9 @@ use crate::core::types::{RiskTier, SourceDomain, ToolExecutionStatus};
 use crate::events::{EventBus, EventEnvelope};
 use crate::security::approvals::{ApprovalDecision, ApprovalService, CreateToolApprovalInput};
 use crate::security::audit::{AuditEntry, AuditLogger};
-use crate::security::permissions::{PermissionDecision, PermissionEvaluator};
+use crate::security::permissions::{
+    PermissionDecision, PermissionEvaluator, PermissionProfileRecord,
+};
 use crate::security::prompt_guard::wrap_untrusted_content;
 use crate::security::redaction::SecretRedactor;
 use crate::storage::{Database, insert_outbox_event};
@@ -114,6 +116,27 @@ impl ToolExecutor {
         tool_name: &str,
         arguments: serde_json::Value,
         permission_profile_id: &str,
+        cancel: CancellationToken,
+    ) -> Result<ToolExecutionOutcome> {
+        let profile = self.permissions.load_profile(permission_profile_id).await?;
+        self.execute_with_profile(
+            ctx,
+            call_id,
+            tool_name,
+            arguments,
+            profile.as_ref(),
+            cancel,
+        )
+        .await
+    }
+
+    pub async fn execute_with_profile(
+        &self,
+        ctx: &ToolContext,
+        call_id: &str,
+        tool_name: &str,
+        arguments: serde_json::Value,
+        profile: Option<&PermissionProfileRecord>,
         cancel: CancellationToken,
     ) -> Result<ToolExecutionOutcome> {
         let scrubbed_args = self.redactor.redact_json(&arguments);
@@ -245,9 +268,8 @@ impl ToolExecutor {
             .map(|dyn_t| max_risk_tier(tool_def.risk_tier, dyn_t))
             .unwrap_or(tool_def.risk_tier);
 
-        let profile = self.permissions.load_profile(permission_profile_id).await?;
         let decision = self.permissions.evaluate(
-            profile.as_ref(),
+            profile,
             tool_name,
             effective_risk_tier,
             tool_def.is_read_only,
