@@ -286,12 +286,7 @@ pub fn is_profile_broader(
         if pat == "*" && !parent.rules.allow.iter().any(|p| p == "*") {
             return true;
         }
-        if !parent
-            .rules
-            .allow
-            .iter()
-            .any(|p| pattern_subsumes(p, pat))
-        {
+        if !parent.rules.allow.iter().any(|p| pattern_subsumes(p, pat)) {
             return true;
         }
         if matches_any_pattern(&parent.rules.deny, pat)
@@ -467,7 +462,11 @@ mod tests {
             name: "Standard".into(),
             description: None,
             rules: PermissionRules {
-                allow: vec!["read_file".into(), "search_files".into(), "write_file".into()],
+                allow: vec![
+                    "read_file".into(),
+                    "search_files".into(),
+                    "write_file".into(),
+                ],
                 deny: vec![],
             },
             default_risk_policy: DefaultRiskPolicy::AskMedium,
@@ -497,12 +496,12 @@ mod tests {
         assert!(!is_profile_broader(&standard, &trusted, &known));
         assert!(!is_profile_broader(&standard, &standard, &known));
 
-        let intersected = intersect_profiles(
-            &[&standard, &trusted],
-            Some(&["read_file".into()]),
-        )
-        .unwrap();
-        assert_eq!(intersected.default_risk_policy, DefaultRiskPolicy::AskMedium);
+        let intersected =
+            intersect_profiles(&[&standard, &trusted], Some(&["read_file".into()])).unwrap();
+        assert_eq!(
+            intersected.default_risk_policy,
+            DefaultRiskPolicy::AskMedium
+        );
         assert_eq!(
             evaluate_policy(Some(&intersected), "read_file", RiskTier::Low, true),
             PermissionDecision::Allow
@@ -518,7 +517,12 @@ mod tests {
             PermissionDecision::Allow
         );
         assert!(matches!(
-            evaluate_policy(Some(&rst_intersected), "write_file", RiskTier::Medium, false),
+            evaluate_policy(
+                Some(&rst_intersected),
+                "write_file",
+                RiskTier::Medium,
+                false
+            ),
             PermissionDecision::Deny { .. }
         ));
     }

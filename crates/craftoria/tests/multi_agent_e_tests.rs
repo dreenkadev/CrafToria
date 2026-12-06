@@ -23,9 +23,7 @@ use craftoria::agent::{
     run_agent_cli,
 };
 use craftoria::core::types::{AgentStatus, ProviderType, SubagentRunStatus, TaskStatus};
-use craftoria::memory::{
-    CreateMemoryInput, MemoryRuntimePort, MemoryScope, MemorySearchQuery,
-};
+use craftoria::memory::{CreateMemoryInput, MemoryRuntimePort, MemoryScope, MemorySearchQuery};
 use craftoria::providers::adapters::mock::MockTurn;
 use craftoria::providers::{
     AdapterCallContext, CreateModelInput, CreateProviderInput, NormalizedChatRequest,
@@ -156,7 +154,12 @@ async fn ac_e1_001_and_002_subagent_delegation_non_escalation_and_workspace_isol
         .await;
 
     let parent_agent_id = h
-        .create_agent("MainCoordinator", "prof_standard", Some(&ws_a), Some(&m_main))
+        .create_agent(
+            "MainCoordinator",
+            "prof_standard",
+            Some(&ws_a),
+            Some(&m_main),
+        )
         .await;
 
     let addr = h.spawn_http_server().await;
@@ -279,8 +282,14 @@ async fn ac_e1_001_and_002_subagent_delegation_non_escalation_and_workspace_isol
         .unwrap();
     assert_eq!(del_resp.status(), StatusCode::ACCEPTED);
     let del_json: Value = del_resp.json().await.unwrap();
-    let run_id = del_json["data"]["subagent_run_id"].as_str().unwrap().to_string();
-    let child_task_id = del_json["data"]["child_task_id"].as_str().unwrap().to_string();
+    let run_id = del_json["data"]["subagent_run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let child_task_id = del_json["data"]["child_task_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     // Idempotency replay returns identical payload without spawning a duplicate subagent.
     let del_replay = client
@@ -302,7 +311,8 @@ async fn ac_e1_001_and_002_subagent_delegation_non_escalation_and_workspace_isol
         run_id
     );
 
-    let done_run = wait_for_subagent_status(&h.state, &run_id, &[SubagentRunStatus::Completed]).await;
+    let done_run =
+        wait_for_subagent_status(&h.state, &run_id, &[SubagentRunStatus::Completed]).await;
     assert_eq!(
         done_run.result_summary.as_deref(),
         Some("Verified alpha notes; escape and write were blocked.")
@@ -337,7 +347,11 @@ async fn ac_e1_001_and_002_subagent_delegation_non_escalation_and_workspace_isol
     assert_eq!(deny_audits.0, 2);
 
     // Cleanup parent task
-    let _ = h.state.runtime.cancel_task(&parent_task_id, "cor_done").await;
+    let _ = h
+        .state
+        .runtime
+        .cancel_task(&parent_task_id, "cor_done")
+        .await;
     let _ = child_task_id;
 }
 
@@ -541,12 +555,14 @@ async fn ac_e3_001_agent_isolation_real_memory_b6_and_error_containment() {
     std::fs::create_dir_all(&ws_a_dir).unwrap();
     std::fs::create_dir_all(&ws_b_dir).unwrap();
     let mut tx = state.db.begin_write().await.unwrap();
-    sqlx::query("INSERT INTO workspaces (id, name, root_path) VALUES ('ws_a', 'A', ?), ('ws_b', 'B', ?)")
-        .bind(ws_a_dir.to_string_lossy().as_ref())
-        .bind(ws_b_dir.to_string_lossy().as_ref())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO workspaces (id, name, root_path) VALUES ('ws_a', 'A', ?), ('ws_b', 'B', ?)",
+    )
+    .bind(ws_a_dir.to_string_lossy().as_ref())
+    .bind(ws_b_dir.to_string_lossy().as_ref())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 
     // Seed User memory and Workspace B project memory that MUST NOT leak into Subagent B in ws_a.
@@ -743,7 +759,10 @@ async fn ac_e3_001_agent_isolation_real_memory_b6_and_error_containment() {
         .memory
         .store_memory(
             &sub_a_caller,
-            CreateMemoryInput::new(MemoryScope::session(sess_a.clone()), "SUBAGENT_A_SECRET_NOTE"),
+            CreateMemoryInput::new(
+                MemoryScope::session(sess_a.clone()),
+                "SUBAGENT_A_SECRET_NOTE",
+            ),
         )
         .await
         .unwrap();
@@ -895,13 +914,20 @@ async fn ac_e4_001_custom_role_system_prompt_tool_allowance_and_profile_binding(
         &[SubagentRunStatus::Completed],
     )
     .await;
-    assert_eq!(done.result_summary.as_deref(), Some("Custom role check complete."));
+    assert_eq!(
+        done.result_summary.as_deref(),
+        Some("Custom role check complete.")
+    );
     assert!(!ws_dir.join("hack.txt").exists());
 
     // Verify custom system prompt was injected and `write_file` was omitted from tool schemas & denied at runtime.
     let reqs = mock.recorded_requests();
     assert_eq!(reqs.len(), 2);
-    assert!(reqs[0].messages[0].content.contains("CUSTOM_ROLE_PROMPT_MARKER_991"));
+    assert!(
+        reqs[0].messages[0]
+            .content
+            .contains("CUSTOM_ROLE_PROMPT_MARKER_991")
+    );
     assert!(reqs[0].tools.iter().any(|t| t.name == "read_file"));
     assert!(!reqs[0].tools.iter().any(|t| t.name == "write_file"));
     let second_dump = serde_json::to_string(&reqs[1].messages).unwrap();
@@ -938,7 +964,12 @@ async fn ac_e5_001_agent_registry_crud_status_cli_and_restart_persistence() {
         .unwrap();
     assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
 
-    let owner = h.state.auth.ensure_owner_user("owner", "test-password-123").await.unwrap();
+    let owner = h
+        .state
+        .auth
+        .ensure_owner_user("owner", "test-password-123")
+        .await
+        .unwrap();
     let (ro_tok, _, _) = h
         .state
         .auth
@@ -1018,7 +1049,9 @@ async fn ac_e5_001_agent_registry_crud_status_cli_and_restart_persistence() {
         "role_tester",
         "--json",
     ]);
-    run_agent_cli(&h.state.agents, cli_create.cmd).await.unwrap();
+    run_agent_cli(&h.state.agents, cli_create.cmd)
+        .await
+        .unwrap();
     let cli_ag = h
         .state
         .agents
@@ -1031,7 +1064,14 @@ async fn ac_e5_001_agent_registry_crud_status_cli_and_restart_persistence() {
 
     let cli_del = TestAgentCliParser::parse_from(["agent", "delete", &cli_ag.id, "--json"]);
     run_agent_cli(&h.state.agents, cli_del.cmd).await.unwrap();
-    assert!(h.state.agents.get_agent(&cli_ag.id).await.unwrap().is_none());
+    assert!(
+        h.state
+            .agents
+            .get_agent(&cli_ag.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
 
     // 6. Live runtime status transitions (`waiting`, `paused`, `failed`, `idle`) & `AC-E5-001` restart persistence.
     mock.push_turn(MockTurn::ToolCalls {
@@ -1344,7 +1384,12 @@ async fn ac_e7_001_lifecycle_process_termination_approvals_and_invalid_transitio
         .register_mock_model("lc-prov", "lc-model", 32_768, true, false, true)
         .await;
     let parent_agent_id = h
-        .create_agent("LifecycleParent", "prof_standard", Some(&ws_id), Some(&m_id))
+        .create_agent(
+            "LifecycleParent",
+            "prof_standard",
+            Some(&ws_id),
+            Some(&m_id),
+        )
         .await;
     let addr = h.spawn_http_server().await;
     let client = Client::new();
@@ -1574,7 +1619,12 @@ async fn ac_e7_001_lifecycle_process_termination_approvals_and_invalid_transitio
 
     h.state
         .runtime
-        .fail_task_external(&spawned2.child_task_id, "TEST_FAIL", "forced failure", "cor_e7")
+        .fail_task_external(
+            &spawned2.child_task_id,
+            "TEST_FAIL",
+            "forced failure",
+            "cor_e7",
+        )
         .await
         .unwrap();
     let failed_run = wait_for_subagent_status(
@@ -1594,7 +1644,10 @@ async fn ac_e7_001_lifecycle_process_termination_approvals_and_invalid_transitio
 
     // 3. Invalid state transition (`FR-E7-001`): resuming a CANCELLED or COMPLETED task returns `409 INVALID_STATE_TRANSITION`.
     let bad_resume = client
-        .post(format!("{base}/api/v1/tasks/{}/resume", spawned.child_task_id))
+        .post(format!(
+            "{base}/api/v1/tasks/{}/resume",
+            spawned.child_task_id
+        ))
         .bearer_auth(&h.token)
         .send()
         .await
@@ -1752,8 +1805,18 @@ async fn ac_e8_001_result_aggregation_partial_failure_and_artifacts() {
         .await
         .unwrap();
 
-    wait_for_subagent_status(&h.state, &sub1.subagent_run_id, &[SubagentRunStatus::Completed]).await;
-    wait_for_subagent_status(&h.state, &sub2.subagent_run_id, &[SubagentRunStatus::Failed]).await;
+    wait_for_subagent_status(
+        &h.state,
+        &sub1.subagent_run_id,
+        &[SubagentRunStatus::Completed],
+    )
+    .await;
+    wait_for_subagent_status(
+        &h.state,
+        &sub2.subagent_run_id,
+        &[SubagentRunStatus::Failed],
+    )
+    .await;
 
     // Attach an artifact produced by Subagent 1 (`G5` integration).
     let mut tx = h.state.db.begin_write().await.unwrap();
@@ -1975,14 +2038,30 @@ async fn ac_e9_001_parent_child_tree_cascading_cancel_cost_rollup_depth_and_k6_r
         .await;
     assert!(d4_err.is_err());
 
-    wait_for_subagent_status(&h.state, &c1.subagent_run_id, &[SubagentRunStatus::WaitingForInput])
-        .await;
-    wait_for_subagent_status(&h.state, &c2.subagent_run_id, &[SubagentRunStatus::WaitingForInput])
-        .await;
-    wait_for_subagent_status(&h.state, &gc.subagent_run_id, &[SubagentRunStatus::WaitingForInput])
-        .await;
-    wait_for_subagent_status(&h.state, &d3.subagent_run_id, &[SubagentRunStatus::WaitingForInput])
-        .await;
+    wait_for_subagent_status(
+        &h.state,
+        &c1.subagent_run_id,
+        &[SubagentRunStatus::WaitingForInput],
+    )
+    .await;
+    wait_for_subagent_status(
+        &h.state,
+        &c2.subagent_run_id,
+        &[SubagentRunStatus::WaitingForInput],
+    )
+    .await;
+    wait_for_subagent_status(
+        &h.state,
+        &gc.subagent_run_id,
+        &[SubagentRunStatus::WaitingForInput],
+    )
+    .await;
+    wait_for_subagent_status(
+        &h.state,
+        &d3.subagent_run_id,
+        &[SubagentRunStatus::WaitingForInput],
+    )
+    .await;
 
     // Inspect recursive lineage & rolled-up token/cost attribution (`FR-E9-001`, `FR-E9-003`).
     let tree_resp = client
@@ -1997,7 +2076,10 @@ async fn ac_e9_001_parent_child_tree_cascading_cancel_cost_rollup_depth_and_k6_r
     assert_eq!(tree_resp.status(), StatusCode::OK);
     let tree_json: Value = tree_resp.json().await.unwrap();
     assert_eq!(tree_json["data"].as_array().unwrap().len(), 2);
-    assert_eq!(tree_json["data"][0]["children"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        tree_json["data"][0]["children"].as_array().unwrap().len(),
+        1
+    );
     assert!(
         tree_json["meta"]["usage_rollup"]["subagent_input_tokens"]
             .as_i64()
@@ -2456,7 +2538,11 @@ async fn security_file_scope_enforces_all_write_tools_and_blocks_escapes() {
     .await;
     assert!(!ws_dir.join("outside_grand.txt").exists());
 
-    let _ = h.state.runtime.cancel_task(&parent_task.id, "cor_done").await;
+    let _ = h
+        .state
+        .runtime
+        .cancel_task(&parent_task.id, "cor_done")
+        .await;
 }
 
 #[tokio::test]

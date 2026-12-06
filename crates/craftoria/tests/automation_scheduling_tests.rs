@@ -10,9 +10,7 @@ use common::{TestHarness, wait_for_task_status};
 use craftoria::CraftoriaPorts;
 use craftoria::agent::CreateAgentInput;
 use craftoria::agent::runtime::{PlanningMode, SubmitTaskInput};
-use craftoria::automation::{
-    HeartbeatStatus, JobStatus, JobType, compute_hmac_signature,
-};
+use craftoria::automation::{HeartbeatStatus, JobStatus, JobType, compute_hmac_signature};
 use craftoria::core::new_id;
 use craftoria::core::types::TaskStatus;
 use craftoria::providers::adapters::mock::MockTurn;
@@ -107,13 +105,16 @@ async fn ac_f1_001_002_cron_validation_atomic_trigger_ws_events_and_approval_pau
             correlation_id: "cor_ro".into(),
             idempotency_key: None,
         },
-        axum::Json(serde_json::from_value(json!({
-            "name": "Denied",
-            "job_type": "recurring",
-            "cron_expr": "*/5 * * * *",
-            "target_type": "agent_task",
-            "target_id": agent_id,
-        })).unwrap()),
+        axum::Json(
+            serde_json::from_value(json!({
+                "name": "Denied",
+                "job_type": "recurring",
+                "cron_expr": "*/5 * * * *",
+                "target_type": "agent_task",
+                "target_id": agent_id,
+            }))
+            .unwrap(),
+        ),
     )
     .await;
     assert_eq!(ro_resp.status(), StatusCode::FORBIDDEN);
@@ -183,8 +184,8 @@ async fn ac_f1_001_002_cron_validation_atomic_trigger_ws_events_and_approval_pau
 
     // AC-F1-001: Make job due within grace window, run scheduler tick -> enqueues task once & advances next_run_at
     mock.push_text("Workspace summary complete.");
-    let due_ts = (Utc::now() - chrono::Duration::seconds(2))
-        .to_rfc3339_opts(SecondsFormat::Millis, true);
+    let due_ts =
+        (Utc::now() - chrono::Duration::seconds(2)).to_rfc3339_opts(SecondsFormat::Millis, true);
     {
         let mut tx = h.state.db.begin_write().await.unwrap();
         sqlx::query("UPDATE scheduled_jobs SET next_run_at = ? WHERE id = ?")
@@ -199,11 +200,12 @@ async fn ac_f1_001_002_cron_validation_atomic_trigger_ws_events_and_approval_pau
     let fired = h.state.automation.scheduler.run_due_tick().await.unwrap();
     assert_eq!(fired, 1);
 
-    let task_rows: Vec<(String,)> = sqlx::query_as("SELECT id FROM tasks WHERE scheduled_job_id = ?")
-        .bind(&job_id)
-        .fetch_all(h.state.db.read_pool())
-        .await
-        .unwrap();
+    let task_rows: Vec<(String,)> =
+        sqlx::query_as("SELECT id FROM tasks WHERE scheduled_job_id = ?")
+            .bind(&job_id)
+            .fetch_all(h.state.db.read_pool())
+            .await
+            .unwrap();
     assert_eq!(task_rows.len(), 1);
     let task_id = &task_rows[0].0;
     let done = wait_for_task_status(&h.state, task_id, &[TaskStatus::Completed]).await;
@@ -218,7 +220,10 @@ async fn ac_f1_001_002_cron_validation_atomic_trigger_ws_events_and_approval_pau
         .unwrap()
         .unwrap();
     assert!(updated_job.last_run_at.is_some());
-    assert!(updated_job.next_run_at.as_deref().unwrap() >= initial_next_run.as_str() || updated_job.next_run_at.as_deref().unwrap() > due_ts.as_str());
+    assert!(
+        updated_job.next_run_at.as_deref().unwrap() >= initial_next_run.as_str()
+            || updated_job.next_run_at.as_deref().unwrap() > due_ts.as_str()
+    );
 
     // Running another due tick immediately does NOT double-fire
     let fired_again = h.state.automation.scheduler.run_due_tick().await.unwrap();
@@ -266,19 +271,23 @@ async fn ac_f1_001_002_cron_validation_atomic_trigger_ws_events_and_approval_pau
     .await;
     assert_eq!(trig_status, StatusCode::ACCEPTED);
     let apr_task_id = trig_body["data"]["task_id"].as_str().unwrap();
-    let waiting = wait_for_task_status(&h.state, apr_task_id, &[TaskStatus::AwaitingApproval]).await;
+    let waiting =
+        wait_for_task_status(&h.state, apr_task_id, &[TaskStatus::AwaitingApproval]).await;
     assert_eq!(waiting.status, TaskStatus::AwaitingApproval);
 
-    let notif_cnt: (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM notifications WHERE category = 'approval'",
-    )
-    .fetch_one(h.state.db.read_pool())
-    .await
-    .unwrap();
+    let notif_cnt: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM notifications WHERE category = 'approval'")
+            .fetch_one(h.state.db.read_pool())
+            .await
+            .unwrap();
     assert!(notif_cnt.0 >= 1);
 
     // Cancel task and delete job cleanly
-    let _ = h.state.runtime.cancel_task(apr_task_id, "cor_cleanup").await;
+    let _ = h
+        .state
+        .runtime
+        .cancel_task(apr_task_id, "cor_cleanup")
+        .await;
     let (del_status, _) = http_json(
         &app,
         "DELETE",
@@ -358,8 +367,8 @@ async fn ac_f2_001_one_time_job_executes_once_and_recurring_interval_reschedules
         .unwrap();
 
     // Past timestamp without `run_if_past` is rejected
-    let past_iso = (Utc::now() - chrono::Duration::seconds(60))
-        .to_rfc3339_opts(SecondsFormat::Millis, true);
+    let past_iso =
+        (Utc::now() - chrono::Duration::seconds(60)).to_rfc3339_opts(SecondsFormat::Millis, true);
     let past_err = state
         .automation
         .scheduler
@@ -429,7 +438,10 @@ async fn ac_f2_001_one_time_job_executes_once_and_recurring_interval_reschedules
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(observed_completed, "one_time job did not fire and transition to completed");
+    assert!(
+        observed_completed,
+        "one_time job did not fire and transition to completed"
+    );
 
     // Wait a bit longer and assert exactly ONE task was ever created for it
     tokio::time::sleep(Duration::from_millis(160)).await;
@@ -683,7 +695,10 @@ async fn ac_f4_001_002_event_hooks_trigger_once_and_halt_recursion_at_max_depth(
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    assert!(halted, "recursion guard did not halt hook chain at max_depth");
+    assert!(
+        halted,
+        "recursion guard did not halt hook chain at max_depth"
+    );
 
     tokio::time::sleep(Duration::from_millis(100)).await;
 
@@ -782,11 +797,15 @@ async fn ac_f5_001_002_webhook_hmac_replay_ratelimit_and_untrusted_isolation() {
     )
     .await;
     assert_eq!(cw_status, StatusCode::CREATED);
-    let ingress_path = cw_body["data"]["ingress_path"].as_str().unwrap().to_string();
+    let ingress_path = cw_body["data"]["ingress_path"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(!cw_body.to_string().contains(secret));
 
     // GET /api/v1/webhooks must never expose plaintext secret
-    let (lw_status, lw_body) = http_json(&app, "GET", "/api/v1/webhooks", &h.token, None, &[]).await;
+    let (lw_status, lw_body) =
+        http_json(&app, "GET", "/api/v1/webhooks", &h.token, None, &[]).await;
     assert_eq!(lw_status, StatusCode::OK);
     assert!(!lw_body.to_string().contains(secret));
 
@@ -878,7 +897,10 @@ async fn ac_f5_001_002_webhook_hmac_replay_ratelimit_and_untrusted_isolation() {
         &[],
     )
     .await;
-    let ingress_path_2 = cw2_body["data"]["ingress_path"].as_str().unwrap().to_string();
+    let ingress_path_2 = cw2_body["data"]["ingress_path"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     // Oversized payload (> 512 bytes) -> 413
     let big_body = vec![b'a'; 600];
@@ -889,7 +911,10 @@ async fn ac_f5_001_002_webhook_hmac_replay_ratelimit_and_untrusted_isolation() {
                 .method(Method::POST)
                 .uri(&ingress_path_2)
                 .header("content-type", "application/json")
-                .header("x-craftoria-signature", compute_hmac_signature(secret, &big_body))
+                .header(
+                    "x-craftoria-signature",
+                    compute_hmac_signature(secret, &big_body),
+                )
                 .body(Body::from(big_body))
                 .unwrap(),
         )
@@ -956,15 +981,17 @@ async fn ac_f5_001_002_webhook_hmac_replay_ratelimit_and_untrusted_isolation() {
 
     // Wait for workflow task to complete & verify I10 untrusted delimiters in persisted prompt
     let done = wait_for_task_status(&h.state, &task_id, &[TaskStatus::Completed]).await;
-    assert!(done.prompt_redacted.contains("<<<CRAFTORIA_UNTRUSTED_CONTENT"));
+    assert!(
+        done.prompt_redacted
+            .contains("<<<CRAFTORIA_UNTRUSTED_CONTENT")
+    );
     assert_eq!(done.workflow_run_id.as_deref(), Some(wfr_id.as_str()));
 
-    let wf_run_status: (String,) =
-        sqlx::query_as("SELECT status FROM workflow_runs WHERE id = ?")
-            .bind(&wfr_id)
-            .fetch_one(h.state.db.read_pool())
-            .await
-            .unwrap();
+    let wf_run_status: (String,) = sqlx::query_as("SELECT status FROM workflow_runs WHERE id = ?")
+        .bind(&wfr_id)
+        .fetch_one(h.state.db.read_pool())
+        .await
+        .unwrap();
     assert_eq!(wf_run_status.0, "completed");
 }
 
@@ -1011,11 +1038,13 @@ async fn ac_f6_001_heartbeat_respects_w42_budget_idle_noop_and_triggers_active_g
     let goal_id = format!("goal_{}", new_id());
     {
         let mut tx = h.state.db.begin_write().await.unwrap();
-        sqlx::query("INSERT INTO goals (id, title, status) VALUES (?, 'Check nightly tests', 'active')")
-            .bind(&goal_id)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO goals (id, title, status) VALUES (?, 'Check nightly tests', 'active')",
+        )
+        .bind(&goal_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
         tx.commit().await.unwrap();
     }
     mock.push_text("Heartbeat checked active goal.");
@@ -1134,8 +1163,8 @@ async fn ac_f7_001_persistent_job_state_survives_restart_and_reconciles_misfires
         .unwrap();
 
     // Simulate downtime where both jobs had next_run_at 1 hour in the past (> misfire_grace_secs=60)
-    let stale_past = (Utc::now() - chrono::Duration::hours(1))
-        .to_rfc3339_opts(SecondsFormat::Millis, true);
+    let stale_past =
+        (Utc::now() - chrono::Duration::hours(1)).to_rfc3339_opts(SecondsFormat::Millis, true);
     {
         let mut tx = h.state.db.begin_write().await.unwrap();
         sqlx::query("UPDATE scheduled_jobs SET next_run_at = ? WHERE id IN (?, ?)")
@@ -1172,7 +1201,10 @@ async fn ac_f7_001_persistent_job_state_survives_restart_and_reconciles_misfires
     // `skip` job advanced next_run_at into the future without firing stale slot
     assert!(skip_after.next_run_at.as_deref().unwrap() > stale_past.as_str());
     // `run_once` job kept due slot so next tick runs it once
-    assert_eq!(run_once_after.next_run_at.as_deref(), Some(stale_past.as_str()));
+    assert_eq!(
+        run_once_after.next_run_at.as_deref(),
+        Some(stale_past.as_str())
+    );
 
     // Register mock turn for reopened AppState and re-load in-memory vault secret for provider
     let provs = h.state.providers_registry.list_providers().await.unwrap();
@@ -1194,11 +1226,12 @@ async fn ac_f7_001_persistent_job_state_survives_restart_and_reconciles_misfires
     assert_eq!(fired, 1);
 
     // Verify skip_job did NOT fire, and run_once_job fired ONCE, completed, and advanced next_run_at
-    let skip_tasks: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM tasks WHERE scheduled_job_id = ?")
-        .bind(&skip_job.id)
-        .fetch_one(h.state.db.read_pool())
-        .await
-        .unwrap();
+    let skip_tasks: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM tasks WHERE scheduled_job_id = ?")
+            .bind(&skip_job.id)
+            .fetch_one(h.state.db.read_pool())
+            .await
+            .unwrap();
     let run_once_tasks: Vec<(String,)> =
         sqlx::query_as("SELECT id FROM tasks WHERE scheduled_job_id = ?")
             .bind(&run_once_job.id)
@@ -1490,8 +1523,8 @@ async fn ac_f9_001_pause_resume_preserves_completed_steps_across_restart_and_job
     assert_eq!(jp_body["data"]["status"], "paused");
 
     // Make next_run_at past while paused -> due tick must NOT trigger paused job
-    let past_due = (Utc::now() - chrono::Duration::seconds(5))
-        .to_rfc3339_opts(SecondsFormat::Millis, true);
+    let past_due =
+        (Utc::now() - chrono::Duration::seconds(5)).to_rfc3339_opts(SecondsFormat::Millis, true);
     {
         let mut tx = h.state.db.begin_write().await.unwrap();
         sqlx::query("UPDATE scheduled_jobs SET next_run_at = ? WHERE id = ?")
@@ -1502,7 +1535,10 @@ async fn ac_f9_001_pause_resume_preserves_completed_steps_across_restart_and_job
             .unwrap();
         tx.commit().await.unwrap();
     }
-    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    assert_eq!(
+        h.state.automation.scheduler.run_due_tick().await.unwrap(),
+        0
+    );
 
     // Resume scheduled job -> status active & next_run_at refreshed to future slot
     let (jr_status, jr_body) = http_json(
@@ -1544,8 +1580,8 @@ async fn f1_f4_f5_f6_management_routes_bearer_replay_rotation_and_filtering() {
     assert_eq!(up_ag_body["data"]["heartbeat_interval_sec"], 120);
 
     // 2. Create jobs and filter via GET /api/v1/jobs?status=...&job_type=... (`F1`, `F2`)
-    let future_iso = (Utc::now() + chrono::Duration::hours(1))
-        .to_rfc3339_opts(SecondsFormat::Millis, true);
+    let future_iso =
+        (Utc::now() + chrono::Duration::hours(1)).to_rfc3339_opts(SecondsFormat::Millis, true);
     let (j1_st, j1_body) = http_json(
         &app,
         "POST",
@@ -1659,7 +1695,10 @@ async fn f1_f4_f5_f6_management_routes_bearer_replay_rotation_and_filtering() {
     .await;
     assert_eq!(wh_st, StatusCode::CREATED);
     let wh_id = wh_body["data"]["id"].as_str().unwrap().to_string();
-    let ingress_path = wh_body["data"]["ingress_path"].as_str().unwrap().to_string();
+    let ingress_path = wh_body["data"]["ingress_path"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     let body_bytes = serde_json::to_vec(&json!({ "action": "ping" })).unwrap();
 
@@ -1728,7 +1767,10 @@ async fn f1_f4_f5_f6_management_routes_bearer_replay_rotation_and_filtering() {
                 .method(Method::POST)
                 .uri(&ingress_path)
                 .header("content-type", "application/json")
-                .header("x-craftoria-signature", compute_hmac_signature(secret1, &body_bytes))
+                .header(
+                    "x-craftoria-signature",
+                    compute_hmac_signature(secret1, &body_bytes),
+                )
                 .body(Body::from(body_bytes.clone()))
                 .unwrap(),
         )
@@ -1744,7 +1786,10 @@ async fn f1_f4_f5_f6_management_routes_bearer_replay_rotation_and_filtering() {
                 .method(Method::POST)
                 .uri(&ingress_path)
                 .header("content-type", "application/json")
-                .header("x-craftoria-signature", compute_hmac_signature(secret2, &body_bytes))
+                .header(
+                    "x-craftoria-signature",
+                    compute_hmac_signature(secret2, &body_bytes),
+                )
                 .body(Body::from(body_bytes.clone()))
                 .unwrap(),
         )
@@ -1771,7 +1816,10 @@ async fn f1_f4_f5_f6_management_routes_bearer_replay_rotation_and_filtering() {
                 .method(Method::POST)
                 .uri(&ingress_path)
                 .header("content-type", "application/json")
-                .header("x-craftoria-signature", compute_hmac_signature(secret2, &body_bytes))
+                .header(
+                    "x-craftoria-signature",
+                    compute_hmac_signature(secret2, &body_bytes),
+                )
                 .body(Body::from(body_bytes))
                 .unwrap(),
         )
@@ -1799,8 +1847,8 @@ async fn f1_f4_f5_f6_management_routes_bearer_replay_rotation_and_filtering() {
     .unwrap();
     assert_eq!(mig7, Some((7, "category f automation".to_string(), 1)));
 
-    let default_toml =
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../config/craftoria.default.toml");
+    let default_toml = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../config/craftoria.default.toml");
     let cfg = craftoria::core::AppConfig::load(Some(&default_toml)).unwrap();
     assert_eq!(cfg.automation.default_hook_max_depth, 3);
     assert_eq!(cfg.automation.retry_max_attempts, 3);
@@ -1839,8 +1887,8 @@ async fn scheduled_job_disabled_target_never_completes_one_time_and_enforces_ret
     let app = h.state.router();
 
     // 1. Create a due one_time job targeting agent_id, then disable the agent.
-    let due_past = (Utc::now() - chrono::Duration::seconds(2))
-        .to_rfc3339_opts(SecondsFormat::Millis, true);
+    let due_past =
+        (Utc::now() - chrono::Duration::seconds(2)).to_rfc3339_opts(SecondsFormat::Millis, true);
     let one_time_fail = h
         .state
         .automation
@@ -1899,7 +1947,10 @@ async fn scheduled_job_disabled_target_never_completes_one_time_and_enforces_ret
     assert_eq!(after_manual.status, JobStatus::Active);
 
     // Attempt 1 via scheduler tick: MUST NOT become Completed; stays Active with retry_count=1 and backoff next_run_at.
-    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    assert_eq!(
+        h.state.automation.scheduler.run_due_tick().await.unwrap(),
+        0
+    );
     let after_try1 = h
         .state
         .automation
@@ -1913,7 +1964,10 @@ async fn scheduled_job_disabled_target_never_completes_one_time_and_enforces_ret
     assert!(after_try1.next_run_at.as_deref().unwrap() > due_past.as_str());
 
     // Immediate tick before 40ms backoff expires does NOT re-attempt.
-    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    assert_eq!(
+        h.state.automation.scheduler.run_due_tick().await.unwrap(),
+        0
+    );
     let still_try1 = h
         .state
         .automation
@@ -1926,7 +1980,10 @@ async fn scheduled_job_disabled_target_never_completes_one_time_and_enforces_ret
 
     // Attempt 2 after 40ms backoff: retry_count=2, still Active, next_run_at backed off ~80ms.
     tokio::time::sleep(Duration::from_millis(55)).await;
-    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    assert_eq!(
+        h.state.automation.scheduler.run_due_tick().await.unwrap(),
+        0
+    );
     let after_try2 = h
         .state
         .automation
@@ -1940,7 +1997,10 @@ async fn scheduled_job_disabled_target_never_completes_one_time_and_enforces_ret
 
     // Attempt 3 after 80ms backoff: exhausts retry_max_attempts=3 -> Disabled (never Completed!).
     tokio::time::sleep(Duration::from_millis(95)).await;
-    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    assert_eq!(
+        h.state.automation.scheduler.run_due_tick().await.unwrap(),
+        0
+    );
     let after_try3 = h
         .state
         .automation
@@ -1952,11 +2012,12 @@ async fn scheduled_job_disabled_target_never_completes_one_time_and_enforces_ret
     assert_eq!(after_try3.status, JobStatus::Disabled);
     assert_eq!(after_try3.retry_count, 3);
 
-    let failed_tasks: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM tasks WHERE scheduled_job_id = ?")
-        .bind(&one_time_fail.id)
-        .fetch_one(h.state.db.read_pool())
-        .await
-        .unwrap();
+    let failed_tasks: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM tasks WHERE scheduled_job_id = ?")
+            .bind(&one_time_fail.id)
+            .fetch_one(h.state.db.read_pool())
+            .await
+            .unwrap();
     assert_eq!(failed_tasks.0, 0);
 
     let dis_notifs: (i64,) =
@@ -1993,7 +2054,10 @@ async fn scheduled_job_disabled_target_never_completes_one_time_and_enforces_ret
         .unwrap();
 
     // Fail once while agent disabled
-    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    assert_eq!(
+        h.state.automation.scheduler.run_due_tick().await.unwrap(),
+        0
+    );
     let rec_try1 = h
         .state
         .automation
@@ -2019,7 +2083,10 @@ async fn scheduled_job_disabled_target_never_completes_one_time_and_enforces_ret
     mock.push_text("Recovered one_time job succeeded.");
 
     tokio::time::sleep(Duration::from_millis(55)).await;
-    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 1);
+    assert_eq!(
+        h.state.automation.scheduler.run_due_tick().await.unwrap(),
+        1
+    );
     let rec_done = h
         .state
         .automation
@@ -2126,7 +2193,10 @@ async fn scheduled_job_disabled_target_never_completes_one_time_and_enforces_ret
     assert_eq!(wf_man_body["error"]["code"], "WORKFLOW_DISABLED");
 
     // Exhaust 3 attempts on both disabled-workflow jobs
-    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    assert_eq!(
+        h.state.automation.scheduler.run_due_tick().await.unwrap(),
+        0
+    );
     let wf_ot_1 = h
         .state
         .automation
@@ -2139,9 +2209,15 @@ async fn scheduled_job_disabled_target_never_completes_one_time_and_enforces_ret
     assert_eq!(wf_ot_1.retry_count, 1);
 
     tokio::time::sleep(Duration::from_millis(55)).await;
-    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    assert_eq!(
+        h.state.automation.scheduler.run_due_tick().await.unwrap(),
+        0
+    );
     tokio::time::sleep(Duration::from_millis(95)).await;
-    assert_eq!(h.state.automation.scheduler.run_due_tick().await.unwrap(), 0);
+    assert_eq!(
+        h.state.automation.scheduler.run_due_tick().await.unwrap(),
+        0
+    );
 
     let wf_ot_final = h
         .state

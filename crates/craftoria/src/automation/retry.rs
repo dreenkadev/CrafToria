@@ -92,7 +92,9 @@ pub fn classify_craftoria_error(err: &CraftoriaError) -> ErrorRetryClass {
         CraftoriaError::ProviderTimeout(_) | CraftoriaError::RateLimited(_) => {
             ErrorRetryClass::Retryable
         }
-        CraftoriaError::ProviderUnavailable { retryable: true, .. } => ErrorRetryClass::Retryable,
+        CraftoriaError::ProviderUnavailable {
+            retryable: true, ..
+        } => ErrorRetryClass::Retryable,
         _ => ErrorRetryClass::NonRetryable,
     }
 }
@@ -189,8 +191,8 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
 

@@ -9,9 +9,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::AppState;
-use crate::agent::{
-    CreateAgentInput, CreateRoleInput, UpdateAgentExtendedInput, UpdateRoleInput,
-};
+use crate::agent::{CreateAgentInput, CreateRoleInput, UpdateAgentExtendedInput, UpdateRoleInput};
 use crate::api::extractors::{
     AuthUser, RequestContext, api_err, ok_json, ok_paged_json, require_scope,
 };
@@ -90,7 +88,9 @@ pub async fn list_agents(
         )
         .await
     {
-        Ok((items, next_cursor)) => ok_paged_json(items, ctx.request_id, next_cursor).into_response(),
+        Ok((items, next_cursor)) => {
+            ok_paged_json(items, ctx.request_id, next_cursor).into_response()
+        }
         Err(e) => api_err(&state, e, &ctx.request_id),
     }
 }
@@ -140,7 +140,11 @@ pub async fn create_agent(
     {
         Ok(agent) => {
             let final_agent = if let Some(interval) = hb {
-                match state.agents.set_heartbeat_interval(&agent.id, Some(interval)).await {
+                match state
+                    .agents
+                    .set_heartbeat_interval(&agent.id, Some(interval))
+                    .await
+                {
                     Ok(updated) => updated,
                     Err(e) => return api_err(&state, e, &ctx.request_id),
                 }
@@ -171,7 +175,8 @@ pub async fn get_agent(
     ctx: RequestContext,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(resp) = require_scope(&state, &user, "agents:read", &format!("agent:{id}"), &ctx).await
+    if let Err(resp) =
+        require_scope(&state, &user, "agents:read", &format!("agent:{id}"), &ctx).await
     {
         return resp;
     }
@@ -205,7 +210,10 @@ pub async fn update_agent(
     if raw.is_empty() {
         return api_err(
             &state,
-            CraftoriaError::bad_request("EMPTY_UPDATE", "request body must contain at least one field"),
+            CraftoriaError::bad_request(
+                "EMPTY_UPDATE",
+                "request body must contain at least one field",
+            ),
             &ctx.request_id,
         );
     }
@@ -321,8 +329,14 @@ pub async fn get_agent_role(
     ctx: RequestContext,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(resp) =
-        require_scope(&state, &user, "agents:read", &format!("agent_role:{id}"), &ctx).await
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "agents:read",
+        &format!("agent_role:{id}"),
+        &ctx,
+    )
+    .await
     {
         return resp;
     }
@@ -344,15 +358,24 @@ pub async fn update_agent_role(
     Path(id): Path<String>,
     Json(raw): Json<Map<String, Value>>,
 ) -> Response {
-    if let Err(resp) =
-        require_scope(&state, &user, "agents:write", &format!("agent_role:{id}"), &ctx).await
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "agents:write",
+        &format!("agent_role:{id}"),
+        &ctx,
+    )
+    .await
     {
         return resp;
     }
     if raw.is_empty() {
         return api_err(
             &state,
-            CraftoriaError::bad_request("EMPTY_UPDATE", "request body must contain at least one field"),
+            CraftoriaError::bad_request(
+                "EMPTY_UPDATE",
+                "request body must contain at least one field",
+            ),
             &ctx.request_id,
         );
     }
@@ -383,8 +406,14 @@ pub async fn delete_agent_role(
     ctx: RequestContext,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(resp) =
-        require_scope(&state, &user, "agents:write", &format!("agent_role:{id}"), &ctx).await
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "agents:write",
+        &format!("agent_role:{id}"),
+        &ctx,
+    )
+    .await
     {
         return resp;
     }

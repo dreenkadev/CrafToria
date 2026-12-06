@@ -121,15 +121,8 @@ impl ToolExecutor {
         cancel: CancellationToken,
     ) -> Result<ToolExecutionOutcome> {
         let profile = self.permissions.load_profile(permission_profile_id).await?;
-        self.execute_with_profile(
-            ctx,
-            call_id,
-            tool_name,
-            arguments,
-            profile.as_ref(),
-            cancel,
-        )
-        .await
+        self.execute_with_profile(ctx, call_id, tool_name, arguments, profile.as_ref(), cancel)
+            .await
     }
 
     pub async fn execute_with_profile(
@@ -959,25 +952,18 @@ fn parse_agent_file_scope(config_json: &str) -> Option<Vec<String>> {
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .collect();
-    if items.is_empty() {
-        None
-    } else {
-        Some(items)
-    }
+    if items.is_empty() { None } else { Some(items) }
 }
 
 fn extract_write_target_paths(tool_name: &str, args: &serde_json::Value) -> Result<Vec<String>> {
     match tool_name {
         "write_file" | "edit_file" | "delete_file" => {
-            let p = args
-                .get("path")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| {
-                    CraftoriaError::forbidden(
-                        "FILE_SCOPE_VIOLATION",
-                        format!("tool '{tool_name}' is missing required 'path' argument"),
-                    )
-                })?;
+            let p = args.get("path").and_then(|v| v.as_str()).ok_or_else(|| {
+                CraftoriaError::forbidden(
+                    "FILE_SCOPE_VIOLATION",
+                    format!("tool '{tool_name}' is missing required 'path' argument"),
+                )
+            })?;
             Ok(vec![p.to_string()])
         }
         "patch_file" => {
@@ -1068,9 +1054,7 @@ pub fn enforce_file_scope(
             if !matched {
                 return Err(CraftoriaError::forbidden(
                     "FILE_SCOPE_VIOLATION",
-                    format!(
-                        "tool '{tool_name}' target '{target}' is outside assigned file_scope"
-                    ),
+                    format!("tool '{tool_name}' target '{target}' is outside assigned file_scope"),
                 ));
             }
         }
@@ -1153,11 +1137,8 @@ mod tests {
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(ws.join("other.txt"), ws.join("src/sym_other.txt")).unwrap();
-            std::os::unix::fs::symlink(
-                outside_ws.join("leak.txt"),
-                ws.join("src/sym_outside.txt"),
-            )
-            .unwrap();
+            std::os::unix::fs::symlink(outside_ws.join("leak.txt"), ws.join("src/sym_outside.txt"))
+                .unwrap();
         }
 
         let layers = vec![vec!["src/a.rs".into(), "src/sub/".into()]];

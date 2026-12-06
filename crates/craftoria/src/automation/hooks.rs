@@ -77,7 +77,9 @@ impl EventHookService {
         }
         ensure_json_object(&input.filter_json, "filter_json")?;
 
-        let max_depth = input.max_depth.unwrap_or(self.config.default_hook_max_depth);
+        let max_depth = input
+            .max_depth
+            .unwrap_or(self.config.default_hook_max_depth);
         if max_depth == 0 {
             return Err(CraftoriaError::validation_field(
                 "INVALID_MAX_DEPTH",
@@ -158,7 +160,10 @@ impl EventHookService {
         input: UpdateEventHookInput,
     ) -> Result<EventHookRecord> {
         let mut hook = self.repo.get_hook(hook_id).await?.ok_or_else(|| {
-            CraftoriaError::not_found("HOOK_NOT_FOUND", format!("event hook '{hook_id}' not found"))
+            CraftoriaError::not_found(
+                "HOOK_NOT_FOUND",
+                format!("event hook '{hook_id}' not found"),
+            )
         })?;
         if let Some(ev_type) = input.event_type {
             let t = ev_type.trim().to_string();
@@ -505,7 +510,13 @@ impl EventHookService {
                 }
                 if let Some(ref tid) = spawned_tid {
                     self.runtime
-                        .spawn_existing_task(tid.clone(), None, PlanningMode::Skip, Vec::new(), Some(5))
+                        .spawn_existing_task(
+                            tid.clone(),
+                            None,
+                            PlanningMode::Skip,
+                            Vec::new(),
+                            Some(5),
+                        )
                         .await;
                 }
                 Ok((spawned_tid, Some(wfr_id)))

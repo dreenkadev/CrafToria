@@ -366,11 +366,15 @@ impl TaskRepository {
                     TaskStatus::Completed => scrubbed_summary.clone(),
                     TaskStatus::Failed => scrubbed_error
                         .as_ref()
-                        .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(str::to_string))
+                        .and_then(|v| {
+                            v.get("message")
+                                .and_then(|m| m.as_str())
+                                .map(str::to_string)
+                        })
                         .or_else(|| scrubbed_error.as_ref().map(|v| v.to_string())),
-                    TaskStatus::Cancelled => {
-                        scrubbed_summary.clone().or_else(|| Some("cancelled".to_string()))
-                    }
+                    TaskStatus::Cancelled => scrubbed_summary
+                        .clone()
+                        .or_else(|| Some("cancelled".to_string())),
                     _ => None,
                 };
                 let sub_completed_at = if next_sub.is_terminal() {
@@ -548,12 +552,11 @@ impl TaskRepository {
         // Synchronize `agents.status` atomically within the same SQLite transaction (`E5`, `E7`)
         // so task status readers never observe stale agent runtime status.
         let mut agent_evt: Option<EventEnvelope> = None;
-        if let Some((prev_agent_status, enabled_int)) = sqlx::query_as::<_, (String, i64)>(
-            "SELECT status, enabled FROM agents WHERE id = ?",
-        )
-        .bind(&agent_id)
-        .fetch_optional(&mut *tx)
-        .await?
+        if let Some((prev_agent_status, enabled_int)) =
+            sqlx::query_as::<_, (String, i64)>("SELECT status, enabled FROM agents WHERE id = ?")
+                .bind(&agent_id)
+                .fetch_optional(&mut *tx)
+                .await?
         {
             let other_running: (i64,) = sqlx::query_as(
                 "SELECT COUNT(*) FROM tasks WHERE agent_id = ? AND id != ? AND status IN ('PLANNING', 'RUNNING')",
@@ -662,20 +665,21 @@ impl TaskRepository {
                 TaskStatus::Failed => "failed",
                 _ => "cancelled",
             };
-            sqlx::query(
-                "UPDATE workflow_runs SET status = ?, completed_at = ? WHERE id = ?",
-            )
-            .bind(wf_status)
-            .bind(&now)
-            .bind(wf_run_id)
-            .execute(&mut *tx)
-            .await?;
+            sqlx::query("UPDATE workflow_runs SET status = ?, completed_at = ? WHERE id = ?")
+                .bind(wf_status)
+                .bind(&now)
+                .bind(wf_run_id)
+                .execute(&mut *tx)
+                .await?;
         }
 
         if let Some(ref job_id) = row_job_id
             && matches!(
                 to_status,
-                TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Paused | TaskStatus::Running
+                TaskStatus::Completed
+                    | TaskStatus::Failed
+                    | TaskStatus::Paused
+                    | TaskStatus::Running
             )
         {
             if to_status == TaskStatus::Completed {
@@ -945,9 +949,8 @@ impl TaskRepository {
         let Some((Some(raw),)) = row else {
             return Ok(None);
         };
-        let ckpt: TaskCheckpoint = serde_json::from_str(&raw).map_err(|e| {
-            CraftoriaError::Internal(format!("corrupt task checkpoint_json: {e}"))
-        })?;
+        let ckpt: TaskCheckpoint = serde_json::from_str(&raw)
+            .map_err(|e| CraftoriaError::Internal(format!("corrupt task checkpoint_json: {e}")))?;
         Ok(Some(ckpt))
     }
 

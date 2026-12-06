@@ -504,7 +504,11 @@ impl AgentRuntimeEngine {
             ));
         }
 
-        let ckpt = self.tasks.load_checkpoint(task_id).await?.unwrap_or_default();
+        let ckpt = self
+            .tasks
+            .load_checkpoint(task_id)
+            .await?
+            .unwrap_or_default();
 
         let updated = self
             .tasks
@@ -564,7 +568,11 @@ impl AgentRuntimeEngine {
             ));
         }
 
-        let ckpt = self.tasks.load_checkpoint(task_id).await?.unwrap_or_default();
+        let ckpt = self
+            .tasks
+            .load_checkpoint(task_id)
+            .await?
+            .unwrap_or_default();
         self.tasks.clear_error_for_retry(task_id).await?;
         let updated = self
             .tasks

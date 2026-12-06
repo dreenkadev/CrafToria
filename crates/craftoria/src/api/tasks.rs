@@ -337,9 +337,12 @@ pub async fn delegate_task(
                 }
             });
             if let Some(idem_key) = &ctx.idempotency_key {
-                state
-                    .idempotency
-                    .insert(&idem_scope, idem_key, StatusCode::ACCEPTED, payload.clone());
+                state.idempotency.insert(
+                    &idem_scope,
+                    idem_key,
+                    StatusCode::ACCEPTED,
+                    payload.clone(),
+                );
             }
             (StatusCode::ACCEPTED, Json(payload)).into_response()
         }

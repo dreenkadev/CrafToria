@@ -112,7 +112,10 @@ impl SchedulerService {
 
         let (cron_expr, next_run_at) = match input.job_type {
             JobType::OneTime => {
-                if input.cron_expr.as_deref().is_some_and(|s| !s.trim().is_empty())
+                if input
+                    .cron_expr
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty())
                     || input.interval_secs.is_some()
                 {
                     return Err(CraftoriaError::validation_field(
@@ -139,43 +142,44 @@ impl SchedulerService {
                         "one_time schedule timestamp is in the past",
                     ));
                 }
-                (None, Some(run_dt.to_rfc3339_opts(SecondsFormat::Millis, true)))
+                (
+                    None,
+                    Some(run_dt.to_rfc3339_opts(SecondsFormat::Millis, true)),
+                )
             }
-            JobType::Recurring => {
-                match (input.cron_expr.as_deref(), input.interval_secs) {
-                    (Some(expr), None) => {
-                        let sched = CronSchedule::parse(expr)?;
-                        let next_iso = sched.next_run_after_iso(now_dt, tz)?;
-                        (Some(sched.as_str().to_string()), Some(next_iso))
-                    }
-                    (None, Some(secs)) => {
-                        if secs == 0 {
-                            return Err(CraftoriaError::validation_field(
-                                "INVALID_SCHEDULE",
-                                "interval_secs",
-                                "interval_secs must be >= 1",
-                                "invalid recurring interval",
-                            ));
-                        }
-                        if let Some(obj) = input.payload_json.as_object_mut() {
-                            obj.insert("_interval_secs".to_string(), serde_json::json!(secs));
-                        }
-                        let next_dt = now_dt + Duration::seconds(secs as i64);
-                        (
-                            None,
-                            Some(next_dt.to_rfc3339_opts(SecondsFormat::Millis, true)),
-                        )
-                    }
-                    _ => {
+            JobType::Recurring => match (input.cron_expr.as_deref(), input.interval_secs) {
+                (Some(expr), None) => {
+                    let sched = CronSchedule::parse(expr)?;
+                    let next_iso = sched.next_run_after_iso(now_dt, tz)?;
+                    (Some(sched.as_str().to_string()), Some(next_iso))
+                }
+                (None, Some(secs)) => {
+                    if secs == 0 {
                         return Err(CraftoriaError::validation_field(
                             "INVALID_SCHEDULE",
-                            "cron_expr",
-                            "recurring job requires exactly one of cron_expr or interval_secs",
-                            "missing or ambiguous recurring schedule",
+                            "interval_secs",
+                            "interval_secs must be >= 1",
+                            "invalid recurring interval",
                         ));
                     }
+                    if let Some(obj) = input.payload_json.as_object_mut() {
+                        obj.insert("_interval_secs".to_string(), serde_json::json!(secs));
+                    }
+                    let next_dt = now_dt + Duration::seconds(secs as i64);
+                    (
+                        None,
+                        Some(next_dt.to_rfc3339_opts(SecondsFormat::Millis, true)),
+                    )
                 }
-            }
+                _ => {
+                    return Err(CraftoriaError::validation_field(
+                        "INVALID_SCHEDULE",
+                        "cron_expr",
+                        "recurring job requires exactly one of cron_expr or interval_secs",
+                        "missing or ambiguous recurring schedule",
+                    ));
+                }
+            },
         };
 
         let job = ScheduledJobRecord {
@@ -257,7 +261,10 @@ impl SchedulerService {
             .get_job_in_tx(&mut tx, job_id)
             .await?
             .ok_or_else(|| {
-                CraftoriaError::not_found("JOB_NOT_FOUND", format!("scheduled job '{job_id}' not found"))
+                CraftoriaError::not_found(
+                    "JOB_NOT_FOUND",
+                    format!("scheduled job '{job_id}' not found"),
+                )
             })?;
 
         let prev_status = job.status;
@@ -347,7 +354,10 @@ impl SchedulerService {
         }
 
         if let Some(next_status) = input.status {
-            if prev_status == JobStatus::Completed && next_status == JobStatus::Active && !schedule_changed {
+            if prev_status == JobStatus::Completed
+                && next_status == JobStatus::Active
+                && !schedule_changed
+            {
                 return Err(CraftoriaError::conflict(
                     "INVALID_STATE_TRANSITION",
                     "cannot reactivate a completed one_time job without a new run_at",
@@ -356,7 +366,8 @@ impl SchedulerService {
             job.status = next_status;
         }
 
-        if job.status == JobStatus::Active && (schedule_changed || prev_status != JobStatus::Active) {
+        if job.status == JobStatus::Active && (schedule_changed || prev_status != JobStatus::Active)
+        {
             if prev_status != JobStatus::Active {
                 job.retry_count = 0;
             }
@@ -434,7 +445,10 @@ impl SchedulerService {
             .execute_job_slot(job_id, true, correlation_id)
             .await?
             .ok_or_else(|| {
-                CraftoriaError::not_found("JOB_NOT_FOUND", format!("scheduled job '{job_id}' not found"))
+                CraftoriaError::not_found(
+                    "JOB_NOT_FOUND",
+                    format!("scheduled job '{job_id}' not found"),
+                )
             })?;
 
         if let Some(key) = idempotency_key {
@@ -624,12 +638,14 @@ impl SchedulerService {
 
         // 1. W42 Compute Budget pre-check BEFORE any AI provider call (`AC-F6-001`).
         if let BudgetCheckOutcome::Exceeded {
-            budget_id,
-            reason,
-            ..
+            budget_id, reason, ..
         } = self
             .budget_checker
-            .check("__heartbeat_precheck__", &agent.id, agent.workspace_id.as_deref())
+            .check(
+                "__heartbeat_precheck__",
+                &agent.id,
+                agent.workspace_id.as_deref(),
+            )
             .await?
         {
             self.agents.touch_heartbeat(&agent.id, &now_iso).await?;
@@ -716,7 +732,13 @@ impl SchedulerService {
 
         let goal_summary = goals
             .iter()
-            .map(|r| format!("- {} ({})", r.get::<String, _>("title"), r.get::<String, _>("id")))
+            .map(|r| {
+                format!(
+                    "- {} ({})",
+                    r.get::<String, _>("title"),
+                    r.get::<String, _>("id")
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n");
         let custom_prompt = payload_override
@@ -1015,10 +1037,11 @@ impl SchedulerService {
                 spawned_task = Some((task.id, explicit_model_id, planning_mode, max_iterations));
             }
             JobTargetType::Workflow => {
-                let wf_row = sqlx::query("SELECT definition_json, enabled FROM workflows WHERE id = ?")
-                    .bind(&job.target_id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
+                let wf_row =
+                    sqlx::query("SELECT definition_json, enabled FROM workflows WHERE id = ?")
+                        .bind(&job.target_id)
+                        .fetch_optional(&mut *tx)
+                        .await?;
                 let Some(wf_row) = wf_row else {
                     let msg = format!("workflow '{}' not found", job.target_id);
                     let mut fail_evts = Vec::new();
@@ -1079,7 +1102,9 @@ impl SchedulerService {
                 events_to_publish.push(wf_evt);
                 workflow_run_id = Some(wfr_id.clone());
 
-                if let Some((agent_id, step_prompt)) = extract_entry_workflow_step(&def, &job.payload_json) {
+                if let Some((agent_id, step_prompt)) =
+                    extract_entry_workflow_step(&def, &job.payload_json)
+                {
                     let (task, task_evt) = self
                         .runtime
                         .tasks()
@@ -1203,9 +1228,8 @@ impl SchedulerService {
         if job.retry_count < max_attempts {
             let policy = AutomationRetryPolicy::from(&self.config);
             let delay = policy.next_jittered_delay(job.retry_count - 1, None);
-            let chrono_delay = Duration::from_std(delay).unwrap_or_else(|_| {
-                Duration::milliseconds(self.config.retry_max_delay_ms as i64)
-            });
+            let chrono_delay = Duration::from_std(delay)
+                .unwrap_or_else(|_| Duration::milliseconds(self.config.retry_max_delay_ms as i64));
             let retry_at = now_dt + chrono_delay;
             job.next_run_at = Some(retry_at.to_rfc3339_opts(SecondsFormat::Millis, true));
             // Keep Active for both one_time and recurring so bounded retries can execute.
@@ -1263,7 +1287,10 @@ impl SchedulerService {
                     crate::automation::repository::InsertNotificationInput {
                         category: "task",
                         severity: "error",
-                        title: &format!("Scheduled job '{}' disabled after failed retries", job.name),
+                        title: &format!(
+                            "Scheduled job '{}' disabled after failed retries",
+                            job.name
+                        ),
                         body: error_msg,
                         target_ref: Some(&job.id),
                         correlation_id,
@@ -1280,9 +1307,14 @@ impl SchedulerService {
     }
 }
 
-pub(crate) fn extract_entry_workflow_step(def: &Value, payload: &Value) -> Option<(String, String)> {
+pub(crate) fn extract_entry_workflow_step(
+    def: &Value,
+    payload: &Value,
+) -> Option<(String, String)> {
     let steps = def.get("steps").and_then(Value::as_array)?;
-    let first = steps.iter().find(|s| s.get("agent_id").and_then(Value::as_str).is_some())?;
+    let first = steps
+        .iter()
+        .find(|s| s.get("agent_id").and_then(Value::as_str).is_some())?;
     let agent_id = first.get("agent_id")?.as_str()?.to_string();
     let step_id = first.get("id").and_then(Value::as_str).unwrap_or("step_1");
     let prompt = payload

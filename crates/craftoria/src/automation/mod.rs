@@ -88,14 +88,7 @@ impl AutomationService {
             events.clone(),
             config.clone(),
         );
-        let webhooks = WebhookService::new(
-            repo.clone(),
-            runtime,
-            secrets,
-            audit,
-            events,
-            config,
-        );
+        let webhooks = WebhookService::new(repo.clone(), runtime, secrets, audit, events, config);
 
         Self {
             repo,

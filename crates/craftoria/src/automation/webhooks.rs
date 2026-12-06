@@ -17,8 +17,7 @@ use tracing::warn;
 use crate::agent::runtime::task_repo::CreateTaskRowInput;
 use crate::agent::runtime::{AgentRuntimeEngine, PlanningMode, TaskOrigin};
 use crate::automation::models::{
-    CreateWebhookInput, UpdateWebhookInput, WebhookIngressOutcome, WebhookRecord,
-    WebhookTargetType,
+    CreateWebhookInput, UpdateWebhookInput, WebhookIngressOutcome, WebhookRecord, WebhookTargetType,
 };
 use crate::automation::repository::AutomationRepository;
 use crate::automation::scheduler::{extract_entry_workflow_step, hash_json};
@@ -226,7 +225,10 @@ impl WebhookService {
         correlation_id: &str,
     ) -> Result<WebhookRecord> {
         let existing = self.repo.get_webhook(webhook_id).await?.ok_or_else(|| {
-            CraftoriaError::not_found("WEBHOOK_NOT_FOUND", format!("webhook '{webhook_id}' not found"))
+            CraftoriaError::not_found(
+                "WEBHOOK_NOT_FOUND",
+                format!("webhook '{webhook_id}' not found"),
+            )
         })?;
 
         if let Some(new_secret) = input.secret {
@@ -244,7 +246,9 @@ impl WebhookService {
                 .await?;
         }
         if let Some(enabled) = input.enabled {
-            self.repo.update_webhook_enabled(webhook_id, enabled).await?;
+            self.repo
+                .update_webhook_enabled(webhook_id, enabled)
+                .await?;
         }
 
         let _ = self
@@ -458,10 +462,11 @@ impl WebhookService {
                 spawn_task = Some(task.id);
             }
             WebhookTargetType::Workflow => {
-                let wf_row = sqlx::query("SELECT definition_json, enabled FROM workflows WHERE id = ?")
-                    .bind(&webhook.target_id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
+                let wf_row =
+                    sqlx::query("SELECT definition_json, enabled FROM workflows WHERE id = ?")
+                        .bind(&webhook.target_id)
+                        .fetch_optional(&mut *tx)
+                        .await?;
                 let Some(wf_row) = wf_row else {
                     return Err(CraftoriaError::not_found(
                         "WORKFLOW_NOT_FOUND",

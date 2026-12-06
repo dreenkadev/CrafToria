@@ -1,4 +1,7 @@
-use chrono::{DateTime, Datelike, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, SecondsFormat, TimeZone, Timelike, Utc};
+use chrono::{
+    DateTime, Datelike, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime,
+    SecondsFormat, TimeZone, Timelike, Utc,
+};
 
 use crate::core::error::{CraftoriaError, Result};
 
@@ -13,7 +16,10 @@ pub enum ScheduleTimezone {
 impl ScheduleTimezone {
     pub fn parse(raw: &str) -> Result<Self> {
         let trimmed = raw.trim();
-        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("UTC") || trimmed.eq_ignore_ascii_case("Z") {
+        if trimmed.is_empty()
+            || trimmed.eq_ignore_ascii_case("UTC")
+            || trimmed.eq_ignore_ascii_case("Z")
+        {
             return Ok(Self::Utc);
         }
         if trimmed.eq_ignore_ascii_case("local") {
@@ -49,7 +55,10 @@ fn parse_fixed_offset(s: &str) -> Option<FixedOffset> {
     let (hours, mins) = if let Some((h, m)) = rest.split_once(':') {
         (h.parse::<i32>().ok()?, m.parse::<i32>().ok()?)
     } else if rest.len() == 4 {
-        (rest[..2].parse::<i32>().ok()?, rest[2..].parse::<i32>().ok()?)
+        (
+            rest[..2].parse::<i32>().ok()?,
+            rest[2..].parse::<i32>().ok()?,
+        )
     } else if rest.len() == 1 || rest.len() == 2 {
         (rest.parse::<i32>().ok()?, 0)
     } else {
@@ -140,7 +149,11 @@ impl CronSchedule {
     }
 
     /// Compute the next scheduled UTC timestamp strictly after `after_utc`.
-    pub fn next_run_after(&self, after_utc: DateTime<Utc>, tz: ScheduleTimezone) -> Result<DateTime<Utc>> {
+    pub fn next_run_after(
+        &self,
+        after_utc: DateTime<Utc>,
+        tz: ScheduleTimezone,
+    ) -> Result<DateTime<Utc>> {
         match tz {
             ScheduleTimezone::Utc => self.next_in_tz(after_utc, &Utc),
             ScheduleTimezone::Local => self.next_in_tz(after_utc, &Local),
@@ -148,7 +161,11 @@ impl CronSchedule {
         }
     }
 
-    pub fn next_run_after_iso(&self, after_utc: DateTime<Utc>, tz: ScheduleTimezone) -> Result<String> {
+    pub fn next_run_after_iso(
+        &self,
+        after_utc: DateTime<Utc>,
+        tz: ScheduleTimezone,
+    ) -> Result<String> {
         let dt = self.next_run_after(after_utc, tz)?;
         Ok(dt.to_rfc3339_opts(SecondsFormat::Millis, true))
     }
@@ -170,9 +187,9 @@ impl CronSchedule {
             }
 
             if !self.matches_day(date) {
-                date = date.succ_opt().ok_or_else(|| {
-                    CraftoriaError::Internal("cron date overflow".to_string())
-                })?;
+                date = date
+                    .succ_opt()
+                    .ok_or_else(|| CraftoriaError::Internal("cron date overflow".to_string()))?;
                 hour = 0;
                 minute = 0;
                 continue;
@@ -206,9 +223,9 @@ impl CronSchedule {
                 }
             }
 
-            date = date.succ_opt().ok_or_else(|| {
-                CraftoriaError::Internal("cron date overflow".to_string())
-            })?;
+            date = date
+                .succ_opt()
+                .ok_or_else(|| CraftoriaError::Internal("cron date overflow".to_string()))?;
             hour = 0;
             minute = 0;
         }
@@ -293,7 +310,15 @@ fn parse_field(
             }
             (sa, sb)
         } else {
-            let v = parse_atom(range_part, min, max, allow_month_names, false, field_name, raw)?;
+            let v = parse_atom(
+                range_part,
+                min,
+                max,
+                allow_month_names,
+                false,
+                field_name,
+                raw,
+            )?;
             let end = if segment.contains('/') { max } else { v };
             (v, end)
         };
@@ -440,7 +465,9 @@ mod tests {
         let fri_morning = DateTime::parse_from_rfc3339("2026-11-27T08:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let next = sched.next_run_after(fri_morning, ScheduleTimezone::Utc).unwrap();
+        let next = sched
+            .next_run_after(fri_morning, ScheduleTimezone::Utc)
+            .unwrap();
         assert_eq!(next.to_rfc3339(), "2026-11-27T09:15:00+00:00");
 
         // Next after Friday 09:15 skips Saturday & Sunday -> Monday 2026-11-30 09:15
@@ -449,11 +476,15 @@ mod tests {
 
         // Named months/weekdays and macros
         let daily = CronSchedule::parse("@daily").expect("@daily macro");
-        let after = daily.next_run_after(fri_morning, ScheduleTimezone::Utc).unwrap();
+        let after = daily
+            .next_run_after(fri_morning, ScheduleTimezone::Utc)
+            .unwrap();
         assert_eq!(after.to_rfc3339(), "2026-11-28T00:00:00+00:00");
 
         let named = CronSchedule::parse("30 14 15 jan,nov mon,sun").expect("named fields");
-        let after_named = named.next_run_after(fri_morning, ScheduleTimezone::Utc).unwrap();
+        let after_named = named
+            .next_run_after(fri_morning, ScheduleTimezone::Utc)
+            .unwrap();
         assert!(after_named > fri_morning);
     }
 

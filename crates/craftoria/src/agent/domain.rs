@@ -530,11 +530,10 @@ impl AgentRepository {
             ));
         }
 
-        let active_agents: (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM agents WHERE role_id = ?")
-                .bind(role_id)
-                .fetch_one(self.db.read_pool())
-                .await?;
+        let active_agents: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM agents WHERE role_id = ?")
+            .bind(role_id)
+            .fetch_one(self.db.read_pool())
+            .await?;
         let active_subagents: (i64,) =
             sqlx::query_as("SELECT COUNT(*) FROM subagent_runs WHERE role_id = ?")
                 .bind(role_id)
@@ -688,7 +687,9 @@ impl AgentRepository {
         let role = self.get_role(&agent.role_id).await?.ok_or_else(|| {
             CraftoriaError::Internal(format!("role '{}' missing for agent", agent.role_id))
         })?;
-        let profile = permissions.load_profile(&agent.permission_profile_id).await?;
+        let profile = permissions
+            .load_profile(&agent.permission_profile_id)
+            .await?;
         let effective = profile
             .as_ref()
             .and_then(|p| intersect_profiles(&[p], role.allowed_tools.as_deref()));
@@ -1279,7 +1280,13 @@ mod tests {
 
         // Built-in roles and default Main Agent seeded.
         let roles = repo.list_roles().await.unwrap();
-        for expected in ["role_main", "role_researcher", "role_coder", "role_tester", "role_reviewer"] {
+        for expected in [
+            "role_main",
+            "role_researcher",
+            "role_coder",
+            "role_tester",
+            "role_reviewer",
+        ] {
             assert!(roles.iter().any(|r| r.id == expected), "missing {expected}");
         }
         assert!(repo.get_agent("ag_main").await.unwrap().is_some());

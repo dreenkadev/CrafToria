@@ -81,8 +81,9 @@ impl AutomationRepository {
         status_code: u16,
         response: &Value,
     ) -> Result<()> {
-        let resp_str = serde_json::to_string(response)
-            .map_err(|e| CraftoriaError::Internal(format!("serialize idempotency response: {e}")))?;
+        let resp_str = serde_json::to_string(response).map_err(|e| {
+            CraftoriaError::Internal(format!("serialize idempotency response: {e}"))
+        })?;
         sqlx::query(
             r#"
             INSERT OR IGNORE INTO automation_idempotency_records (
@@ -378,7 +379,10 @@ impl AutomationRepository {
         Ok(rows.into_iter().filter_map(row_to_hook).collect())
     }
 
-    pub async fn list_enabled_hooks_for_event(&self, event_type: &str) -> Result<Vec<EventHookRecord>> {
+    pub async fn list_enabled_hooks_for_event(
+        &self,
+        event_type: &str,
+    ) -> Result<Vec<EventHookRecord>> {
         let rows = sqlx::query(
             r#"
             SELECT id, name, event_type, filter_json, action_type, target_id,
@@ -483,7 +487,10 @@ impl AutomationRepository {
         Ok(())
     }
 
-    pub async fn list_hook_executions(&self, hook_id: Option<&str>) -> Result<Vec<HookExecutionRecord>> {
+    pub async fn list_hook_executions(
+        &self,
+        hook_id: Option<&str>,
+    ) -> Result<Vec<HookExecutionRecord>> {
         let rows = sqlx::query(
             r#"
             SELECT id, hook_id, trigger_event_id, causation_id, depth, status,
@@ -588,7 +595,10 @@ impl AutomationRepository {
         Ok(row.and_then(row_to_webhook))
     }
 
-    pub async fn get_webhook_by_route_token(&self, route_token: &str) -> Result<Option<WebhookRecord>> {
+    pub async fn get_webhook_by_route_token(
+        &self,
+        route_token: &str,
+    ) -> Result<Option<WebhookRecord>> {
         let row = sqlx::query(
             r#"
             SELECT w.id, w.name, w.route_token, w.secret_ref_id, sr.masked_preview,
@@ -631,12 +641,17 @@ impl AutomationRepository {
         Ok(())
     }
 
-    pub async fn get_webhook_delivery(&self, webhook_id: &str, delivery_id: &str) -> Result<Option<Value>> {
+    pub async fn get_webhook_delivery(
+        &self,
+        webhook_id: &str,
+        delivery_id: &str,
+    ) -> Result<Option<Value>> {
         let key = format!("{webhook_id}:{delivery_id}");
-        let row = sqlx::query("SELECT response_json FROM webhook_deliveries WHERE delivery_key = ?")
-            .bind(key)
-            .fetch_optional(self.db.read_pool())
-            .await?;
+        let row =
+            sqlx::query("SELECT response_json FROM webhook_deliveries WHERE delivery_key = ?")
+                .bind(key)
+                .fetch_optional(self.db.read_pool())
+                .await?;
         Ok(row.and_then(|r| {
             let s: String = r.get("response_json");
             serde_json::from_str(&s).ok()
@@ -717,9 +732,8 @@ impl AutomationRepository {
             ));
         }
         let def_str: String = row.get("definition_json");
-        serde_json::from_str(&def_str).map_err(|e| {
-            CraftoriaError::Internal(format!("invalid workflow definition_json: {e}"))
-        })
+        serde_json::from_str(&def_str)
+            .map_err(|e| CraftoriaError::Internal(format!("invalid workflow definition_json: {e}")))
     }
 
     pub async fn create_workflow_run_in_tx(

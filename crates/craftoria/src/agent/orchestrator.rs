@@ -9,13 +9,15 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::context::tokens::truncate_text_to_tokens;
-use crate::agent::runtime::{AgentRuntimeEngine, PlanningMode};
 use crate::agent::runtime::steering::SteeringSignal;
+use crate::agent::runtime::{AgentRuntimeEngine, PlanningMode};
 use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::{new_id, now_utc_iso};
 use crate::core::types::{SourceDomain, SubagentRunStatus};
 use crate::events::EventEnvelope;
-use crate::observability::{BudgetCheckOutcome, ComputeBudgetChecker, TaskUsageRollup, UsageTracker};
+use crate::observability::{
+    BudgetCheckOutcome, ComputeBudgetChecker, TaskUsageRollup, UsageTracker,
+};
 use crate::security::audit::{AuditEntry, AuditLogger};
 use crate::security::path_guard::canonicalize_in_workspace;
 use crate::security::permissions::{
@@ -489,7 +491,14 @@ impl OrchestratorService {
         task_id: &str,
         include_descendants: bool,
     ) -> Result<(Vec<SubagentRunRecord>, TaskUsageRollup)> {
-        if self.inner.runtime.tasks().get_task(task_id).await?.is_none() {
+        if self
+            .inner
+            .runtime
+            .tasks()
+            .get_task(task_id)
+            .await?
+            .is_none()
+        {
             return Err(CraftoriaError::not_found(
                 "TASK_NOT_FOUND",
                 format!("task '{task_id}' not found"),
@@ -800,7 +809,14 @@ impl OrchestratorService {
 
     /// Retrieve persisted inter-agent communication records for `K9` Debugging inspection (`AC-E6-001`).
     pub async fn list_messages_for_task(&self, task_id: &str) -> Result<Vec<AgentMessageRecord>> {
-        if self.inner.runtime.tasks().get_task(task_id).await?.is_none() {
+        if self
+            .inner
+            .runtime
+            .tasks()
+            .get_task(task_id)
+            .await?
+            .is_none()
+        {
             return Err(CraftoriaError::not_found(
                 "TASK_NOT_FOUND",
                 format!("task '{task_id}' not found"),
@@ -910,9 +926,9 @@ impl OrchestratorService {
                     });
                 }
                 SubagentRunStatus::Failed | SubagentRunStatus::Cancelled => {
-                    let err_txt = r
-                        .result_summary
-                        .unwrap_or_else(|| format!("subagent ended with status {}", r.status.as_str()));
+                    let err_txt = r.result_summary.unwrap_or_else(|| {
+                        format!("subagent ended with status {}", r.status.as_str())
+                    });
                     failed.push(SubagentFailureItem {
                         run_id: r.id,
                         child_task_id: r.child_task_id,
@@ -1157,9 +1173,7 @@ impl OrchestratorService {
             .agents()
             .get_agent(&parent_task.agent_id)
             .await?
-            .ok_or_else(|| {
-                CraftoriaError::not_found("AGENT_NOT_FOUND", "parent agent missing")
-            })?;
+            .ok_or_else(|| CraftoriaError::not_found("AGENT_NOT_FOUND", "parent agent missing"))?;
 
         let parent_role = self
             .inner
@@ -1519,10 +1533,7 @@ impl OrchestratorService {
         Ok(spawned)
     }
 
-    async fn persist_subagent_record(
-        &self,
-        prep: &PreparedDelegation,
-    ) -> Result<SpawnedSubagent> {
+    async fn persist_subagent_record(&self, prep: &PreparedDelegation) -> Result<SpawnedSubagent> {
         let run_id = format!("sub_{}", new_id());
         let child_agent_id = format!("ag_sub_{}", new_id());
         let child_session_id = format!("sess_sub_{}", new_id());
@@ -2048,7 +2059,11 @@ impl OrchestratorService {
         agent: &crate::agent::domain::AgentRecord,
     ) -> Result<Vec<Vec<String>>> {
         let mut layers = Vec::new();
-        if let Some(arr) = agent.config_json.get("file_scope").and_then(|v| v.as_array()) {
+        if let Some(arr) = agent
+            .config_json
+            .get("file_scope")
+            .and_then(|v| v.as_array())
+        {
             let items: Vec<String> = arr
                 .iter()
                 .filter_map(|v| v.as_str().map(str::trim))
@@ -2206,10 +2221,7 @@ fn scopes_may_overlap(a: &[String], b: &[String]) -> bool {
     let set_a: HashSet<&str> = a.iter().map(|s| s.trim_matches('/')).collect();
     for sb in b.iter().map(|s| s.trim_matches('/')) {
         for sa in &set_a {
-            if sa == &sb
-                || sa.starts_with(&format!("{sb}/"))
-                || sb.starts_with(&format!("{sa}/"))
-            {
+            if sa == &sb || sa.starts_with(&format!("{sb}/")) || sb.starts_with(&format!("{sa}/")) {
                 return true;
             }
         }
@@ -2244,11 +2256,20 @@ mod tests {
     fn unit_scopes_may_overlap_handles_empty_exact_nested_and_disjoint() {
         assert!(scopes_may_overlap(&[], &["src/a.rs".into()]));
         assert!(scopes_may_overlap(&["src/a.rs".into()], &[]));
-        assert!(scopes_may_overlap(&["src/a.rs".into()], &["src/a.rs".into()]));
+        assert!(scopes_may_overlap(
+            &["src/a.rs".into()],
+            &["src/a.rs".into()]
+        ));
         assert!(scopes_may_overlap(&["src/".into()], &["src/a.rs".into()]));
         assert!(scopes_may_overlap(&["src/a.rs".into()], &["src".into()]));
-        assert!(!scopes_may_overlap(&["src/a.rs".into()], &["src/b.rs".into()]));
-        assert!(!scopes_may_overlap(&["src_extra/a.rs".into()], &["src/a.rs".into()]));
+        assert!(!scopes_may_overlap(
+            &["src/a.rs".into()],
+            &["src/b.rs".into()]
+        ));
+        assert!(!scopes_may_overlap(
+            &["src_extra/a.rs".into()],
+            &["src/a.rs".into()]
+        ));
     }
 
     #[test]
@@ -2280,6 +2301,9 @@ mod tests {
             prep_item(Some("ws_1"), false, &["src/"]),
             prep_item(Some("ws_1"), true, &[]),
         ];
-        assert_eq!(compute_workspace_lock_flags(&mixed), vec![true, true, false]);
+        assert_eq!(
+            compute_workspace_lock_flags(&mixed),
+            vec![true, true, false]
+        );
     }
 }
