@@ -2,6 +2,9 @@ name: Generate Rustfmt 1.94.1 Patch
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - integration
 
 permissions:
   contents: read
