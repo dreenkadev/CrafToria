@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod approvals;
+pub mod automation;
 pub mod extractors;
 pub mod health;
 pub mod memory;
@@ -181,6 +182,33 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(approvals::list_permission_profiles).post(approvals::create_permission_profile),
         )
         .route("/api/v1/audit-logs", get(approvals::list_audit_logs))
+        // Automation, Scheduling, Event Hooks & Webhooks (`F1`–`F9`, Groups J, P, U)
+        .route(
+            "/api/v1/jobs",
+            get(automation::list_jobs).post(automation::create_job),
+        )
+        .route(
+            "/api/v1/jobs/{id}",
+            patch(automation::update_job).delete(automation::delete_job),
+        )
+        .route("/api/v1/jobs/{id}/trigger", post(automation::trigger_job))
+        .route(
+            "/api/v1/hooks",
+            get(automation::list_hooks).post(automation::create_hook),
+        )
+        .route(
+            "/api/v1/hooks/{id}",
+            patch(automation::update_hook).delete(automation::delete_hook),
+        )
+        .route(
+            "/api/v1/webhooks",
+            get(automation::list_webhooks).post(automation::create_webhook),
+        )
+        .route(
+            "/api/v1/webhooks/{id}",
+            patch(automation::update_webhook).delete(automation::delete_webhook),
+        )
+        .route("/webhooks/{route_token}", post(automation::webhook_ingress))
         // WebSocket Gateway (`H4`, `A8`)
         .route("/api/v1/ws", get(ws::ws_upgrade))
         // OpenAI-Compatible API (`L3`, `A8`)

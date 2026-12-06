@@ -27,14 +27,45 @@ pub async fn list_agents(
     }
 }
 
+#[derive(Deserialize)]
+pub struct CreateAgentBody {
+    pub name: String,
+    pub role_id: String,
+    pub workspace_id: Option<String>,
+    pub permission_profile_id: String,
+    pub preferred_model_id: Option<String>,
+    #[serde(default)]
+    pub config_json: serde_json::Value,
+    pub heartbeat_interval_sec: Option<i64>,
+}
+
 pub async fn create_agent(
     State(state): State<Arc<AppState>>,
     AuthUser(_user): AuthUser,
     ctx: RequestContext,
-    Json(body): Json<CreateAgentInput>,
+    Json(body): Json<CreateAgentBody>,
 ) -> Response {
-    match state.agents.create_agent(body).await {
-        Ok(agent) => (StatusCode::CREATED, ok_json(agent, ctx.request_id)).into_response(),
+    let hb = body.heartbeat_interval_sec;
+    let input = CreateAgentInput {
+        name: body.name,
+        role_id: body.role_id,
+        workspace_id: body.workspace_id,
+        permission_profile_id: body.permission_profile_id,
+        preferred_model_id: body.preferred_model_id,
+        config_json: body.config_json,
+    };
+    match state.agents.create_agent(input).await {
+        Ok(agent) => {
+            let final_agent = if let Some(interval) = hb {
+                match state.agents.set_heartbeat_interval(&agent.id, Some(interval)).await {
+                    Ok(updated) => updated,
+                    Err(e) => return api_err(&state, e, &ctx.request_id),
+                }
+            } else {
+                agent
+            };
+            (StatusCode::CREATED, ok_json(final_agent, ctx.request_id)).into_response()
+        }
         Err(e) => api_err(&state, e, &ctx.request_id),
     }
 }
@@ -56,15 +87,44 @@ pub async fn get_agent(
     }
 }
 
+#[derive(Deserialize)]
+pub struct UpdateAgentBody {
+    pub name: Option<String>,
+    pub workspace_id: Option<Option<String>>,
+    pub permission_profile_id: Option<String>,
+    pub preferred_model_id: Option<Option<String>>,
+    pub config_json: Option<serde_json::Value>,
+    pub enabled: Option<bool>,
+    pub heartbeat_interval_sec: Option<Option<i64>>,
+}
+
 pub async fn update_agent(
     State(state): State<Arc<AppState>>,
     AuthUser(_user): AuthUser,
     ctx: RequestContext,
     Path(id): Path<String>,
-    Json(body): Json<UpdateAgentInput>,
+    Json(body): Json<UpdateAgentBody>,
 ) -> Response {
-    match state.agents.update_agent(&id, body).await {
-        Ok(agent) => ok_json(agent, ctx.request_id).into_response(),
+    let hb_opt = body.heartbeat_interval_sec;
+    let input = UpdateAgentInput {
+        name: body.name,
+        workspace_id: body.workspace_id,
+        permission_profile_id: body.permission_profile_id,
+        preferred_model_id: body.preferred_model_id,
+        config_json: body.config_json,
+        enabled: body.enabled,
+    };
+    match state.agents.update_agent(&id, input).await {
+        Ok(agent) => {
+            if let Some(hb_val) = hb_opt {
+                match state.agents.set_heartbeat_interval(&id, hb_val).await {
+                    Ok(updated) => ok_json(updated, ctx.request_id).into_response(),
+                    Err(e) => api_err(&state, e, &ctx.request_id),
+                }
+            } else {
+                ok_json(agent, ctx.request_id).into_response()
+            }
+        }
         Err(e) => api_err(&state, e, &ctx.request_id),
     }
 }

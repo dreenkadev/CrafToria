@@ -94,13 +94,11 @@ pub enum ProviderError {
 
 impl ProviderError {
     pub fn is_retryable(&self) -> bool {
-        matches!(
-            self,
-            Self::RateLimited { .. }
-                | Self::Timeout(_)
-                | Self::ServerError { .. }
-                | Self::TransportError(_)
-        )
+        match self {
+            Self::RateLimited { .. } | Self::Timeout(_) | Self::TransportError(_) => true,
+            Self::ServerError { status, .. } => (500..=599).contains(status) || *status == 408,
+            _ => false,
+        }
     }
 
     pub fn is_fallback_eligible(&self) -> bool {

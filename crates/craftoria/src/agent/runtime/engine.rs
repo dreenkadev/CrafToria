@@ -11,7 +11,9 @@ use crate::agent::history::{AppendMessageInput, ConversationHistoryService};
 use crate::agent::runtime::planner::PlannerService;
 use crate::agent::runtime::steering::{ActiveTaskRegistry, SteerAction, SteeringSignal};
 use crate::agent::runtime::streaming::StreamCoordinator;
-use crate::agent::runtime::task_repo::{CreateTaskRowInput, TaskRepository};
+use crate::agent::runtime::task_repo::{
+    CreateTaskRowInput, TaskCheckpoint, TaskOrigin, TaskRepository,
+};
 use crate::agent::session::SessionService;
 use crate::contracts::WorkspacePort;
 use crate::core::config::RuntimeConfig;
@@ -141,6 +143,16 @@ impl AgentRuntimeEngine {
 
     /// Submit a standalone or session-backed task and execute it asynchronously in Tokio (`202 Accepted`).
     pub async fn submit_task(&self, input: SubmitTaskInput) -> Result<TaskRecord> {
+        self.submit_task_with_origin(input, TaskOrigin::default())
+            .await
+    }
+
+    /// Submit a task carrying automation/hook origin metadata (`F1`, `F4`, `F5`, `F6`).
+    pub async fn submit_task_with_origin(
+        &self,
+        input: SubmitTaskInput,
+        origin: TaskOrigin,
+    ) -> Result<TaskRecord> {
         if input.prompt.trim().is_empty() && input.attachments.is_empty() {
             return Err(CraftoriaError::validation(
                 "EMPTY_PROMPT",
@@ -204,16 +216,19 @@ impl AgentRuntimeEngine {
 
         let task = self
             .tasks
-            .create_task(CreateTaskRowInput {
-                session_id: input.session_id.clone(),
-                agent_id: input.agent_id.clone(),
-                workspace_id: effective_ws_id.clone(),
-                goal_id: input.goal_id.clone(),
-                parent_task_id: None,
-                correlation_id: input.correlation_id.clone(),
-                prompt: input.prompt.clone(),
-                initial_plan: input.initial_plan.clone(),
-            })
+            .create_task_with_origin(
+                CreateTaskRowInput {
+                    session_id: input.session_id.clone(),
+                    agent_id: input.agent_id.clone(),
+                    workspace_id: effective_ws_id.clone(),
+                    goal_id: input.goal_id.clone(),
+                    parent_task_id: None,
+                    correlation_id: input.correlation_id.clone(),
+                    prompt: input.prompt.clone(),
+                    initial_plan: input.initial_plan.clone(),
+                },
+                origin,
+            )
             .await?;
 
         self.spawn_worker(
@@ -224,10 +239,34 @@ impl AgentRuntimeEngine {
             input.attachments,
             input.max_iterations,
             input.is_subagent,
+            Vec::new(),
         )
         .await;
 
         Ok(task)
+    }
+
+    /// Launch an already-persisted `TaskRecord` (e.g., created atomically by `SchedulerService`, `F7`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn spawn_existing_task(
+        &self,
+        task_id: String,
+        explicit_model_id: Option<String>,
+        planning_mode: PlanningMode,
+        file_refs: Vec<String>,
+        max_iterations: Option<u32>,
+    ) {
+        self.spawn_worker(
+            task_id,
+            explicit_model_id,
+            planning_mode,
+            file_refs,
+            Vec::new(),
+            max_iterations,
+            false,
+            Vec::new(),
+        )
+        .await;
     }
 
     /// Submit a chat message to a session: persists `messages` (`A10`) and launches an `A1` task.
@@ -339,6 +378,14 @@ impl AgentRuntimeEngine {
 
         if let Some(handle) = self.steering.get_by_task(task_id).await {
             let _ = handle.steer_tx.send(SteeringSignal::Pause).await;
+            for _ in 0..50 {
+                if let Some(latest) = self.tasks.get_task(task_id).await?
+                    && latest.status != TaskStatus::Running
+                {
+                    return Ok(latest);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
             Ok(self.tasks.get_task(task_id).await?.unwrap_or(task))
         } else {
             self.tasks
@@ -373,13 +420,18 @@ impl AgentRuntimeEngine {
             ));
         }
 
+        let ckpt = self.tasks.load_checkpoint(task_id).await?.unwrap_or_default();
+
         let updated = self
             .tasks
             .transition_status(
                 task_id,
                 TaskStatus::Running,
                 "task.resumed",
-                serde_json::json!({ "resumed_from_iteration": task.iteration_count }),
+                serde_json::json!({
+                    "resumed_from_iteration": task.iteration_count,
+                    "restored_messages": ckpt.in_loop_messages.len(),
+                }),
                 correlation_id,
                 None,
                 None,
@@ -389,12 +441,13 @@ impl AgentRuntimeEngine {
 
         self.spawn_worker(
             task.id,
-            None,
+            ckpt.explicit_model_id,
             PlanningMode::Skip,
+            ckpt.file_refs,
             Vec::new(),
-            Vec::new(),
-            None,
-            false,
+            ckpt.max_iterations,
+            ckpt.is_subagent,
+            ckpt.in_loop_messages,
         )
         .await;
 
@@ -415,6 +468,7 @@ impl AgentRuntimeEngine {
             ));
         }
 
+        let ckpt = self.tasks.load_checkpoint(task_id).await?.unwrap_or_default();
         self.tasks.clear_error_for_retry(task_id).await?;
         let updated = self
             .tasks
@@ -432,12 +486,13 @@ impl AgentRuntimeEngine {
 
         self.spawn_worker(
             task.id,
-            None,
+            ckpt.explicit_model_id,
             PlanningMode::Auto,
+            ckpt.file_refs,
             Vec::new(),
-            Vec::new(),
-            None,
-            false,
+            ckpt.max_iterations,
+            ckpt.is_subagent,
+            ckpt.in_loop_messages,
         )
         .await;
 
@@ -585,6 +640,7 @@ impl AgentRuntimeEngine {
         attachments: Vec<MediaAttachment>,
         max_iterations: Option<u32>,
         is_subagent: bool,
+        initial_in_loop_messages: Vec<ProviderMessage>,
     ) {
         let engine = self.clone();
         tokio::spawn(async move {
@@ -601,6 +657,7 @@ impl AgentRuntimeEngine {
                     attachments,
                     max_iterations,
                     is_subagent,
+                    initial_in_loop_messages,
                 )
                 .await
             {
@@ -620,6 +677,7 @@ impl AgentRuntimeEngine {
         attachments: Vec<MediaAttachment>,
         max_iterations_override: Option<u32>,
         is_subagent: bool,
+        initial_in_loop_messages: Vec<ProviderMessage>,
     ) -> Result<()> {
         let mut task = match self.tasks.get_task(task_id).await? {
             Some(t) => t,
@@ -640,6 +698,7 @@ impl AgentRuntimeEngine {
                 attachments,
                 max_iterations_override,
                 is_subagent,
+                initial_in_loop_messages,
                 cancel.clone(),
                 &mut steer_rx,
             )
@@ -664,6 +723,7 @@ impl AgentRuntimeEngine {
         attachments: Vec<MediaAttachment>,
         max_iterations_override: Option<u32>,
         is_subagent: bool,
+        initial_in_loop_messages: Vec<ProviderMessage>,
         cancel: CancellationToken,
         steer_rx: &mut tokio::sync::mpsc::Receiver<SteeringSignal>,
     ) -> Result<()> {
@@ -772,22 +832,38 @@ impl AgentRuntimeEngine {
                 .await?;
         }
 
-        let mut in_loop_messages: Vec<ProviderMessage> = Vec::new();
+        let mut in_loop_messages: Vec<ProviderMessage> = initial_in_loop_messages;
         let has_vision = attachments.iter().any(|a| a.attachment_type == "image");
         let has_audio = attachments.iter().any(|a| a.attachment_type == "audio");
 
         loop {
-            // Drain pending steering signals at turn boundary (`M4`).
+            // Drain pending steering signals at turn boundary (`M4`, `F9`).
             while let Ok(sig) = steer_rx.try_recv() {
                 match sig {
                     SteeringSignal::Pause => {
+                        let _ = self
+                            .tasks
+                            .save_checkpoint(
+                                &task.id,
+                                &TaskCheckpoint {
+                                    in_loop_messages: in_loop_messages.clone(),
+                                    explicit_model_id: explicit_model_id.clone(),
+                                    file_refs: file_refs.clone(),
+                                    max_iterations: max_iterations_override,
+                                    is_subagent,
+                                },
+                            )
+                            .await;
                         let _ = self
                             .tasks
                             .transition_status(
                                 &task.id,
                                 TaskStatus::Paused,
                                 "task.paused",
-                                serde_json::json!({ "reason": "steering_pause" }),
+                                serde_json::json!({
+                                    "reason": "steering_pause",
+                                    "checkpoint_messages": in_loop_messages.len(),
+                                }),
                                 &task.correlation_id,
                                 None,
                                 None,
@@ -959,7 +1035,7 @@ impl AgentRuntimeEngine {
                     }
                     Err(CraftoriaError::Internal("interrupted by steering".into()))
                 }
-                res = self.providers.execute_with_fallback(
+                res = self.providers.execute_with_fallback_cancellable(
                     Some(&task.id),
                     task.session_id.as_deref(),
                     Some(&agent.id),
@@ -971,6 +1047,7 @@ impl AgentRuntimeEngine {
                     &req_caps,
                     chat_req,
                     Some(stream_tx),
+                    Some(cancel.clone()),
                 ) => res,
             };
 
@@ -978,11 +1055,27 @@ impl AgentRuntimeEngine {
                 stream_handle.abort();
                 let _ = self
                     .tasks
+                    .save_checkpoint(
+                        &task.id,
+                        &TaskCheckpoint {
+                            in_loop_messages: in_loop_messages.clone(),
+                            explicit_model_id: explicit_model_id.clone(),
+                            file_refs: file_refs.clone(),
+                            max_iterations: max_iterations_override,
+                            is_subagent,
+                        },
+                    )
+                    .await;
+                let _ = self
+                    .tasks
                     .transition_status(
                         &task.id,
                         TaskStatus::Paused,
                         "task.paused",
-                        serde_json::json!({ "reason": "steering_pause" }),
+                        serde_json::json!({
+                            "reason": "steering_pause",
+                            "checkpoint_messages": in_loop_messages.len(),
+                        }),
                         &task.correlation_id,
                         None,
                         None,
@@ -1040,6 +1133,19 @@ impl AgentRuntimeEngine {
                     ) {
                         let _ = self
                             .tasks
+                            .save_checkpoint(
+                                &task.id,
+                                &TaskCheckpoint {
+                                    in_loop_messages: in_loop_messages.clone(),
+                                    explicit_model_id: explicit_model_id.clone(),
+                                    file_refs: file_refs.clone(),
+                                    max_iterations: max_iterations_override,
+                                    is_subagent,
+                                },
+                            )
+                            .await;
+                        let _ = self
+                            .tasks
                             .transition_status(
                                 &task.id,
                                 TaskStatus::Paused,
@@ -1059,7 +1165,23 @@ impl AgentRuntimeEngine {
                 }
             };
 
-            // Persist A7 fallback switch events (`FR-A7-002`).
+            // Persist F8 retry attempts & A7 fallback switch events (`FR-A7-002`, `FR-F8-002`).
+            for attempt in routed.attempts.iter().filter(|a| !a.succeeded) {
+                let _ = self
+                    .tasks
+                    .append_event(
+                        &task.id,
+                        "retry.attempted",
+                        serde_json::json!({
+                            "provider_id": attempt.provider_id,
+                            "model_id": attempt.model_id,
+                            "attempt": attempt.attempt,
+                            "error": attempt.error,
+                        }),
+                        &task.correlation_id,
+                    )
+                    .await;
+            }
             for sw in &routed.fallback_switches {
                 let _ = self
                     .tasks
@@ -1304,6 +1426,21 @@ impl AgentRuntimeEngine {
                     attachments: Vec::new(),
                 });
             }
+
+            // Persist durable checkpoint after completed tool steps (`F9`, `K6`).
+            let _ = self
+                .tasks
+                .save_checkpoint(
+                    &task.id,
+                    &TaskCheckpoint {
+                        in_loop_messages: in_loop_messages.clone(),
+                        explicit_model_id: explicit_model_id.clone(),
+                        file_refs: file_refs.clone(),
+                        max_iterations: max_iterations_override,
+                        is_subagent,
+                    },
+                )
+                .await;
         }
     }
 

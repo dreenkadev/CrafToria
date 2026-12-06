@@ -506,6 +506,9 @@ pub(crate) fn map_http_error(
     if status == 401 || status == 403 {
         return ProviderError::AuthInvalid(format!("HTTP {status}: authentication failed"));
     }
+    if status == 408 {
+        return ProviderError::Timeout("HTTP 408 request timeout".to_string());
+    }
     if status == 429 {
         let retry_after_ms = headers
             .get("retry-after")

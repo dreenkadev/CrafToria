@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use crate::core::config::ProvidersConfig;
@@ -83,8 +84,41 @@ impl ModelFallbackExecutor {
         agent_preferred_model_id: Option<&str>,
         role_default_model_id: Option<&str>,
         required: &RequiredCapabilities,
+        request: NormalizedChatRequest,
+        stream_tx: Option<mpsc::Sender<StreamChunk>>,
+    ) -> Result<RoutedCompletionResult> {
+        self.execute_with_fallback_cancellable(
+            task_id,
+            session_id,
+            agent_id,
+            workspace_id,
+            correlation_id,
+            explicit_model_id,
+            agent_preferred_model_id,
+            role_default_model_id,
+            required,
+            request,
+            stream_tx,
+            None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn execute_with_fallback_cancellable(
+        &self,
+        task_id: Option<&str>,
+        session_id: Option<&str>,
+        agent_id: Option<&str>,
+        workspace_id: Option<&str>,
+        correlation_id: &str,
+        explicit_model_id: Option<&str>,
+        agent_preferred_model_id: Option<&str>,
+        role_default_model_id: Option<&str>,
+        required: &RequiredCapabilities,
         mut request: NormalizedChatRequest,
         stream_tx: Option<mpsc::Sender<StreamChunk>>,
+        cancel: Option<CancellationToken>,
     ) -> Result<RoutedCompletionResult> {
         let candidates = self
             .router
@@ -266,11 +300,16 @@ impl ModelFallbackExecutor {
                         }
 
                         if err.is_retryable() && try_idx + 1 < max_tries {
-                            let delay = self
+                            if !self
                                 .retry_policy
-                                .delay_for_attempt(try_idx, err.retry_after_ms());
-                            if !delay.is_zero() {
-                                tokio::time::sleep(delay).await;
+                                .sleep_backoff(try_idx, err.retry_after_ms(), cancel.as_ref())
+                                .await
+                            {
+                                return Err(CraftoriaError::ProviderUnavailable {
+                                    code: "PROVIDER_RETRY_CANCELLED",
+                                    message: "provider retry cancelled".into(),
+                                    retryable: false,
+                                });
                             }
                             continue;
                         }
