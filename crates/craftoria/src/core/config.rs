@@ -80,6 +80,7 @@ pub struct DatabaseConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RuntimeConfig {
     pub max_reasoning_iterations: u32,
     pub hard_max_reasoning_iterations: u32,
@@ -91,6 +92,29 @@ pub struct RuntimeConfig {
     pub tool_timeout_secs: u64,
     pub event_bus_capacity: usize,
     pub max_concurrent_tasks: usize,
+    pub max_concurrent_subagents: usize,
+    pub max_delegation_depth: u32,
+    pub subagent_timeout_secs: u64,
+}
+
+impl Default for RuntimeConfig {
+    fn default() -> Self {
+        Self {
+            max_reasoning_iterations: 25,
+            hard_max_reasoning_iterations: 100,
+            compaction_threshold_ratio: 0.75,
+            compaction_protected_recent_messages: 4,
+            default_max_output_tokens: 4096,
+            approval_timeout_secs: 300,
+            tool_output_cap_bytes: 1024 * 1024,
+            tool_timeout_secs: 60,
+            event_bus_capacity: 1024,
+            max_concurrent_tasks: 4,
+            max_concurrent_subagents: 4,
+            max_delegation_depth: 3,
+            subagent_timeout_secs: 300,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,18 +171,7 @@ impl Default for AppConfig {
                 busy_timeout_ms: 5000,
                 write_queue_capacity: 256,
             },
-            runtime: RuntimeConfig {
-                max_reasoning_iterations: 25,
-                hard_max_reasoning_iterations: 100,
-                compaction_threshold_ratio: 0.75,
-                compaction_protected_recent_messages: 4,
-                default_max_output_tokens: 4096,
-                approval_timeout_secs: 300,
-                tool_output_cap_bytes: 1024 * 1024,
-                tool_timeout_secs: 60,
-                event_bus_capacity: 1024,
-                max_concurrent_tasks: 4,
-            },
+            runtime: RuntimeConfig::default(),
             providers: ProvidersConfig {
                 default_timeout_secs: 60,
                 max_retries: 2,
@@ -247,6 +260,21 @@ impl AppConfig {
         if self.runtime.max_concurrent_tasks == 0 {
             return Err(CraftoriaError::Config(
                 "runtime.max_concurrent_tasks must be >= 1".into(),
+            ));
+        }
+        if self.runtime.max_concurrent_subagents == 0 {
+            return Err(CraftoriaError::Config(
+                "runtime.max_concurrent_subagents must be >= 1".into(),
+            ));
+        }
+        if self.runtime.max_delegation_depth == 0 {
+            return Err(CraftoriaError::Config(
+                "runtime.max_delegation_depth must be >= 1".into(),
+            ));
+        }
+        if self.runtime.subagent_timeout_secs == 0 {
+            return Err(CraftoriaError::Config(
+                "runtime.subagent_timeout_secs must be >= 1".into(),
             ));
         }
         if self.tools.max_concurrent_processes == 0 {

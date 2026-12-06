@@ -39,6 +39,12 @@ pub async fn system_status(
 ) -> Response {
     let db_ok = state.db.ping().await.is_ok();
     let active_tasks = state.runtime.steering().active_count().await;
+    let active_subagents: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM subagent_runs WHERE status IN ('CREATED', 'RUNNING', 'PAUSED', 'WAITING_FOR_INPUT', 'AWAITING_APPROVAL')",
+    )
+    .fetch_one(state.db.read_pool())
+    .await
+    .unwrap_or(0);
     let providers = state
         .providers_registry
         .list_providers()
@@ -83,6 +89,7 @@ pub async fn system_status(
             "database": if db_ok { "healthy" } else { "unhealthy" },
             "write_queue_depth": state.db.write_queue_depth(),
             "active_tasks": active_tasks,
+            "active_subagents": active_subagents,
             "active_processes": active_processes,
             "active_browser_sessions": active_browser_sessions,
             "providers": providers,

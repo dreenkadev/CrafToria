@@ -21,6 +21,20 @@ pub struct RecordUsageInput {
     pub correlation_id: String,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TaskUsageRollup {
+    pub task_id: String,
+    pub direct_input_tokens: i64,
+    pub direct_output_tokens: i64,
+    pub direct_cost_micro_usd: i64,
+    pub subagent_input_tokens: i64,
+    pub subagent_output_tokens: i64,
+    pub subagent_cost_micro_usd: i64,
+    pub total_input_tokens: i64,
+    pub total_output_tokens: i64,
+    pub total_cost_micro_usd: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UsageSummary {
     pub id: String,
@@ -138,6 +152,55 @@ impl UsageTracker {
             output_tokens: out_tokens,
             estimated_cost_micro_usd: cost_micro_usd,
             is_estimated: input.is_estimated,
+        })
+    }
+
+    /// Roll up token and cost usage (`K5`, `FR-E9-003`) across a parent task and all descendant subagent tasks.
+    pub async fn get_task_usage_rollup(&self, task_id: &str) -> Result<TaskUsageRollup> {
+        let (direct_in, direct_out, direct_cost): (i64, i64, i64) = sqlx::query_as(
+            r#"
+            SELECT COALESCE(SUM(input_tokens), 0),
+                   COALESCE(SUM(output_tokens), 0),
+                   COALESCE(SUM(estimated_cost_micro_usd), 0)
+            FROM usage_records
+            WHERE task_id = ?
+            "#,
+        )
+        .bind(task_id)
+        .fetch_one(self.db.read_pool())
+        .await?;
+
+        let (total_in, total_out, total_cost): (i64, i64, i64) = sqlx::query_as(
+            r#"
+            WITH RECURSIVE task_tree(id) AS (
+                SELECT ?
+                UNION ALL
+                SELECT t.id
+                FROM tasks t
+                INNER JOIN task_tree tt ON t.parent_task_id = tt.id
+            )
+            SELECT COALESCE(SUM(u.input_tokens), 0),
+                   COALESCE(SUM(u.output_tokens), 0),
+                   COALESCE(SUM(u.estimated_cost_micro_usd), 0)
+            FROM usage_records u
+            INNER JOIN task_tree tt ON u.task_id = tt.id
+            "#,
+        )
+        .bind(task_id)
+        .fetch_one(self.db.read_pool())
+        .await?;
+
+        Ok(TaskUsageRollup {
+            task_id: task_id.to_string(),
+            direct_input_tokens: direct_in,
+            direct_output_tokens: direct_out,
+            direct_cost_micro_usd: direct_cost,
+            subagent_input_tokens: (total_in - direct_in).max(0),
+            subagent_output_tokens: (total_out - direct_out).max(0),
+            subagent_cost_micro_usd: (total_cost - direct_cost).max(0),
+            total_input_tokens: total_in,
+            total_output_tokens: total_out,
+            total_cost_micro_usd: total_cost,
         })
     }
 }
@@ -272,7 +335,20 @@ impl ComputeBudgetChecker {
             }
             "task" => {
                 sqlx::query_as(
-                    "SELECT COALESCE(SUM(input_tokens + output_tokens), 0), COALESCE(SUM(estimated_cost_micro_usd), 0) FROM usage_records WHERE task_id = ? AND created_at >= ?",
+                    r#"
+                    WITH RECURSIVE task_tree(id) AS (
+                        SELECT ?
+                        UNION ALL
+                        SELECT t.id
+                        FROM tasks t
+                        INNER JOIN task_tree tt ON t.parent_task_id = tt.id
+                    )
+                    SELECT COALESCE(SUM(u.input_tokens + u.output_tokens), 0),
+                           COALESCE(SUM(u.estimated_cost_micro_usd), 0)
+                    FROM usage_records u
+                    INNER JOIN task_tree tt ON u.task_id = tt.id
+                    WHERE u.created_at >= ?
+                    "#,
                 )
                 .bind(task_id)
                 .bind(since)

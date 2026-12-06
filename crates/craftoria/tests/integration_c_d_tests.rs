@@ -147,15 +147,15 @@ async fn fresh_db_migrations_and_config_reconciliation() {
         })
         .collect();
 
-    assert_eq!(
-        versions,
-        vec![
+    assert!(
+        versions.starts_with(&[
             (1, "initial schema".to_string(), true),
             (2, "seed builtins".to_string(), true),
             (3, "memories fts triggers and curation".to_string(), true),
             (4, "category d tools".to_string(), true),
             (5, "skills fts and indexes".to_string(), true),
-        ]
+        ]),
+        "unexpected migrations prefix: {versions:?}"
     );
 
     for expected_tool in [

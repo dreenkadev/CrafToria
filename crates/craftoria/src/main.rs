@@ -47,6 +47,11 @@ enum Commands {
         #[command(subcommand)]
         action: craftoria::skills::SkillCliCommand,
     },
+    /// Manage Craftoria agents and roles (`E4`, `E5`, `L4`)
+    Agent {
+        #[command(subcommand)]
+        action: craftoria::agent::AgentCliCommand,
+    },
 }
 
 #[tokio::main]
@@ -80,6 +85,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::Skill { action } => {
             let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
             let res = craftoria::skills::run_skill_cli(&state.skills, action).await;
+            state.db.shutdown().await;
+            res?;
+        }
+        Commands::Agent { action } => {
+            let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+            let res = craftoria::agent::run_agent_cli(&state.agents, action).await;
             state.db.shutdown().await;
             res?;
         }

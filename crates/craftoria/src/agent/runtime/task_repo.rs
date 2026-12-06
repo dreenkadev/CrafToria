@@ -4,8 +4,9 @@ use sqlx::Row;
 use crate::agent::domain::{ExecutionPlan, TaskEventRecord, TaskRecord};
 use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::{new_id, now_utc_iso};
-use crate::core::types::{SourceDomain, TaskStatus};
+use crate::core::types::{AgentStatus, SourceDomain, SubagentRunStatus, TaskStatus};
 use crate::events::{EventBus, EventEnvelope};
+use crate::security::prompt_guard::contains_suspicious_override;
 use crate::security::redaction::SecretRedactor;
 use crate::storage::{Database, insert_outbox_event};
 
@@ -36,6 +37,10 @@ impl TaskRepository {
             events,
             redactor,
         }
+    }
+
+    pub fn db(&self) -> &Database {
+        &self.db
     }
 
     pub async fn create_task(&self, input: CreateTaskRowInput) -> Result<TaskRecord> {
@@ -174,7 +179,7 @@ impl TaskRepository {
 
         let mut tx = self.db.begin_write().await?;
 
-        let current_row = sqlx::query("SELECT status FROM tasks WHERE id = ?")
+        let current_row = sqlx::query("SELECT status, agent_id FROM tasks WHERE id = ?")
             .bind(task_id)
             .fetch_optional(&mut *tx)
             .await?
@@ -183,6 +188,7 @@ impl TaskRepository {
             })?;
 
         let current_str: String = current_row.get("status");
+        let agent_id: String = current_row.get("agent_id");
         let current = TaskStatus::from_db(&current_str).ok_or_else(|| {
             CraftoriaError::Internal(format!("corrupt task status '{current_str}'"))
         })?;
@@ -262,9 +268,330 @@ impl TaskRepository {
             }),
         );
         insert_outbox_event(&mut tx, &envelope).await?;
+
+        // Synchronize `subagent_runs` lifecycle (`E7`), `E6` returned report/error, and `subagent.*` events atomically.
+        let mut subagent_evt: Option<EventEnvelope> = None;
+        let sub_row = sqlx::query(
+            r#"
+            SELECT id, parent_task_id, parent_agent_id, child_agent_id, root_correlation_id, status
+            FROM subagent_runs
+            WHERE child_task_id = ?
+            "#,
+        )
+        .bind(task_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        if let Some(sr) = sub_row {
+            let run_id: String = sr.get("id");
+            let parent_task_id: String = sr.get("parent_task_id");
+            let parent_agent_id: String = sr.get("parent_agent_id");
+            let child_agent_id: String = sr.get("child_agent_id");
+            let root_corr_id: String = sr.get("root_correlation_id");
+            let cur_sub_str: String = sr.get("status");
+            let cur_sub =
+                SubagentRunStatus::from_db(&cur_sub_str).unwrap_or(SubagentRunStatus::Created);
+            let next_sub = SubagentRunStatus::from_task_status(to_status);
+
+            let is_retry_reset = current == TaskStatus::Failed && to_status == TaskStatus::Planning;
+            if (!cur_sub.is_terminal() || is_retry_reset) && cur_sub != next_sub {
+                let sub_result: Option<String> = match to_status {
+                    TaskStatus::Completed => scrubbed_summary.clone(),
+                    TaskStatus::Failed => scrubbed_error
+                        .as_ref()
+                        .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(str::to_string))
+                        .or_else(|| scrubbed_error.as_ref().map(|v| v.to_string())),
+                    TaskStatus::Cancelled => {
+                        scrubbed_summary.clone().or_else(|| Some("cancelled".to_string()))
+                    }
+                    _ => None,
+                };
+                let sub_completed_at = if next_sub.is_terminal() {
+                    Some(now.clone())
+                } else {
+                    None
+                };
+
+                sqlx::query(
+                    r#"
+                    UPDATE subagent_runs
+                    SET status = ?,
+                        result_summary = CASE WHEN ? THEN NULL ELSE COALESCE(?, result_summary) END,
+                        completed_at = CASE WHEN ? THEN NULL ELSE COALESCE(?, completed_at) END
+                    WHERE id = ?
+                    "#,
+                )
+                .bind(next_sub.as_str())
+                .bind(is_retry_reset)
+                .bind(&sub_result)
+                .bind(is_retry_reset)
+                .bind(&sub_completed_at)
+                .bind(&run_id)
+                .execute(&mut *tx)
+                .await?;
+
+                let mut is_untrusted = false;
+                if matches!(
+                    next_sub,
+                    SubagentRunStatus::Completed | SubagentRunStatus::Failed
+                ) {
+                    let untrusted_tool_count: (i64,) = sqlx::query_as(
+                        r#"
+                        SELECT COUNT(*)
+                        FROM tool_executions te
+                        INNER JOIN tools t ON t.id = te.tool_id
+                        WHERE te.task_id = ?
+                          AND COALESCE(json_extract(t.config_json, '$.untrusted_output'), 0) = 1
+                        "#,
+                    )
+                    .bind(task_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+
+                    let untrusted_msg_count: (i64,) = sqlx::query_as(
+                        r#"
+                        SELECT COUNT(*)
+                        FROM agent_messages
+                        WHERE (parent_task_id = ? OR subagent_run_id = ?)
+                          AND is_untrusted = 1
+                        "#,
+                    )
+                    .bind(task_id)
+                    .bind(&run_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+
+                    let report_text = sub_result
+                        .clone()
+                        .unwrap_or_else(|| next_sub.as_str().to_string());
+                    is_untrusted = untrusted_tool_count.0 > 0
+                        || untrusted_msg_count.0 > 0
+                        || report_text.contains("<<<CRAFTORIA_UNTRUSTED_CONTENT")
+                        || contains_suspicious_override(&report_text);
+
+                    let brief_msg_id: Option<(String,)> = sqlx::query_as(
+                        r#"
+                        SELECT id FROM agent_messages
+                        WHERE subagent_run_id = ? AND direction = 'parent_to_child'
+                        ORDER BY created_at ASC LIMIT 1
+                        "#,
+                    )
+                    .bind(&run_id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+
+                    let msg_type = if next_sub == SubagentRunStatus::Completed {
+                        "report"
+                    } else {
+                        "error"
+                    };
+                    let msg_id = format!("amsg_{}", new_id());
+                    sqlx::query(
+                        r#"
+                        INSERT INTO agent_messages (
+                            id, parent_task_id, subagent_run_id, from_agent_id, to_agent_id,
+                            direction, message_type, content_redacted, is_untrusted,
+                            correlation_id, causation_id, created_at
+                        ) VALUES (?, ?, ?, ?, ?, 'child_to_parent', ?, ?, ?, ?, ?, ?)
+                        "#,
+                    )
+                    .bind(&msg_id)
+                    .bind(&parent_task_id)
+                    .bind(&run_id)
+                    .bind(&child_agent_id)
+                    .bind(&parent_agent_id)
+                    .bind(msg_type)
+                    .bind(self.redactor.redact_str(&report_text))
+                    .bind(if is_untrusted { 1i64 } else { 0i64 })
+                    .bind(&root_corr_id)
+                    .bind(brief_msg_id.map(|r| r.0))
+                    .bind(&now)
+                    .execute(&mut *tx)
+                    .await?;
+
+                    let parent_next_seq: (i64,) = sqlx::query_as(
+                        "SELECT COALESCE(MAX(seq_no), -1) + 1 FROM task_events WHERE task_id = ?",
+                    )
+                    .bind(&parent_task_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+
+                    let parent_ev_name = if next_sub == SubagentRunStatus::Completed {
+                        "subagent.completed"
+                    } else {
+                        "subagent.failed"
+                    };
+                    sqlx::query(
+                        r#"
+                        INSERT INTO task_events (
+                            id, task_id, seq_no, event_type, from_status, to_status,
+                            payload_json, correlation_id, causation_id, created_at
+                        ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)
+                        "#,
+                    )
+                    .bind(format!("te_{}", new_id()))
+                    .bind(&parent_task_id)
+                    .bind(parent_next_seq.0)
+                    .bind(parent_ev_name)
+                    .bind(
+                        serde_json::json!({
+                            "subagent_run_id": run_id,
+                            "child_task_id": task_id,
+                            "message_id": msg_id,
+                            "status": next_sub.as_str(),
+                            "is_untrusted": is_untrusted,
+                        })
+                        .to_string(),
+                    )
+                    .bind(&root_corr_id)
+                    .bind(causation_id)
+                    .bind(&now)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+
+                let ev_name = match next_sub {
+                    SubagentRunStatus::Completed => "subagent.completed",
+                    SubagentRunStatus::Failed => "subagent.failed",
+                    _ => "subagent.status_changed",
+                };
+                let s_evt = EventEnvelope::new(
+                    ev_name,
+                    "orchestrator",
+                    SourceDomain::Agent,
+                    run_id.clone(),
+                    root_corr_id,
+                    causation_id.map(str::to_string),
+                    serde_json::json!({
+                        "subagent_run_id": run_id,
+                        "parent_task_id": parent_task_id,
+                        "child_task_id": task_id,
+                        "child_agent_id": child_agent_id,
+                        "from_status": cur_sub.as_str(),
+                        "status": next_sub.as_str(),
+                        "result_summary": sub_result,
+                        "is_untrusted": is_untrusted,
+                    }),
+                );
+                insert_outbox_event(&mut tx, &s_evt).await?;
+                subagent_evt = Some(s_evt);
+            }
+        }
+
+        // Synchronize `agents.status` atomically within the same SQLite transaction (`E5`, `E7`)
+        // so task status readers never observe stale agent runtime status.
+        let mut agent_evt: Option<EventEnvelope> = None;
+        if let Some((prev_agent_status, enabled_int)) = sqlx::query_as::<_, (String, i64)>(
+            "SELECT status, enabled FROM agents WHERE id = ?",
+        )
+        .bind(&agent_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        {
+            let other_running: (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM tasks WHERE agent_id = ? AND id != ? AND status IN ('PLANNING', 'RUNNING')",
+            )
+            .bind(&agent_id)
+            .bind(task_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            let other_waiting: (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM tasks WHERE agent_id = ? AND id != ? AND status IN ('AWAITING_APPROVAL', 'WAITING_FOR_INPUT')",
+            )
+            .bind(&agent_id)
+            .bind(task_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            let other_paused: (i64,) = sqlx::query_as(
+                "SELECT COUNT(*) FROM tasks WHERE agent_id = ? AND id != ? AND status = 'PAUSED'",
+            )
+            .bind(&agent_id)
+            .bind(task_id)
+            .fetch_one(&mut *tx)
+            .await?;
+
+            let target_agent_status = match to_status {
+                TaskStatus::Created => None,
+                TaskStatus::Planning | TaskStatus::Running => Some(AgentStatus::Running),
+                TaskStatus::AwaitingApproval | TaskStatus::WaitingForInput => {
+                    if other_running.0 > 0 {
+                        Some(AgentStatus::Running)
+                    } else {
+                        Some(AgentStatus::Waiting)
+                    }
+                }
+                TaskStatus::Paused => {
+                    if other_running.0 > 0 {
+                        Some(AgentStatus::Running)
+                    } else if other_waiting.0 > 0 {
+                        Some(AgentStatus::Waiting)
+                    } else {
+                        Some(AgentStatus::Paused)
+                    }
+                }
+                TaskStatus::Failed => {
+                    if other_running.0 > 0 {
+                        Some(AgentStatus::Running)
+                    } else if other_waiting.0 > 0 {
+                        Some(AgentStatus::Waiting)
+                    } else if other_paused.0 > 0 {
+                        Some(AgentStatus::Paused)
+                    } else {
+                        Some(AgentStatus::Failed)
+                    }
+                }
+                TaskStatus::Completed | TaskStatus::Cancelled => {
+                    if other_running.0 > 0 {
+                        Some(AgentStatus::Running)
+                    } else if other_waiting.0 > 0 {
+                        Some(AgentStatus::Waiting)
+                    } else if other_paused.0 > 0 {
+                        Some(AgentStatus::Paused)
+                    } else if enabled_int == 0 {
+                        Some(AgentStatus::Disabled)
+                    } else {
+                        Some(AgentStatus::Idle)
+                    }
+                }
+            };
+
+            if let Some(next_agent_status) = target_agent_status
+                && prev_agent_status != next_agent_status.as_str()
+            {
+                sqlx::query("UPDATE agents SET status = ?, updated_at = ? WHERE id = ?")
+                    .bind(next_agent_status.as_str())
+                    .bind(&now)
+                    .bind(&agent_id)
+                    .execute(&mut *tx)
+                    .await?;
+
+                let a_evt = EventEnvelope::new(
+                    "agent.status_changed",
+                    "agent-runtime",
+                    SourceDomain::Agent,
+                    agent_id.clone(),
+                    correlation_id.to_string(),
+                    Some(envelope.event_id.clone()),
+                    serde_json::json!({
+                        "agent_id": agent_id,
+                        "from_status": prev_agent_status,
+                        "status": next_agent_status.as_str(),
+                    }),
+                );
+                insert_outbox_event(&mut tx, &a_evt).await?;
+                agent_evt = Some(a_evt);
+            }
+        }
+
         tx.commit().await?;
 
         self.events.publish(envelope);
+        if let Some(s_evt) = subagent_evt {
+            self.events.publish(s_evt);
+        }
+        if let Some(a_evt) = agent_evt {
+            self.events.publish(a_evt);
+        }
 
         self.get_task(task_id)
             .await?
@@ -589,6 +916,53 @@ impl TaskRepository {
             .execute(&mut *tx)
             .await?;
 
+            tx.commit().await?;
+        }
+
+        // Reconcile `subagent_runs` on K6 startup crash recovery (`E9` orphaned child check),
+        // even if parent was already terminal before restart.
+        let active_subs = sqlx::query(
+            r#"
+            SELECT sr.id, sr.child_task_id, pt.status AS parent_status
+            FROM subagent_runs sr
+            INNER JOIN tasks pt ON pt.id = sr.parent_task_id
+            WHERE sr.status IN ('CREATED', 'RUNNING', 'PAUSED', 'WAITING_FOR_INPUT', 'AWAITING_APPROVAL')
+            "#,
+        )
+        .fetch_all(self.db.read_pool())
+        .await?;
+
+        if !active_subs.is_empty() {
+            let mut tx = self.db.begin_write().await?;
+            for sr in active_subs {
+                let run_id: String = sr.get("id");
+                let child_task_id: String = sr.get("child_task_id");
+                let parent_status: String = sr.get("parent_status");
+                if parent_status == "CANCELLED" || parent_status == "FAILED" {
+                    sqlx::query(
+                        "UPDATE tasks SET status = 'CANCELLED', completed_at = ?, updated_at = ? WHERE id = ? AND status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')",
+                    )
+                    .bind(&now)
+                    .bind(&now)
+                    .bind(&child_task_id)
+                    .execute(&mut *tx)
+                    .await?;
+                    sqlx::query(
+                        "UPDATE subagent_runs SET status = 'CANCELLED', completed_at = ? WHERE id = ?",
+                    )
+                    .bind(&now)
+                    .bind(&run_id)
+                    .execute(&mut *tx)
+                    .await?;
+                } else {
+                    sqlx::query(
+                        "UPDATE subagent_runs SET status = 'PAUSED' WHERE id = ? AND status IN ('CREATED', 'RUNNING')",
+                    )
+                    .bind(&run_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            }
             tx.commit().await?;
         }
 

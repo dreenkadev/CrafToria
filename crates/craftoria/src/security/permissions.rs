@@ -200,6 +200,209 @@ fn pattern_matches(pattern: &str, tool_name: &str) -> bool {
     false
 }
 
+pub(crate) fn risk_policy_permissiveness_rank(policy: DefaultRiskPolicy) -> u8 {
+    match policy {
+        DefaultRiskPolicy::DenyAll => 0,
+        DefaultRiskPolicy::AskAll => 1,
+        DefaultRiskPolicy::AskMedium => 2,
+        DefaultRiskPolicy::AutoLow => 3,
+    }
+}
+
+fn strictest_risk_policy(a: DefaultRiskPolicy, b: DefaultRiskPolicy) -> DefaultRiskPolicy {
+    if risk_policy_permissiveness_rank(a) <= risk_policy_permissiveness_rank(b) {
+        a
+    } else {
+        b
+    }
+}
+
+/// True if `pattern_a` covers every tool name matched by `pattern_b` (or equals it).
+fn pattern_subsumes(a: &str, b: &str) -> bool {
+    if a == "*" || a == b {
+        return true;
+    }
+    if let Some(pa) = a.strip_suffix('*') {
+        if let Some(pb) = b.strip_suffix('*') {
+            return pb.starts_with(pa);
+        }
+        return b.starts_with(pa);
+    }
+    false
+}
+
+fn intersect_allow_patterns(a: &[String], b: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for pa in a {
+        for pb in b {
+            let narrowed = if pa == "*" {
+                Some(pb.clone())
+            } else if pb == "*" {
+                Some(pa.clone())
+            } else if pa == pb {
+                Some(pa.clone())
+            } else if pattern_subsumes(pa, pb) {
+                Some(pb.clone())
+            } else if pattern_subsumes(pb, pa) {
+                Some(pa.clone())
+            } else {
+                None
+            };
+            if let Some(p) = narrowed
+                && !out.contains(&p)
+            {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// Determine whether `candidate` grants any tool permission or looser risk policy
+/// than `parent` (`E1`: `subagent_profile <= parent_profile`).
+pub fn is_profile_broader(
+    candidate: &PermissionProfileRecord,
+    parent: &PermissionProfileRecord,
+    known_tool_names: &[String],
+) -> bool {
+    if risk_policy_permissiveness_rank(candidate.default_risk_policy)
+        > risk_policy_permissiveness_rank(parent.default_risk_policy)
+    {
+        return true;
+    }
+
+    // Fail closed if parent is deny_all while candidate is not (caught above, but explicit).
+    if parent.default_risk_policy == DefaultRiskPolicy::DenyAll
+        && candidate.default_risk_policy != DefaultRiskPolicy::DenyAll
+    {
+        return true;
+    }
+
+    // `Restricted` auto-allows read-only low-risk tools under AskAll, whereas custom AskAll requires approval.
+    if candidate.default_risk_policy == DefaultRiskPolicy::AskAll
+        && parent.default_risk_policy == DefaultRiskPolicy::AskAll
+        && candidate.name == "Restricted"
+        && parent.name != "Restricted"
+    {
+        return true;
+    }
+
+    // Compare pattern allowances directly (e.g., candidate "*" vs non-"*" parent).
+    for pat in &candidate.rules.allow {
+        if pat == "*" && !parent.rules.allow.iter().any(|p| p == "*") {
+            return true;
+        }
+        if !parent
+            .rules
+            .allow
+            .iter()
+            .any(|p| pattern_subsumes(p, pat))
+        {
+            return true;
+        }
+        if matches_any_pattern(&parent.rules.deny, pat)
+            && !matches_any_pattern(&candidate.rules.deny, pat)
+        {
+            return true;
+        }
+    }
+
+    // Catch parent deny patterns (even before dynamic tools exist in `known_tool_names`).
+    for parent_deny in &parent.rules.deny {
+        let cand_allows_denied = candidate
+            .rules
+            .allow
+            .iter()
+            .any(|ca| pattern_subsumes(ca, parent_deny) || pattern_subsumes(parent_deny, ca));
+        let cand_also_denies = candidate
+            .rules
+            .deny
+            .iter()
+            .any(|cd| pattern_subsumes(cd, parent_deny));
+        if cand_allows_denied && !cand_also_denies {
+            return true;
+        }
+    }
+
+    // Compare across every registered tool to catch wildcard/deny asymmetry.
+    for tool_name in known_tool_names {
+        let parent_allowed = !matches_any_pattern(&parent.rules.deny, tool_name)
+            && matches_any_pattern(&parent.rules.allow, tool_name);
+        let cand_allowed = !matches_any_pattern(&candidate.rules.deny, tool_name)
+            && matches_any_pattern(&candidate.rules.allow, tool_name);
+        if cand_allowed && !parent_allowed {
+            return true;
+        }
+    }
+
+    false
+}
+
+/// Compute the deterministic intersection of all ancestor/assigned profiles and
+/// optional role tool allowances (`child_profile ∩ parent_profile ∩ role.allowed_tools`).
+pub fn intersect_profiles(
+    profiles: &[&PermissionProfileRecord],
+    role_allowed_tools: Option<&[String]>,
+) -> Option<PermissionProfileRecord> {
+    let first = *profiles.first()?;
+
+    let mut effective_policy = first.default_risk_policy;
+    let mut effective_allow = first.rules.allow.clone();
+    let mut effective_deny = first.rules.deny.clone();
+    let mut all_allow_ro_low = first.default_risk_policy != DefaultRiskPolicy::DenyAll
+        && (first.default_risk_policy != DefaultRiskPolicy::AskAll || first.name == "Restricted");
+
+    for prof in profiles.iter().skip(1) {
+        effective_policy = strictest_risk_policy(effective_policy, prof.default_risk_policy);
+        effective_allow = intersect_allow_patterns(&effective_allow, &prof.rules.allow);
+        for d in &prof.rules.deny {
+            if !effective_deny.contains(d) {
+                effective_deny.push(d.clone());
+            }
+        }
+        let prof_allows_ro_low = prof.default_risk_policy != DefaultRiskPolicy::DenyAll
+            && (prof.default_risk_policy != DefaultRiskPolicy::AskAll || prof.name == "Restricted");
+        all_allow_ro_low = all_allow_ro_low && prof_allows_ro_low;
+    }
+
+    if let Some(role_tools) = role_allowed_tools {
+        let role_allow: Vec<String> = role_tools.to_vec();
+        effective_allow = intersect_allow_patterns(&effective_allow, &role_allow);
+    }
+
+    let name = if effective_policy == DefaultRiskPolicy::AskAll && all_allow_ro_low {
+        "Restricted".to_string()
+    } else {
+        profiles
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>()
+            .join("∩")
+    };
+
+    Some(PermissionProfileRecord {
+        id: format!("prof_eff_{}", first.id),
+        name,
+        description: Some("Effective intersected permission profile".to_string()),
+        rules: PermissionRules {
+            allow: effective_allow,
+            deny: effective_deny,
+        },
+        default_risk_policy: effective_policy,
+        is_builtin: false,
+    })
+}
+
+/// Restrict a permission profile strictly to read-only tools (used when `read_only = true`
+/// is explicitly requested on a subagent delegation).
+pub fn restrict_profile_to_tools(
+    mut profile: PermissionProfileRecord,
+    allowed_read_only_tools: &[String],
+) -> PermissionProfileRecord {
+    profile.rules.allow = intersect_allow_patterns(&profile.rules.allow, allowed_read_only_tools);
+    profile
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,5 +453,79 @@ mod tests {
             evaluate_policy(Some(&p), "write_file", RiskTier::Medium, false),
             PermissionDecision::Allow
         );
+    }
+
+    #[test]
+    fn unit_non_escalation_and_profile_intersection() {
+        let restricted = PermissionProfileRecord {
+            id: "prof_restricted".into(),
+            name: "Restricted".into(),
+            description: None,
+            rules: PermissionRules {
+                allow: vec!["read_file".into(), "search_files".into()],
+                deny: vec!["write_file".into(), "terminal".into()],
+            },
+            default_risk_policy: DefaultRiskPolicy::AskAll,
+            is_builtin: true,
+        };
+        let standard = PermissionProfileRecord {
+            id: "prof_standard".into(),
+            name: "Standard".into(),
+            description: None,
+            rules: PermissionRules {
+                allow: vec!["read_file".into(), "search_files".into(), "write_file".into()],
+                deny: vec![],
+            },
+            default_risk_policy: DefaultRiskPolicy::AskMedium,
+            is_builtin: true,
+        };
+        let trusted = PermissionProfileRecord {
+            id: "prof_trusted".into(),
+            name: "Trusted".into(),
+            description: None,
+            rules: PermissionRules {
+                allow: vec!["*".into()],
+                deny: vec![],
+            },
+            default_risk_policy: DefaultRiskPolicy::AutoLow,
+            is_builtin: true,
+        };
+        let known = vec![
+            "read_file".into(),
+            "search_files".into(),
+            "write_file".into(),
+            "terminal".into(),
+        ];
+
+        assert!(is_profile_broader(&trusted, &standard, &known));
+        assert!(is_profile_broader(&standard, &restricted, &known));
+        assert!(!is_profile_broader(&restricted, &standard, &known));
+        assert!(!is_profile_broader(&standard, &trusted, &known));
+        assert!(!is_profile_broader(&standard, &standard, &known));
+
+        let intersected = intersect_profiles(
+            &[&standard, &trusted],
+            Some(&["read_file".into()]),
+        )
+        .unwrap();
+        assert_eq!(intersected.default_risk_policy, DefaultRiskPolicy::AskMedium);
+        assert_eq!(
+            evaluate_policy(Some(&intersected), "read_file", RiskTier::Low, true),
+            PermissionDecision::Allow
+        );
+        assert!(matches!(
+            evaluate_policy(Some(&intersected), "write_file", RiskTier::Medium, false),
+            PermissionDecision::Deny { .. }
+        ));
+
+        let rst_intersected = intersect_profiles(&[&restricted, &standard], None).unwrap();
+        assert_eq!(
+            evaluate_policy(Some(&rst_intersected), "read_file", RiskTier::Low, true),
+            PermissionDecision::Allow
+        );
+        assert!(matches!(
+            evaluate_policy(Some(&rst_intersected), "write_file", RiskTier::Medium, false),
+            PermissionDecision::Deny { .. }
+        ));
     }
 }

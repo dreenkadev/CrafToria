@@ -158,6 +158,8 @@ impl ApprovalService {
             guard.insert(approval_id.clone(), sender);
         }
 
+        let mut sub_evt: Option<EventEnvelope> = None;
+
         let mut tx = match self.db.begin_write().await {
             Ok(tx) => tx,
             Err(e) => {
@@ -205,6 +207,22 @@ impl ApprovalService {
                 .bind(task_id)
                 .execute(&mut *tx)
                 .await?;
+
+            sub_evt = sync_subagent_approval_status_in_tx(
+                &mut tx,
+                task_id,
+                &["CREATED", "RUNNING"],
+                "AWAITING_APPROVAL",
+            )
+            .await?;
+
+            sqlx::query(
+                "UPDATE agents SET status = 'waiting', updated_at = ? WHERE id = ? AND status = 'running'",
+            )
+            .bind(&now)
+            .bind(agent_id)
+            .execute(&mut *tx)
+            .await?;
 
             sqlx::query(
                 r#"
@@ -273,6 +291,9 @@ impl ApprovalService {
         }
 
         self.events.publish(approval_event);
+        if let Some(ev) = sub_evt {
+            self.events.publish(ev);
+        }
 
         Ok((
             PendingApprovalRequest {
@@ -412,12 +433,14 @@ impl ApprovalService {
                 .await?;
         }
 
-        let task_status_row: (String,) = sqlx::query_as("SELECT status FROM tasks WHERE id = ?")
-            .bind(&task_id)
-            .fetch_one(&mut *tx)
-            .await?;
+        let task_meta: (String, String) =
+            sqlx::query_as("SELECT status, agent_id FROM tasks WHERE id = ?")
+                .bind(&task_id)
+                .fetch_one(&mut *tx)
+                .await?;
 
-        if task_status_row.0 == TaskStatus::AwaitingApproval.as_str() {
+        let mut sub_evt: Option<EventEnvelope> = None;
+        if task_meta.0 == TaskStatus::AwaitingApproval.as_str() {
             let next_seq: (i64,) = sqlx::query_as(
                 "SELECT COALESCE(MAX(seq_no), -1) + 1 FROM task_events WHERE task_id = ?",
             )
@@ -431,6 +454,22 @@ impl ApprovalService {
                 .bind(&task_id)
                 .execute(&mut *tx)
                 .await?;
+
+            sqlx::query(
+                "UPDATE agents SET status = 'running', updated_at = ? WHERE id = ? AND status = 'waiting'",
+            )
+            .bind(&now)
+            .bind(&task_meta.1)
+            .execute(&mut *tx)
+            .await?;
+
+            sub_evt = sync_subagent_approval_status_in_tx(
+                &mut tx,
+                &task_id,
+                &["AWAITING_APPROVAL"],
+                "RUNNING",
+            )
+            .await?;
 
             sqlx::query(
                 r#"
@@ -496,6 +535,9 @@ impl ApprovalService {
         }
 
         self.events.publish(decided_evt);
+        if let Some(ev) = sub_evt {
+            self.events.publish(ev);
+        }
 
         Ok(ApprovalRecord {
             id: row.get("id"),
@@ -588,6 +630,22 @@ impl ApprovalService {
         .execute(&mut *tx)
         .await?;
 
+        sqlx::query(
+            "UPDATE agents SET status = 'running', updated_at = ? WHERE id = (SELECT agent_id FROM tasks WHERE id = ?) AND status = 'waiting'",
+        )
+        .bind(&now)
+        .bind(task_id)
+        .execute(&mut *tx)
+        .await?;
+
+        let sub_evt = sync_subagent_approval_status_in_tx(
+            &mut tx,
+            task_id,
+            &["AWAITING_APPROVAL"],
+            "RUNNING",
+        )
+        .await?;
+
         self.audit
             .record_in_tx(
                 &mut tx,
@@ -617,6 +675,9 @@ impl ApprovalService {
 
         self.waiters.write().await.remove(approval_id);
         self.events.publish(evt);
+        if let Some(ev) = sub_evt {
+            self.events.publish(ev);
+        }
         Ok(())
     }
 
@@ -723,4 +784,50 @@ fn canonicalize_json(val: &serde_json::Value) -> serde_json::Value {
         }
         other => other.clone(),
     }
+}
+
+async fn sync_subagent_approval_status_in_tx(
+    conn: &mut SqliteConnection,
+    task_id: &str,
+    from_statuses: &[&str],
+    to_status: &str,
+) -> Result<Option<EventEnvelope>> {
+    let sub_info: Option<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT id, parent_task_id, child_agent_id, root_correlation_id, status FROM subagent_runs WHERE child_task_id = ?",
+    )
+    .bind(task_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    let Some((run_id, parent_task_id, child_agent_id, root_corr_id, prev_status)) = sub_info else {
+        return Ok(None);
+    };
+    if !from_statuses.contains(&prev_status.as_str()) {
+        return Ok(None);
+    }
+
+    sqlx::query("UPDATE subagent_runs SET status = ? WHERE id = ?")
+        .bind(to_status)
+        .bind(&run_id)
+        .execute(&mut *conn)
+        .await?;
+
+    let ev = EventEnvelope::new(
+        "subagent.status_changed",
+        "orchestrator",
+        SourceDomain::Agent,
+        run_id.clone(),
+        root_corr_id,
+        None,
+        serde_json::json!({
+            "subagent_run_id": run_id,
+            "parent_task_id": parent_task_id,
+            "child_task_id": task_id,
+            "child_agent_id": child_agent_id,
+            "from_status": prev_status,
+            "status": to_status,
+        }),
+    );
+    insert_outbox_event(conn, &ev).await?;
+    Ok(Some(ev))
 }

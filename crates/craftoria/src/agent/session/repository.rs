@@ -112,6 +112,11 @@ impl SessionRepository {
             WHERE (? IS NULL OR workspace_id = ?)
               AND (? IS NULL OR status = ?)
               AND (? IS NULL OR created_at < ?)
+              AND NOT EXISTS (
+                  SELECT 1 FROM agents a
+                  WHERE a.id = sessions.agent_id
+                    AND COALESCE(json_extract(a.config_json, '$.is_subagent'), 0) = 1
+              )
             ORDER BY created_at DESC, id DESC
             LIMIT ?
             "#,
