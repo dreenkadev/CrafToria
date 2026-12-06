@@ -42,6 +42,7 @@ pub struct CreateAgentBody {
     pub preferred_model_id: Option<String>,
     #[serde(default)]
     pub config_json: serde_json::Value,
+    pub heartbeat_interval_sec: Option<i64>,
 }
 
 fn deserialize_field<T: DeserializeOwned>(
@@ -109,6 +110,7 @@ pub async fn create_agent(
         return (status, Json(cached)).into_response();
     }
 
+    let hb = body.heartbeat_interval_sec;
     let role = match state.agents.get_role(&body.role_id).await {
         Ok(r) => r,
         Err(e) => return api_err(&state, e, &ctx.request_id),
@@ -137,8 +139,16 @@ pub async fn create_agent(
         .await
     {
         Ok(agent) => {
+            let final_agent = if let Some(interval) = hb {
+                match state.agents.set_heartbeat_interval(&agent.id, Some(interval)).await {
+                    Ok(updated) => updated,
+                    Err(e) => return api_err(&state, e, &ctx.request_id),
+                }
+            } else {
+                agent
+            };
             let payload = serde_json::json!({
-                "data": agent,
+                "data": final_agent,
                 "meta": {
                     "request_id": ctx.request_id,
                     "timestamp": now_utc_iso(),
@@ -200,8 +210,8 @@ pub async fn update_agent(
         );
     }
 
-    let input = match (|| -> std::result::Result<UpdateAgentExtendedInput, CraftoriaError> {
-        Ok(UpdateAgentExtendedInput {
+    let (input, hb_opt) = match (|| -> std::result::Result<(UpdateAgentExtendedInput, Option<Option<i64>>), CraftoriaError> {
+        let input = UpdateAgentExtendedInput {
             name: deserialize_field(&raw, "name")?,
             role_id: deserialize_field(&raw, "role_id")?,
             workspace_id: deserialize_nullable_field(&raw, "workspace_id")?,
@@ -209,7 +219,9 @@ pub async fn update_agent(
             preferred_model_id: deserialize_nullable_field(&raw, "preferred_model_id")?,
             config_json: deserialize_field(&raw, "config_json")?,
             enabled: deserialize_field(&raw, "enabled")?,
-        })
+        };
+        let hb_opt = deserialize_nullable_field(&raw, "heartbeat_interval_sec")?;
+        Ok((input, hb_opt))
     })() {
         Ok(v) => v,
         Err(e) => return api_err(&state, e, &ctx.request_id),
@@ -220,7 +232,16 @@ pub async fn update_agent(
         .update_agent_extended(&id, input, &user.user_id, Some(&ctx.correlation_id))
         .await
     {
-        Ok(agent) => ok_json(agent, ctx.request_id).into_response(),
+        Ok(agent) => {
+            if let Some(hb_val) = hb_opt {
+                match state.agents.set_heartbeat_interval(&id, hb_val).await {
+                    Ok(updated) => ok_json(updated, ctx.request_id).into_response(),
+                    Err(e) => api_err(&state, e, &ctx.request_id),
+                }
+            } else {
+                ok_json(agent, ctx.request_id).into_response()
+            }
+        }
         Err(e) => api_err(&state, e, &ctx.request_id),
     }
 }

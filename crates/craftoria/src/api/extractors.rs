@@ -170,8 +170,8 @@ pub fn api_err(state: &AppState, err: CraftoriaError, request_id: &str) -> Respo
     (status, Json(body)).into_response()
 }
 
-/// Enforce an `I9` authorization scope on the authenticated principal, recording an
-/// `authz_denied` audit entry on failure.
+/// Shared `I9` authorization scope check on the authenticated principal, recording an
+/// audit entry on denial (`I7`).
 pub async fn require_scope(
     state: &AppState,
     principal: &AuthPrincipal,
@@ -187,16 +187,22 @@ pub async fn require_scope(
         .record(AuditEntry {
             actor_type: "user".to_string(),
             actor_id: Some(principal.user_id.clone()),
-            action: "authz_denied".to_string(),
+            action: "api.scope_denied".to_string(),
             target_resource: target.to_string(),
             outcome: "deny".to_string(),
-            metadata: serde_json::json!({ "required_scope": scope }),
+            metadata: serde_json::json!({
+                "required_scope": scope,
+                "request_id": ctx.request_id,
+            }),
             correlation_id: Some(ctx.correlation_id.clone()),
         })
         .await;
     Err(api_err(
         state,
-        CraftoriaError::forbidden("FORBIDDEN", format!("missing required scope '{scope}'")),
+        CraftoriaError::forbidden(
+            "INSUFFICIENT_SCOPE",
+            format!("caller lacks required scope '{scope}'"),
+        ),
         &ctx.request_id,
     ))
 }

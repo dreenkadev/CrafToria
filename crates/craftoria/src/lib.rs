@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod api;
+pub mod automation;
 pub mod contracts;
 pub mod core;
 pub mod events;
@@ -24,6 +25,7 @@ use crate::agent::runtime::{
 };
 use crate::agent::session::{SessionRepository, SessionService};
 use crate::api::extractors::IdempotencyCache;
+use crate::automation::AutomationService;
 use crate::contracts::{MemoryPort, SkillPort, SqliteWorkspacePort, WorkspacePort};
 use crate::core::{AppConfig, Result};
 use crate::events::EventBus;
@@ -71,6 +73,7 @@ pub struct AppState {
     pub fallback_executor: ModelFallbackExecutor,
     pub runtime: AgentRuntimeEngine,
     pub orchestrator: OrchestratorService,
+    pub automation: AutomationService,
     pub idempotency: IdempotencyCache,
 }
 
@@ -272,9 +275,32 @@ impl AppState {
             runtime.clone(),
             audit.clone(),
             usage_tracker,
-            budget_checker,
+            budget_checker.clone(),
         );
         register_multi_agent_tools(&tools_registry, orchestrator.downgrade());
+
+        let automation = AutomationService::new(
+            db.clone(),
+            agents.clone(),
+            runtime.clone(),
+            budget_checker,
+            secrets.clone(),
+            audit.clone(),
+            events.clone(),
+            config.automation.clone(),
+        );
+        let reconciled_jobs = automation
+            .start_background_workers(
+                &events,
+                Duration::from_millis(config.automation.scheduler_poll_interval_ms),
+            )
+            .await?;
+        if reconciled_jobs > 0 {
+            tracing::info!(
+                reconciled_jobs = reconciled_jobs,
+                "F7 startup reconciliation updated persisted scheduled jobs"
+            );
+        }
 
         Ok(Arc::new(Self {
             config,
@@ -304,6 +330,7 @@ impl AppState {
             fallback_executor,
             runtime,
             orchestrator,
+            automation,
             idempotency: IdempotencyCache::default(),
         }))
     }
@@ -312,8 +339,9 @@ impl AppState {
         api::build_router(self.clone())
     }
 
-    /// Gracefully terminate all active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`).
+    /// Gracefully terminate automation workers, active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`, `F1`–`F7`).
     pub async fn shutdown_tools(&self) {
+        self.automation.shutdown();
         self.mcp_manager.shutdown_all().await;
         let _ = self.browser_manager.close_all().await;
         let _ = self.process_manager.kill_all().await;

@@ -18,6 +18,8 @@ pub struct AppConfig {
     pub tools: ToolsConfig,
     #[serde(default)]
     pub skills: SkillsConfig,
+    #[serde(default)]
+    pub automation: AutomationConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -149,6 +151,43 @@ impl Default for SkillsConfig {
     }
 }
 
+/// Configuration for Category F (`F1`–`F9`: Automation, Scheduling, Hooks, Webhooks, Heartbeat, Retry).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutomationConfig {
+    pub scheduler_poll_interval_ms: u64,
+    pub misfire_grace_secs: u64,
+    pub default_hook_max_depth: u32,
+    pub webhook_rate_limit_per_min: u32,
+    pub webhook_rate_limit_burst: u32,
+    pub webhook_max_payload_bytes: usize,
+    pub webhook_replay_window_secs: u64,
+    pub heartbeat_default_interval_sec: u64,
+    pub retry_max_attempts: u32,
+    pub retry_base_delay_ms: u64,
+    pub retry_max_delay_ms: u64,
+    pub retry_jitter_ratio: f64,
+}
+
+impl Default for AutomationConfig {
+    fn default() -> Self {
+        Self {
+            scheduler_poll_interval_ms: 500,
+            misfire_grace_secs: 60,
+            default_hook_max_depth: 3,
+            webhook_rate_limit_per_min: 60,
+            webhook_rate_limit_burst: 10,
+            webhook_max_payload_bytes: 1024 * 1024,
+            webhook_replay_window_secs: 300,
+            heartbeat_default_interval_sec: 300,
+            retry_max_attempts: 3,
+            retry_base_delay_ms: 250,
+            retry_max_delay_ms: 5000,
+            retry_jitter_ratio: 0.2,
+        }
+    }
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -182,6 +221,7 @@ impl Default for AppConfig {
             },
             tools: ToolsConfig::default(),
             skills: SkillsConfig::default(),
+            automation: AutomationConfig::default(),
         }
     }
 }
@@ -305,6 +345,46 @@ impl AppConfig {
         if self.skills.max_resource_bytes < 1024 {
             return Err(CraftoriaError::Config(
                 "skills.max_resource_bytes must be >= 1024".into(),
+            ));
+        }
+        if self.automation.scheduler_poll_interval_ms == 0 {
+            return Err(CraftoriaError::Config(
+                "automation.scheduler_poll_interval_ms must be >= 1".into(),
+            ));
+        }
+        if self.automation.default_hook_max_depth == 0 {
+            return Err(CraftoriaError::Config(
+                "automation.default_hook_max_depth must be >= 1".into(),
+            ));
+        }
+        if self.automation.webhook_rate_limit_per_min == 0 {
+            return Err(CraftoriaError::Config(
+                "automation.webhook_rate_limit_per_min must be >= 1".into(),
+            ));
+        }
+        if self.automation.webhook_rate_limit_burst == 0 {
+            return Err(CraftoriaError::Config(
+                "automation.webhook_rate_limit_burst must be >= 1".into(),
+            ));
+        }
+        if self.automation.webhook_max_payload_bytes < 256 {
+            return Err(CraftoriaError::Config(
+                "automation.webhook_max_payload_bytes must be >= 256".into(),
+            ));
+        }
+        if self.automation.heartbeat_default_interval_sec == 0 {
+            return Err(CraftoriaError::Config(
+                "automation.heartbeat_default_interval_sec must be >= 1".into(),
+            ));
+        }
+        if self.automation.retry_max_attempts == 0 {
+            return Err(CraftoriaError::Config(
+                "automation.retry_max_attempts must be >= 1".into(),
+            ));
+        }
+        if !(0.0..=1.0).contains(&self.automation.retry_jitter_ratio) {
+            return Err(CraftoriaError::Config(
+                "automation.retry_jitter_ratio must be in 0.0..=1.0".into(),
             ));
         }
         Ok(())

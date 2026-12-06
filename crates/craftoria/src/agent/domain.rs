@@ -85,6 +85,8 @@ pub struct AgentRecord {
     pub permission_profile_id: String,
     pub preferred_model_id: Option<String>,
     pub config_json: serde_json::Value,
+    pub heartbeat_interval_sec: Option<i64>,
+    pub last_heartbeat_at: Option<String>,
     pub status: AgentStatus,
     pub enabled: bool,
     pub created_at: String,
@@ -288,8 +290,12 @@ pub struct TaskRecord {
     pub agent_id: String,
     pub workspace_id: Option<String>,
     pub goal_id: Option<String>,
+    pub workflow_run_id: Option<String>,
+    pub scheduled_job_id: Option<String>,
     pub parent_task_id: Option<String>,
     pub correlation_id: String,
+    pub causation_id: Option<String>,
+    pub hook_depth: u32,
     pub prompt_redacted: String,
     pub plan_json: Option<ExecutionPlan>,
     pub status: TaskStatus,
@@ -658,7 +664,8 @@ impl AgentRepository {
         let row = sqlx::query(
             r#"
             SELECT id, name, role_id, workspace_id, permission_profile_id,
-                   preferred_model_id, config_json, status, enabled, created_at, updated_at
+                   preferred_model_id, config_json, heartbeat_interval_sec, last_heartbeat_at,
+                   status, enabled, created_at, updated_at
             FROM agents WHERE id = ?
             "#,
         )
@@ -760,7 +767,8 @@ impl AgentRepository {
         let rows = sqlx::query(
             r#"
             SELECT id, name, role_id, workspace_id, permission_profile_id,
-                   preferred_model_id, config_json, status, enabled, created_at, updated_at
+                   preferred_model_id, config_json, heartbeat_interval_sec, last_heartbeat_at,
+                   status, enabled, created_at, updated_at
             FROM agents
             WHERE (? IS NULL OR enabled = ?)
               AND (? IS NULL OR status = ?)
@@ -1050,6 +1058,71 @@ impl AgentRepository {
         Ok(())
     }
 
+    pub async fn set_heartbeat_interval(
+        &self,
+        agent_id: &str,
+        heartbeat_interval_sec: Option<i64>,
+    ) -> Result<AgentRecord> {
+        if let Some(sec) = heartbeat_interval_sec
+            && sec <= 0
+        {
+            return Err(CraftoriaError::validation_field(
+                "INVALID_HEARTBEAT_INTERVAL",
+                "heartbeat_interval_sec",
+                "heartbeat_interval_sec must be > 0",
+                "invalid heartbeat interval",
+            ));
+        }
+        let now = now_utc_iso();
+        let mut tx = self.db.begin_write().await?;
+        let res = sqlx::query(
+            "UPDATE agents SET heartbeat_interval_sec = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(heartbeat_interval_sec)
+        .bind(&now)
+        .bind(agent_id)
+        .execute(&mut *tx)
+        .await?;
+        if res.rows_affected() == 0 {
+            return Err(CraftoriaError::not_found(
+                "AGENT_NOT_FOUND",
+                format!("agent '{agent_id}' not found"),
+            ));
+        }
+        tx.commit().await?;
+        self.get_agent(agent_id)
+            .await?
+            .ok_or_else(|| CraftoriaError::not_found("AGENT_NOT_FOUND", "agent disappeared"))
+    }
+
+    pub async fn touch_heartbeat(&self, agent_id: &str, timestamp_iso: &str) -> Result<()> {
+        let mut tx = self.db.begin_write().await?;
+        sqlx::query("UPDATE agents SET last_heartbeat_at = ?, updated_at = ? WHERE id = ?")
+            .bind(timestamp_iso)
+            .bind(timestamp_iso)
+            .bind(agent_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn list_heartbeat_enabled_agents(&self) -> Result<Vec<AgentRecord>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, name, role_id, workspace_id, permission_profile_id,
+                   preferred_model_id, config_json, heartbeat_interval_sec, last_heartbeat_at,
+                   status, enabled, created_at, updated_at
+            FROM agents
+            WHERE enabled = 1 AND status != 'disabled' AND heartbeat_interval_sec IS NOT NULL
+            ORDER BY created_at ASC
+            "#,
+        )
+        .fetch_all(self.db.read_pool())
+        .await?;
+        Ok(rows.into_iter().map(row_to_agent).collect())
+    }
+
     pub async fn delete_agent(&self, agent_id: &str) -> Result<()> {
         let active: (i64,) = sqlx::query_as(
             "SELECT COUNT(*) FROM tasks WHERE agent_id = ? AND status IN ('CREATED', 'PLANNING', 'RUNNING', 'AWAITING_APPROVAL', 'WAITING_FOR_INPUT', 'PAUSED')",
@@ -1125,6 +1198,8 @@ fn row_to_agent(r: sqlx::sqlite::SqliteRow) -> AgentRecord {
         permission_profile_id: r.get("permission_profile_id"),
         preferred_model_id: r.get("preferred_model_id"),
         config_json: serde_json::from_str(&cfg_str).unwrap_or(serde_json::json!({})),
+        heartbeat_interval_sec: r.get("heartbeat_interval_sec"),
+        last_heartbeat_at: r.get("last_heartbeat_at"),
         status: AgentStatus::from_db(&status_str).unwrap_or(AgentStatus::Idle),
         enabled: r.get::<i64, _>("enabled") == 1,
         created_at: r.get("created_at"),

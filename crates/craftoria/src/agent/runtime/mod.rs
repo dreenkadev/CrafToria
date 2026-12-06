@@ -8,4 +8,4 @@ pub use engine::{AgentRuntimeEngine, PlanningMode, SubmitSessionMessageInput, Su
 pub use planner::PlannerService;
 pub use steering::{ActiveTaskRegistry, SteerAction, SteeringSignal};
 pub use streaming::StreamCoordinator;
-pub use task_repo::TaskRepository;
+pub use task_repo::{TaskCheckpoint, TaskOrigin, TaskRepository};

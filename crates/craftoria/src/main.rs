@@ -80,17 +80,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("Device ID:        {device_id}");
             println!("Session ID:       {session_id}");
             println!("Bearer Token:     {token}");
+            state.automation.shutdown();
             state.db.shutdown().await;
         }
         Commands::Skill { action } => {
             let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
             let res = craftoria::skills::run_skill_cli(&state.skills, action).await;
+            state.automation.shutdown();
             state.db.shutdown().await;
             res?;
         }
         Commands::Agent { action } => {
             let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
             let res = craftoria::agent::run_agent_cli(&state.agents, action).await;
+            state.automation.shutdown();
             state.db.shutdown().await;
             res?;
         }
@@ -133,6 +136,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .await?;
 
+            state.automation.shutdown();
             state.db.shutdown().await;
         }
     }

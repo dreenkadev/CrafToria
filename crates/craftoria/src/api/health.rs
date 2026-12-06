@@ -81,6 +81,13 @@ pub async fn system_status(
         .collect::<Vec<_>>();
     let active_processes = state.process_manager.active_count();
     let active_browser_sessions = state.browser_manager.active_session_count().await;
+    let active_scheduled_jobs = state
+        .automation
+        .scheduler
+        .list_jobs(Some(crate::automation::JobStatus::Active), None, 100)
+        .await
+        .map(|v| v.len())
+        .unwrap_or(0);
 
     ok_json(
         serde_json::json!({
@@ -92,6 +99,7 @@ pub async fn system_status(
             "active_subagents": active_subagents,
             "active_processes": active_processes,
             "active_browser_sessions": active_browser_sessions,
+            "active_scheduled_jobs": active_scheduled_jobs,
             "providers": providers,
             "mcp_servers": mcp_servers,
         }),
