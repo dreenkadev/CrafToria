@@ -1,0 +1,454 @@
+{
+  "project": "CrafToria",
+  "category": "22-non-living-animations",
+  "version": "2.0.0",
+  "frame_format": "individual transparent RGBA PNG per frame (no spritesheets)",
+  "texture_filtering": "nearest-neighbor",
+  "total_animations": 14,
+  "total_frames": 56,
+  "animations": [
+    {
+      "animation_id": "CT-AN-001",
+      "name": "Water Surface Shimmer",
+      "folder": "water_surface_shimmer",
+      "description": "Animated sunlit wave crests layered over Cat 02 water tiles",
+      "dimensions": "32x32",
+      "frame_count": 4,
+      "frame_duration_ms": 160,
+      "loop": true,
+      "filenames": [
+        "CT-AN-001_frame_01.png",
+        "CT-AN-001_frame_02.png",
+        "CT-AN-001_frame_03.png",
+        "CT-AN-001_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/water_surface_shimmer/CT-AN-001_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/water_surface_shimmer/CT-AN-001_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/water_surface_shimmer/CT-AN-001_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/water_surface_shimmer/CT-AN-001_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "06f6f55a758249d43299dc9257bd828679ad944973337b130c121bd460d9c916",
+        "eb6bbe01b7e00acabf5c4d2149f0bb4409845ce32ac8bb52ac0a0e4d1880a3c4",
+        "9e899a1a677578ad1a542931c24705d873a423802d6ba55ce02329a21ceb178b",
+        "831416b2d7bd7008e03efebb50f5401559697fd1014d2669f71d05f295eb29f5"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-002",
+      "name": "Waterfall Cascade Flow",
+      "folder": "waterfall_cascade",
+      "description": "Cascading vertical waterfall foam ribbons & spray (Coast / W7 Secret Areas)",
+      "dimensions": "32x32",
+      "frame_count": 4,
+      "frame_duration_ms": 120,
+      "loop": true,
+      "filenames": [
+        "CT-AN-002_frame_01.png",
+        "CT-AN-002_frame_02.png",
+        "CT-AN-002_frame_03.png",
+        "CT-AN-002_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/waterfall_cascade/CT-AN-002_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/waterfall_cascade/CT-AN-002_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/waterfall_cascade/CT-AN-002_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/waterfall_cascade/CT-AN-002_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "960b42441fe6f3aa7c68858f67c7934f257a0ae4a5fadc2252f7c724403e2bec",
+        "cf365a61851fb471f05a0f797cd486e780da56a38fa322530431d99fec513b70",
+        "7af829920cdacb4e809e9c5a9c4dafc0ce5f1b16ad35371a4aeacc08589c7951",
+        "c91a5a224c294b15bd64d092f4efea44801fcc60d46d5436f75e13c2e13560f8"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-003",
+      "name": "Volcanic Magma Flow",
+      "folder": "lava_magma_flow",
+      "description": "Slow pulsing volcanic lava veins & crust blister (Volcanic biome)",
+      "dimensions": "32x32",
+      "frame_count": 4,
+      "frame_duration_ms": 180,
+      "loop": true,
+      "filenames": [
+        "CT-AN-003_frame_01.png",
+        "CT-AN-003_frame_02.png",
+        "CT-AN-003_frame_03.png",
+        "CT-AN-003_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/lava_magma_flow/CT-AN-003_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/lava_magma_flow/CT-AN-003_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/lava_magma_flow/CT-AN-003_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/lava_magma_flow/CT-AN-003_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "fe2049c3019c0e842ea209dbd8805ae96e8b4572a0a3583cd74573aae100e96c",
+        "a878fafdebba8533dd5932b263ba4376be6bc84596298d15f8e1aca559b3aa99",
+        "e7740e57a9ad3d17907c411edc35e82aa8c5e23a1412e9a476f1c5c01f1abc08",
+        "3c42f7208e8d99d4d1165d9d604cd6633ea112dbfdf6c836918371ab5fecce6b"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-004",
+      "name": "Campfire Flame Loop",
+      "folder": "campfire_flame_loop",
+      "description": "Crackling Outpost/Overworld campfire flame & rising embers",
+      "dimensions": "32x32",
+      "frame_count": 4,
+      "frame_duration_ms": 130,
+      "loop": true,
+      "filenames": [
+        "CT-AN-004_frame_01.png",
+        "CT-AN-004_frame_02.png",
+        "CT-AN-004_frame_03.png",
+        "CT-AN-004_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/campfire_flame_loop/CT-AN-004_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/campfire_flame_loop/CT-AN-004_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/campfire_flame_loop/CT-AN-004_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/campfire_flame_loop/CT-AN-004_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "81d5636228e14972106c47b3f9e4269a6a4b026552849b7e125e10db8878731c",
+        "46fb9f301ad211111f952ec32c7dda8e282533a614e042dac738c4c3075e5acf",
+        "31f63d92e608dc158967cd3f2fa835327a62bf67aff8ee77f35085b7bac826bd",
+        "6c4b4e6262db2ed13dc02ec5584fd2850817901b727eb724adc1851f1f2c46bd"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-005",
+      "name": "Smelting Furnace Active",
+      "folder": "furnace_smelt_active",
+      "description": "Active W18 furnace firebox glow & chimney smoke puff",
+      "dimensions": "32x32",
+      "frame_count": 4,
+      "frame_duration_ms": 150,
+      "loop": true,
+      "filenames": [
+        "CT-AN-005_frame_01.png",
+        "CT-AN-005_frame_02.png",
+        "CT-AN-005_frame_03.png",
+        "CT-AN-005_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/furnace_smelt_active/CT-AN-005_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/furnace_smelt_active/CT-AN-005_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/furnace_smelt_active/CT-AN-005_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/furnace_smelt_active/CT-AN-005_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "f4b6925028ccf535723794510c80804ced77a9d90bb5e8f10a54d8b59ce573ea",
+        "e077f85dfbbca877be324aa97fcbc9d69378be9f7055a97d22ad6dc58dc41ede",
+        "0a47bc7eba4a96a1f788e3a44fe36be212a8f081ab2023762846237b51435ca7",
+        "98925206a5bd5a1be16946aa308c8ff4b8e8ccc93f92b07b8be5796fe5cb0c13"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-006",
+      "name": "Rain Puddle Splash",
+      "folder": "rain_puddle_splash",
+      "description": "Falling rain streaks & expanding water puddle ring (W9 Rain/Thunderstorm)",
+      "dimensions": "32x32",
+      "frame_count": 4,
+      "frame_duration_ms": 120,
+      "loop": true,
+      "filenames": [
+        "CT-AN-006_frame_01.png",
+        "CT-AN-006_frame_02.png",
+        "CT-AN-006_frame_03.png",
+        "CT-AN-006_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/rain_puddle_splash/CT-AN-006_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/rain_puddle_splash/CT-AN-006_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/rain_puddle_splash/CT-AN-006_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/rain_puddle_splash/CT-AN-006_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "3a7678786ba2e29bd743ed9833e466a95f832ed015949b27ee7b9bbb5ac0284f",
+        "6eb1fbfa764684be0d45bae5723987338eb4ea71429c8829b11ebb7096ce2277",
+        "e7af6dea5a123153d8d17c8dbfe005e67aa1388bfed0830150b0a5ffa5db894f",
+        "f8e4f9472dcfa588833efa220f0e525f7b8f96863ee1231b34e94a671b0be7cd"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-007",
+      "name": "Enchanted Forest Spores",
+      "folder": "enchanted_spores_drift",
+      "description": "Drifting bioluminescent violet-cyan spores (Enchanted Forest biome)",
+      "dimensions": "32x32",
+      "frame_count": 4,
+      "frame_duration_ms": 180,
+      "loop": true,
+      "filenames": [
+        "CT-AN-007_frame_01.png",
+        "CT-AN-007_frame_02.png",
+        "CT-AN-007_frame_03.png",
+        "CT-AN-007_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/enchanted_spores_drift/CT-AN-007_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/enchanted_spores_drift/CT-AN-007_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/enchanted_spores_drift/CT-AN-007_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/enchanted_spores_drift/CT-AN-007_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "f293580d84b062acb8a11f62e6aa20685843d9144f4f38b1f7411020701ba8de",
+        "c443d1b763c7e24cf58a811a6e1098f4f36b4c0951a0cab4bd3d132221f9af77",
+        "ede67a950a8c7b2caf72bf4ec16a88f43f573ce7202efb58bbd3fafdac4d9991",
+        "8cbbe58a115e36e876ace269fb44370ff4b64d85bdfb4186ed3c31285895225e"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-008",
+      "name": "Mill Waterwheel Rotation",
+      "folder": "windmill_waterwheel_spin",
+      "description": "Rotating timber waterwheel / mill mechanism",
+      "dimensions": "32x32",
+      "frame_count": 4,
+      "frame_duration_ms": 140,
+      "loop": true,
+      "filenames": [
+        "CT-AN-008_frame_01.png",
+        "CT-AN-008_frame_02.png",
+        "CT-AN-008_frame_03.png",
+        "CT-AN-008_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/windmill_waterwheel_spin/CT-AN-008_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/windmill_waterwheel_spin/CT-AN-008_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/windmill_waterwheel_spin/CT-AN-008_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/windmill_waterwheel_spin/CT-AN-008_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "04f191fae5ea4a1c38445cb3e288c45fe47d6f4d02b1b5e6f4a69b93d4c53539",
+        "cf119152edf96ecac76cdd8c9153dcb7bd49eb2d14f60c4bd2eb87b5b6d6f9e3",
+        "9f14f76a59890dd5eb1cdb3bc5ff9d4907a7f8e4161f70558cbe1d3637325182",
+        "c6d4032ec9ae6f43b344c25e0c1393c93e9f0d5c009a044235766854e8a00ca4"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-009",
+      "name": "Farm Irrigation Sprinkler",
+      "folder": "farm_sprinkler_irrigate",
+      "description": "Rotating W17/W37 farming sprinkler spraying water droplets",
+      "dimensions": "32x32",
+      "frame_count": 4,
+      "frame_duration_ms": 130,
+      "loop": true,
+      "filenames": [
+        "CT-AN-009_frame_01.png",
+        "CT-AN-009_frame_02.png",
+        "CT-AN-009_frame_03.png",
+        "CT-AN-009_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/farm_sprinkler_irrigate/CT-AN-009_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/farm_sprinkler_irrigate/CT-AN-009_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/farm_sprinkler_irrigate/CT-AN-009_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/farm_sprinkler_irrigate/CT-AN-009_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "5cd23ee5efcb7ef96584839461dd0bbe2ce515b113b3beeebf83dba5930aaf54",
+        "41256d3bde08c6df5f74ca3247ad5a6ef8be042d419bad30863e3bff6873c752",
+        "95db837504b984e8d05e4fbd3ba6b9261ce1a56ab0a1161223cb344ce0787883",
+        "9ca93c6a1898c83b71b8efc1cfc6e65d2bb67e17b5762405aa09d57657e4b379"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-010",
+      "name": "Biome Border Gate Unlock",
+      "folder": "biome_gate_unlock",
+      "description": "W1 Biome border gate unlocking & swinging open",
+      "dimensions": "64x48",
+      "frame_count": 4,
+      "frame_duration_ms": 150,
+      "loop": false,
+      "filenames": [
+        "CT-AN-010_frame_01.png",
+        "CT-AN-010_frame_02.png",
+        "CT-AN-010_frame_03.png",
+        "CT-AN-010_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/biome_gate_unlock/CT-AN-010_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/biome_gate_unlock/CT-AN-010_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/biome_gate_unlock/CT-AN-010_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/biome_gate_unlock/CT-AN-010_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "de49e675e877ff0b554f5c019770ec82b133785d0ec1d2649dec93c43c7d911e",
+        "e67e57a9ab38e9cd54644a97a878287a41770916d9b04a2979d4d043a0a7f2f5",
+        "720791bdf10e3292f60b9268786d69c950ca5c16925b38f8c708e824eec283e6",
+        "c2a9fa4011cf85dabc524aca59a932a67e0197b66c865bc2a30f6ae73cfc7da4"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-011",
+      "name": "Dungeon Spike Trap",
+      "folder": "dungeon_spike_trap",
+      "description": "W5 Dungeon floor iron spike trap telegraph & deployment",
+      "dimensions": "32x32",
+      "frame_count": 4,
+      "frame_duration_ms": 120,
+      "loop": false,
+      "filenames": [
+        "CT-AN-011_frame_01.png",
+        "CT-AN-011_frame_02.png",
+        "CT-AN-011_frame_03.png",
+        "CT-AN-011_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/dungeon_spike_trap/CT-AN-011_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/dungeon_spike_trap/CT-AN-011_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/dungeon_spike_trap/CT-AN-011_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/dungeon_spike_trap/CT-AN-011_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "71ba49602d605bd8b24467949ce714c5d818880509514df039853b5995889c8f",
+        "5d279a0c64d6b1ea6f2232d3b031b3706ad3010c9f0771a23a5cc356a684692d",
+        "5241bdb4591ab8d6282ee113162bd7dfc1e51ca6d7fd25fb05613fa459351450",
+        "97474e69b2912281ae03fc1d9125c855a48ce0086fb472ff4d396b0805d6d79b"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-012",
+      "name": "Loot & Artifact Chest Open",
+      "folder": "treasure_chest_open",
+      "description": "W22/W40 treasure & artifact chest lid opening with golden glow",
+      "dimensions": "32x32",
+      "frame_count": 4,
+      "frame_duration_ms": 140,
+      "loop": false,
+      "filenames": [
+        "CT-AN-012_frame_01.png",
+        "CT-AN-012_frame_02.png",
+        "CT-AN-012_frame_03.png",
+        "CT-AN-012_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/treasure_chest_open/CT-AN-012_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/treasure_chest_open/CT-AN-012_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/treasure_chest_open/CT-AN-012_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/treasure_chest_open/CT-AN-012_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "dd458d08b0097adb2bdecb0b8e95a7df745cc573965ac098b9302fed31f048ce",
+        "f25e26735d189a8b754f9db40a25ee9a430c9ec10d02cec49da51c9ae7137dab",
+        "e37a5c76201034b2c4e08fbf53cb4f274305b1ff9b18cd008f6b61acdb03b611",
+        "2fe6818efab062014f9ba44a93289348745f00e60662dad657adfc1e6547e6d3"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-013",
+      "name": "Mine Hoist Elevator Motion",
+      "folder": "mine_elevator_hoist",
+      "description": "W20 Mine hoist elevator pulley spinning & deck bobbing",
+      "dimensions": "48x48",
+      "frame_count": 4,
+      "frame_duration_ms": 150,
+      "loop": true,
+      "filenames": [
+        "CT-AN-013_frame_01.png",
+        "CT-AN-013_frame_02.png",
+        "CT-AN-013_frame_03.png",
+        "CT-AN-013_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/mine_elevator_hoist/CT-AN-013_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/mine_elevator_hoist/CT-AN-013_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/mine_elevator_hoist/CT-AN-013_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/mine_elevator_hoist/CT-AN-013_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "b1691e43e2371f4bc5a0d2490a1b976a33c8378e5fe20e4661e4a517c6ca037d",
+        "19294762eaf1dec544a2b5e84e261cc67318df063b1f9dac0d76da45acdd121c",
+        "9c2850af45a68a10bc3ccce43c9d29a42fa3f6443180169605343168ce7bdfdf",
+        "be4067dcd5b3916ebafe73d0def7a2012d3842d5211778de3d874ab2e9405cc2"
+      ]
+    },
+    {
+      "animation_id": "CT-AN-014",
+      "name": "Sub-Area Return Portal Vortex",
+      "folder": "return_portal_vortex",
+      "description": "W4/W5 active return portal swirling cyan vortex & pulsing runes",
+      "dimensions": "48x48",
+      "frame_count": 4,
+      "frame_duration_ms": 140,
+      "loop": true,
+      "filenames": [
+        "CT-AN-014_frame_01.png",
+        "CT-AN-014_frame_02.png",
+        "CT-AN-014_frame_03.png",
+        "CT-AN-014_frame_04.png"
+      ],
+      "file_paths": [
+        "assets/sprites/vfx/animations/non_living/return_portal_vortex/CT-AN-014_frame_01.png",
+        "assets/sprites/vfx/animations/non_living/return_portal_vortex/CT-AN-014_frame_02.png",
+        "assets/sprites/vfx/animations/non_living/return_portal_vortex/CT-AN-014_frame_03.png",
+        "assets/sprites/vfx/animations/non_living/return_portal_vortex/CT-AN-014_frame_04.png"
+      ],
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "frame_sha256": [
+        "0c6790ef76fc32e6a8da8ffa3f25001ff929cccd7c25fec4dc9f1ecef38a74af",
+        "0674cb5d6de30b74aaff7285df224dc71d561fd32e9db7591a0608c1e9af44ab",
+        "5ba051607d8116c9dc66b8400bb2fe88d89b044653b3276849c43a049d7d5253",
+        "7fa45692a81b5c06fef537eeddf1f28a096a7d727f623d6984548c65b1d336df"
+      ]
+    }
+  ],
+  "qc_summary": {
+    "status": "passed",
+    "total_animations_verified": 14,
+    "total_frames_verified": 56,
+    "prior_assets_checked_for_duplicates": 703,
+    "semi_transparent_pixels": 0,
+    "frozen_duplicate_frames": 0,
+    "orphan_files": 0
+  }
+}

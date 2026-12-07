@@ -1,0 +1,244 @@
+{
+  "project": "CrafToria",
+  "schema_version": "1.0.0",
+  "reference": "docs/CRAFTORIA-IMPLEMENTATION-REFERENCE.md#94-asset-manifest",
+  "total_categories": 25,
+  "total_imported_source_files": 1084,
+  "total_imported_source_bytes": 30366262,
+  "categories": [
+    {
+      "category": "01-terrain-and-ground-tilesets",
+      "manifest_path": "assets/manifests/01-tilesets.json",
+      "version": "2.0.0",
+      "entry_count": 42,
+      "file_count": 42,
+      "manifest_sha256": "16751cec63282a661322462e214afa709e66a72b8bbc1aaf95934540c47ac687"
+    },
+    {
+      "category": "02-water-and-liquid-assets",
+      "manifest_path": "assets/manifests/02-water.json",
+      "version": "2.0.0",
+      "entry_count": 38,
+      "file_count": 38,
+      "manifest_sha256": "c60f70202bf37e2c65acf1cd2742c0363613410c1f711de88789c138da4680b1"
+    },
+    {
+      "category": "03-biome-environment-assets",
+      "manifest_path": "assets/manifests/03-biomes.json",
+      "version": "2.0.0",
+      "entry_count": 40,
+      "file_count": 40,
+      "manifest_sha256": "6ccec3da3bb331c15ecf65268ad1ba1382541021212aebf6704c69db8be73682"
+    },
+    {
+      "category": "04-trees-and-vegetation",
+      "manifest_path": "assets/manifests/04-vegetation.json",
+      "version": "2.0.0",
+      "entry_count": 38,
+      "file_count": 38,
+      "manifest_sha256": "db94023bdbe51a467443b4ee46ad76c65fa70c6bbea43f01e03bee08c0c7dfdf"
+    },
+    {
+      "category": "05-natural-objects-and-formations",
+      "manifest_path": "assets/manifests/05-natural_formations.json",
+      "version": "2.0.0",
+      "entry_count": 33,
+      "file_count": 33,
+      "manifest_sha256": "a7cdba8ef2b5934ef370a99913b3586f5bd6989362f57cde650306baa03c48c5"
+    },
+    {
+      "category": "06-buildings-and-architecture",
+      "manifest_path": "assets/manifests/06-architecture.json",
+      "version": "2.0.0",
+      "entry_count": 27,
+      "file_count": 27,
+      "manifest_sha256": "e6d66ad03853b8ce0c918df156bc82dbf1cf33a671b6b1d251fb628a4d3f07ef"
+    },
+    {
+      "category": "07-interior-and-furniture",
+      "manifest_path": "assets/manifests/07-interiors.json",
+      "version": "2.0.0",
+      "entry_count": 34,
+      "file_count": 34,
+      "manifest_sha256": "df5b8f40bad6d2e3a3ac3f47b76af39c743f2605cefcfd3c4929ee1614b47b04"
+    },
+    {
+      "category": "08-world-props-and-decorations",
+      "manifest_path": "assets/manifests/08-world_props.json",
+      "version": "2.0.0",
+      "entry_count": 29,
+      "file_count": 29,
+      "manifest_sha256": "534562fdc62eddde5edcd90db4ca8ae45402bb820575e655bd92aaa4d29c26b1"
+    },
+    {
+      "category": "09-mining-and-resource-deposits",
+      "manifest_path": "assets/manifests/09-mining_resources.json",
+      "version": "2.0.0",
+      "entry_count": 24,
+      "file_count": 24,
+      "manifest_sha256": "e73a99aae6e8aa64c00bbdc63c3cb8c5065547f33908036bb813b10f2a96d526"
+    },
+    {
+      "category": "10-caves-mines-and-dungeons",
+      "manifest_path": "assets/manifests/10-caves_mines_dungeons.json",
+      "version": "2.0.0",
+      "entry_count": 34,
+      "file_count": 34,
+      "manifest_sha256": "bd8d600a0da3e08532f9bf7669da5926c96cf5f149bac8d5af8b37c122300f6f"
+    },
+    {
+      "category": "11-farming-and-agriculture",
+      "manifest_path": "assets/manifests/11-farming_agriculture.json",
+      "version": "2.0.0",
+      "entry_count": 44,
+      "file_count": 44,
+      "manifest_sha256": "69fd32824698f3b7f2cf597f91d50c1d993dcdb100ea0d9ba4596cb02bb343a1"
+    },
+    {
+      "category": "12-crafting-and-production-machines",
+      "manifest_path": "assets/manifests/12-crafting_production.json",
+      "version": "2.0.0",
+      "entry_count": 22,
+      "file_count": 22,
+      "manifest_sha256": "1bb344bbebd1893a81e4df0e427c814034618e7ebd69653a0226d7597e1c6f2b"
+    },
+    {
+      "category": "13-items-and-materials",
+      "manifest_path": "assets/manifests/13-items_materials.json",
+      "version": "2.0.0",
+      "entry_count": 52,
+      "file_count": 52,
+      "manifest_sha256": "004f058e2bce71bcbff1d1cc51895a6b0df8618426a1b7c3f111d75dda6b4d95"
+    },
+    {
+      "category": "14-equipment-and-tools",
+      "manifest_path": "assets/manifests/14-equipment_tools.json",
+      "version": "2.0.0",
+      "entry_count": 38,
+      "file_count": 38,
+      "manifest_sha256": "717c9fb0bebd490a9199ce37ba01367a8233d90a66c829af707753348d7e50f3"
+    },
+    {
+      "category": "15-food-consumables-and-potions",
+      "manifest_path": "assets/manifests/15-food_consumables.json",
+      "version": "2.0.0",
+      "entry_count": 34,
+      "file_count": 34,
+      "manifest_sha256": "c82c933dcb01988d13818a83ee5d492df9c5100dacc758f311fc20c92ee0b19c"
+    },
+    {
+      "category": "16-containers-and-storage",
+      "manifest_path": "assets/manifests/16-containers_storage.json",
+      "version": "2.0.0",
+      "entry_count": 19,
+      "file_count": 19,
+      "manifest_sha256": "a4e9ab82fab33c8f1137a585f98a9bd94232cdb9be31d20e9d620429f1976e64"
+    },
+    {
+      "category": "17-transportation-and-navigation",
+      "manifest_path": "assets/manifests/17-transportation.json",
+      "version": "2.0.0",
+      "entry_count": 15,
+      "file_count": 15,
+      "manifest_sha256": "6c9d7fda67c0c708933fba59bc5b20b6135ac6d0ce035275d512f0436f0f20f9"
+    },
+    {
+      "category": "18-map-and-world-navigation",
+      "manifest_path": "assets/manifests/18-map_navigation.json",
+      "version": "2.0.0",
+      "entry_count": 36,
+      "file_count": 36,
+      "manifest_sha256": "5da756a7791bc44d4bed38a449d8c1e13015e376ee44e9a99491dbcbf05784d6"
+    },
+    {
+      "category": "19-ui-and-hud",
+      "manifest_path": "assets/manifests/19-ui_hud.json",
+      "version": "2.0.0",
+      "entry_count": 38,
+      "file_count": 38,
+      "manifest_sha256": "d18bd85193e262e065828578d92d6a2c11bc825d5e748ccdd2621ccf536b086e"
+    },
+    {
+      "category": "20-icons-and-symbols",
+      "manifest_path": "assets/manifests/20-icons_symbols.json",
+      "version": "2.0.0",
+      "entry_count": 36,
+      "file_count": 36,
+      "manifest_sha256": "f2fadcabd2d7dd1f5cfae4bafb03863ec52c32418515dbc697488688fa898e0b"
+    },
+    {
+      "category": "21-vfx-and-environmental-effects",
+      "manifest_path": "assets/manifests/21-vfx_environmental.json",
+      "version": "2.0.0",
+      "entry_count": 30,
+      "file_count": 30,
+      "manifest_sha256": "eee1bb26cad2eae4d645d5d114986084d59b89f3a20ec9e9d769cd12b47bd050"
+    },
+    {
+      "category": "22-non-living-animations",
+      "manifest_path": "assets/manifests/22-animations.json",
+      "version": "2.0.0",
+      "entry_count": 14,
+      "file_count": 56,
+      "manifest_sha256": "67858a922821460dadd259842a6369f14bfad699ce2f355093a3d2f76302bffd"
+    },
+    {
+      "category": "23-branding-and-typography",
+      "manifest_path": "assets/manifests/23-branding_typography.json",
+      "version": "2.0.0",
+      "entry_count": 13,
+      "file_count": 15,
+      "manifest_sha256": "bb18b103376ef9c20f2cccb4e7796082ffaec9df15d13ef61d45211cad0cbb0f"
+    },
+    {
+      "category": "24-audio-assets",
+      "manifest_path": "assets/manifests/24-audio.json",
+      "version": "2.0.0",
+      "entry_count": 36,
+      "file_count": 72,
+      "manifest_sha256": "2993ef6502598ecda19bcbab781d665b6911fb4fad37029615f04bfdcf584eb8"
+    },
+    {
+      "category": "25-living-assets",
+      "manifest_path": "assets/manifests/25-living_assets.json",
+      "version": "2.0.0",
+      "entry_count": 44,
+      "file_count": 210,
+      "manifest_sha256": "256db2917b496189f9ceb2d9a48154d59964ec75f8eb82563b26aa2d31ee22d5"
+    }
+  ],
+  "public_showcase_assets": [
+    {
+      "asset_id": "CT-PUB-001",
+      "filename": "craftoria-logo.png",
+      "file_path": "assets/public/craftoria-logo.png",
+      "declared_extension": "png",
+      "detected_format": "png",
+      "dimensions": "2048x2048",
+      "size_bytes": 5422877,
+      "sha256": "27b58fe81306fd08610e2f9fe8be193a4dddb0f9fa87ef20918e1cfed87a729e"
+    },
+    {
+      "asset_id": "CT-PUB-002",
+      "filename": "craftoria-preview.png",
+      "file_path": "assets/public/craftoria-preview.png",
+      "declared_extension": "png",
+      "detected_format": "jpeg",
+      "dimensions": "2560x1280",
+      "size_bytes": 1916215,
+      "sha256": "13b8bb93c29e6f2ad376e3c6d91139f991a1e5b105fa718499d91bb8fa8dfc58",
+      "format_note": "Preserved original file whose payload format is JPEG despite .png extension"
+    },
+    {
+      "asset_id": "CT-PUB-003",
+      "filename": "craftoria-previewgif.gif",
+      "file_path": "assets/public/craftoria-previewgif.gif",
+      "declared_extension": "gif",
+      "detected_format": "gif",
+      "dimensions": "640x360",
+      "size_bytes": 2995056,
+      "sha256": "677d18379d9859db3ac11a01a5038804f02e92ca6e54b5465ec7f72d8b2f0488",
+      "frames": 30
+    }
+  ]
+}

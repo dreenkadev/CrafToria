@@ -1,0 +1,617 @@
+{
+  "project": "CrafToria",
+  "category": "12-crafting-and-production-machines",
+  "version": "2.0.0",
+  "base_tile_size": "32x32",
+  "lighting": "upper-left, no cast shadows",
+  "texture_filtering": "nearest-neighbor",
+  "total_assets": 22,
+  "assets": [
+    {
+      "asset_id": "CT-CP-001",
+      "machine_name": "Crafting Workbench",
+      "function": "Basic tools, building parts, and furniture crafting (W18)",
+      "category": "crafting_and_production_machines",
+      "subfolder": "workstations",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 4,
+        "y0": 24,
+        "x1": 44,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-crafting-workbench.png",
+      "file_path": "assets/sprites/structures/crafting_production/workstations/machine-crafting-workbench.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "0c5ee87666f0788056d2845c0f3fdba78c44952d164974c03837f8c677e37621",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-CP-002",
+      "machine_name": "Carpenter Sawmill Bench",
+      "function": "Processes wood and hardwood logs into lumber planks",
+      "category": "crafting_and_production_machines",
+      "subfolder": "workstations",
+      "dimensions": "64x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 32,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 4,
+        "y0": 24,
+        "x1": 60,
+        "y1": 44
+      },
+      "interaction_access": "south_front_and_sides",
+      "filename": "machine-carpenter-sawmill.png",
+      "file_path": "assets/sprites/structures/crafting_production/workstations/machine-carpenter-sawmill.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "9ae9b3e88a5d1a340cb2982cfa29c3565a53c3f9dd606c1ff316ac7e2badb3ce",
+      "palette_colors": 13
+    },
+    {
+      "asset_id": "CT-CP-003",
+      "machine_name": "Stonecutter Bench",
+      "function": "Cuts stone, sandstone, and obsidian into refined blocks",
+      "category": "crafting_and_production_machines",
+      "subfolder": "workstations",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 4,
+        "y0": 24,
+        "x1": 44,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-stonecutter-bench.png",
+      "file_path": "assets/sprites/structures/crafting_production/workstations/machine-stonecutter-bench.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "49162259431cafd8341b8764706f4cabc7f29ba3d8819d9d9fffd6d433a55b17",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-CP-004",
+      "machine_name": "Stone Smelting Furnace",
+      "function": "Smelts raw Copper and Iron ores into metal ingots (W18)",
+      "category": "crafting_and_production_machines",
+      "subfolder": "smelting_forging",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 4,
+        "y0": 24,
+        "x1": 28,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-stone-furnace.png",
+      "file_path": "assets/sprites/structures/crafting_production/smelting_forging/machine-stone-furnace.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "2ebae92604f94fb942ba0eab0a181d72ffcfbc6d45439db8cf8ded6afdf260c9",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-CP-005",
+      "machine_name": "Obsidian Blast Furnace",
+      "function": "Upgraded high-heat smelting for Gold, Silver, Obsidian, and Starlight ores",
+      "category": "crafting_and_production_machines",
+      "subfolder": "smelting_forging",
+      "dimensions": "48x64",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 60
+      },
+      "collision_box_px": {
+        "x0": 4,
+        "y0": 34,
+        "x1": 44,
+        "y1": 60
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-blast-furnace-obsidian.png",
+      "file_path": "assets/sprites/structures/crafting_production/smelting_forging/machine-blast-furnace-obsidian.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "5726ed53e0a1a08b452de8c762774d22120bee1f4499a6d22f248f4eb89918c8",
+      "palette_colors": 17
+    },
+    {
+      "asset_id": "CT-CP-006",
+      "machine_name": "Blacksmith Anvil",
+      "function": "Forges and upgrades tools, weapons, and resistance armor (W18/W27)",
+      "category": "crafting_and_production_machines",
+      "subfolder": "smelting_forging",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 29
+      },
+      "collision_box_px": {
+        "x0": 6,
+        "y0": 16,
+        "x1": 26,
+        "y1": 29
+      },
+      "interaction_access": "all_sides",
+      "filename": "machine-blacksmith-anvil.png",
+      "file_path": "assets/sprites/structures/crafting_production/smelting_forging/machine-blacksmith-anvil.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "c9167a1538da94b229fc901de93d70518a66357497eafa82512ede385295ce7a",
+      "palette_colors": 9
+    },
+    {
+      "asset_id": "CT-CP-007",
+      "machine_name": "Blacksmith Forge Hearth",
+      "function": "Bellows-fed forging hearth for heating metal billets",
+      "category": "crafting_and_production_machines",
+      "subfolder": "smelting_forging",
+      "dimensions": "64x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 32,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 6,
+        "y0": 22,
+        "x1": 60,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-blacksmith-forge.png",
+      "file_path": "assets/sprites/structures/crafting_production/smelting_forging/machine-blacksmith-forge.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "17888ccf4bad438704f0b9fbc664ef1836391f8e9e93669bc1c823494f7c725f",
+      "palette_colors": 18
+    },
+    {
+      "asset_id": "CT-CP-008",
+      "machine_name": "Grindstone Sharpening Wheel",
+      "function": "Maintains and sharpens pickaxes, axes, and blades",
+      "category": "crafting_and_production_machines",
+      "subfolder": "smelting_forging",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "collision_box_px": {
+        "x0": 6,
+        "y0": 16,
+        "x1": 26,
+        "y1": 28
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-grindstone-wheel.png",
+      "file_path": "assets/sprites/structures/crafting_production/smelting_forging/machine-grindstone-wheel.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "6f5e2ae441fcb517c74e44db7cb2111dd9c24c8c92e24e69e9b65959499e0377",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-CP-009",
+      "machine_name": "Brick Charcoal Kiln",
+      "function": "Converts wood into coal fuel for smelting operations",
+      "category": "crafting_and_production_machines",
+      "subfolder": "wood_charcoal",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 4,
+        "y0": 26,
+        "x1": 28,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-charcoal-kiln.png",
+      "file_path": "assets/sprites/structures/crafting_production/wood_charcoal/machine-charcoal-kiln.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "69a2e3fa60655bf768a39e01bd5ff90e5f95699b9b9e8d42c08bc4e7587fa2fd",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-CP-010",
+      "machine_name": "Cooking Pot Hearth",
+      "function": "Cooks meals and soups for W31 Hunger/Thirst/HP recovery (W18)",
+      "category": "crafting_and_production_machines",
+      "subfolder": "food_agriculture",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 6,
+        "y0": 28,
+        "x1": 26,
+        "y1": 44
+      },
+      "interaction_access": "all_sides",
+      "filename": "machine-cooking-pot-hearth.png",
+      "file_path": "assets/sprites/structures/crafting_production/food_agriculture/machine-cooking-pot-hearth.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "2e8d063f6a114995b0daf55e475afc0b0717e362695584c59806bb1042695f61",
+      "palette_colors": 18
+    },
+    {
+      "asset_id": "CT-CP-011",
+      "machine_name": "Stone Baking Oven",
+      "function": "Bakes wheat flour and crops into bread and pies",
+      "category": "crafting_and_production_machines",
+      "subfolder": "food_agriculture",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 6,
+        "y0": 26,
+        "x1": 42,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-stone-baking-oven.png",
+      "file_path": "assets/sprites/structures/crafting_production/food_agriculture/machine-stone-baking-oven.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "b1ceca4d4f1ca67f4810b3e10a2f4a4579336af55264b709943c3eada56bdb5b",
+      "palette_colors": 15
+    },
+    {
+      "asset_id": "CT-CP-012",
+      "machine_name": "Granite Grain Millstone",
+      "function": "Grinds harvested wheat into baking flour",
+      "category": "crafting_and_production_machines",
+      "subfolder": "food_agriculture",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 6,
+        "y0": 24,
+        "x1": 42,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-grain-millstone.png",
+      "file_path": "assets/sprites/structures/crafting_production/food_agriculture/machine-grain-millstone.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "276a176038f89bee0838582e17e2e23e420919eae0c4de7acbaacd57a204c157",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-CP-013",
+      "machine_name": "Wooden Fruit & Berry Press",
+      "function": "Presses fruits and berries into hydrating juices and extracts",
+      "category": "crafting_and_production_machines",
+      "subfolder": "food_agriculture",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 5,
+        "y0": 28,
+        "x1": 27,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-fruit-press.png",
+      "file_path": "assets/sprites/structures/crafting_production/food_agriculture/machine-fruit-press.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "4f01b60f7dbd381355c904539eb1b32847c2a3ca5bca1b962dadc998bf92fd9d",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-CP-014",
+      "machine_name": "Timber Food Smoker",
+      "function": "Smokes fish and rations for long biome expeditions",
+      "category": "crafting_and_production_machines",
+      "subfolder": "food_agriculture",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 5,
+        "y0": 28,
+        "x1": 27,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-food-smoker.png",
+      "file_path": "assets/sprites/structures/crafting_production/food_agriculture/machine-food-smoker.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "0bb9928b870b78fe1f2e31feeae88ea3c15dcb13b388ae6ba16fddfcfbc99269",
+      "palette_colors": 15
+    },
+    {
+      "asset_id": "CT-CP-015",
+      "machine_name": "Upright Weaving Loom",
+      "function": "Weaves fiber and wool into cloth for outfits and resistance gear",
+      "category": "crafting_and_production_machines",
+      "subfolder": "textile_leather",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 6,
+        "y0": 28,
+        "x1": 42,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-weaving-loom.png",
+      "file_path": "assets/sprites/structures/crafting_production/textile_leather/machine-weaving-loom.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "9097de400e2031c44dde1107b80599c8b2c3f3fab5a4604f96e9034acca35d9d",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-CP-016",
+      "machine_name": "Wooden Spinning Wheel",
+      "function": "Spins raw plant fiber and wool into thread and yarn",
+      "category": "crafting_and_production_machines",
+      "subfolder": "textile_leather",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 5,
+        "y0": 28,
+        "x1": 27,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-spinning-wheel.png",
+      "file_path": "assets/sprites/structures/crafting_production/textile_leather/machine-spinning-wheel.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "2afb401f3ae30a322513e7d6b493a9a300663a82d2f458abc94d4d57c3c17067",
+      "palette_colors": 8
+    },
+    {
+      "asset_id": "CT-CP-017",
+      "machine_name": "Leather Tanning Rack",
+      "function": "Cures hides into leather for backpacks and protective armor",
+      "category": "crafting_and_production_machines",
+      "subfolder": "textile_leather",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 6,
+        "y0": 30,
+        "x1": 42,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-tanning-rack.png",
+      "file_path": "assets/sprites/structures/crafting_production/textile_leather/machine-tanning-rack.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "f3a70f8fe33e67024ce6bdeec82414a670a696f0b1e2eb36872aa389b5bebe27",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-CP-018",
+      "machine_name": "Alchemy Brewing Table",
+      "function": "Brews healing and Cold/Heat/Poison resistance potions (W18)",
+      "category": "crafting_and_production_machines",
+      "subfolder": "alchemy_arcane",
+      "dimensions": "64x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 32,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 4,
+        "y0": 24,
+        "x1": 60,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-alchemy-table.png",
+      "file_path": "assets/sprites/structures/crafting_production/alchemy_arcane/machine-alchemy-table.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "ea0a794f6c2484d7171f5271dea35adfa63cc841e565766606c40e8eab0642d9",
+      "palette_colors": 16
+    },
+    {
+      "asset_id": "CT-CP-019",
+      "machine_name": "Copper Potion Distiller",
+      "function": "Distills Swamp and Enchanted herbs into concentrated elixirs",
+      "category": "crafting_and_production_machines",
+      "subfolder": "alchemy_arcane",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 6,
+        "y0": 28,
+        "x1": 26,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-potion-distiller.png",
+      "file_path": "assets/sprites/structures/crafting_production/alchemy_arcane/machine-potion-distiller.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "063db82bb925aa86ff1b8e2bb6b1e13963065af6c29834c8318db1f75bcbd909",
+      "palette_colors": 15
+    },
+    {
+      "asset_id": "CT-CP-020",
+      "machine_name": "Arcane Crystal Infuser",
+      "function": "Infuses Frost, Fire, Sun, and Mana crystals into endgame gear",
+      "category": "crafting_and_production_machines",
+      "subfolder": "alchemy_arcane",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 6,
+        "y0": 24,
+        "x1": 42,
+        "y1": 44
+      },
+      "interaction_access": "all_sides",
+      "filename": "machine-crystal-infuser.png",
+      "file_path": "assets/sprites/structures/crafting_production/alchemy_arcane/machine-crystal-infuser.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "965d0b7260284f87c3b1e3e95b29572947d187d631cfc46d5aaacaeeb4000b15",
+      "palette_colors": 13
+    },
+    {
+      "asset_id": "CT-CP-021",
+      "machine_name": "Automation Clockwork Terminal",
+      "function": "Projects scheduled F1-F6 automation runs in-world (W37)",
+      "category": "crafting_and_production_machines",
+      "subfolder": "workspace_automation",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 6,
+        "y0": 24,
+        "x1": 42,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-automation-terminal.png",
+      "file_path": "assets/sprites/structures/crafting_production/workspace_automation/machine-automation-terminal.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "02b01b3017e1ebfa6c4f0c260f62a82f79f2e4813572a4c6cccbb0b914080ce9",
+      "palette_colors": 17
+    },
+    {
+      "asset_id": "CT-CP-022",
+      "machine_name": "Workspace Crafting Console",
+      "function": "Spatial Hub/Workshop desk anchor for W41 agent tasks & blueprints",
+      "category": "crafting_and_production_machines",
+      "subfolder": "workspace_automation",
+      "dimensions": "64x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 32,
+        "y": 44
+      },
+      "collision_box_px": {
+        "x0": 4,
+        "y0": 24,
+        "x1": 60,
+        "y1": 44
+      },
+      "interaction_access": "south_front",
+      "filename": "machine-workspace-station.png",
+      "file_path": "assets/sprites/structures/crafting_production/workspace_automation/machine-workspace-station.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "b4a23695506260c3930b1047da467949e1094bfa0f4e4590952a41270cb1fec7",
+      "palette_colors": 17
+    }
+  ],
+  "qc_summary": {
+    "status": "passed",
+    "total_assets": 22,
+    "verified_rgba": true,
+    "verified_1bit_alpha": true,
+    "verified_anchor_and_collision": true,
+    "verified_zero_duplicates_internal": true,
+    "verified_zero_duplicates_cross_category": true,
+    "verified_zero_orphans": true,
+    "min_palette_colors": 8,
+    "max_palette_colors": 18
+  }
+}

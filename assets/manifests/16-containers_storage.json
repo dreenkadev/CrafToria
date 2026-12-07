@@ -1,0 +1,403 @@
+{
+  "project": "CrafToria",
+  "category": "16-containers-and-storage",
+  "version": "2.0.0",
+  "base_tile_size": "32x32",
+  "lighting": "upper-left, no cast shadows",
+  "texture_filtering": "nearest-neighbor",
+  "total_assets": 19,
+  "assets": [
+    {
+      "asset_id": "CT-ST-001",
+      "container_name": "Wooden Storage Chest (Closed)",
+      "category": "storage_chests",
+      "function": "Standard player/Hub/Village item storage (W26)",
+      "interaction_state": "closed",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "chest-wooden-storage-closed.png",
+      "file_path": "assets/sprites/structures/containers_storage/storage_chests/chest-wooden-storage-closed.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "703c7bff545508cbb2cc165194bdd3c1c35ee0d4b0e3d785c32c1f8a78c886d9",
+      "palette_colors": 13
+    },
+    {
+      "asset_id": "CT-ST-002",
+      "container_name": "Wooden Storage Chest (Open)",
+      "category": "storage_chests",
+      "function": "Open interaction state for standard wooden storage chest",
+      "interaction_state": "open",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "chest-wooden-storage-open.png",
+      "file_path": "assets/sprites/structures/containers_storage/storage_chests/chest-wooden-storage-open.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "a81775a62136bed5a2dd2e03294d8a0011dbededd5aeda9ec73eea91fee0c53d",
+      "palette_colors": 15
+    },
+    {
+      "asset_id": "CT-ST-003",
+      "container_name": "Iron-Reinforced Chest (Closed)",
+      "category": "storage_chests",
+      "function": "Upgraded high-capacity Hub & Town storage chest",
+      "interaction_state": "closed",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "chest-iron-storage-closed.png",
+      "file_path": "assets/sprites/structures/containers_storage/storage_chests/chest-iron-storage-closed.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "7f81c16cec90f157318644f3ba025058ca3229cd5047a8053527a72660f6b8c4",
+      "palette_colors": 13
+    },
+    {
+      "asset_id": "CT-ST-004",
+      "container_name": "Iron-Reinforced Chest (Open)",
+      "category": "storage_chests",
+      "function": "Open interaction state for iron-reinforced storage chest",
+      "interaction_state": "open",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "chest-iron-storage-open.png",
+      "file_path": "assets/sprites/structures/containers_storage/storage_chests/chest-iron-storage-open.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "5c9d0c680dc44f8140de607343a62e800731085d76500d77d894f20b378ee722",
+      "palette_colors": 14
+    },
+    {
+      "asset_id": "CT-ST-005",
+      "container_name": "Dungeon Treasure Chest (Closed)",
+      "category": "loot_artifact_chests",
+      "function": "Dungeon & Boss Arena W22 high-tier loot chest",
+      "interaction_state": "closed",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "chest-dungeon-loot-closed.png",
+      "file_path": "assets/sprites/structures/containers_storage/loot_artifact_chests/chest-dungeon-loot-closed.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "efe83b7d14e71a3c92024b5ad8666d0c8fb38b0c767345e7b57e362e9c4a7b82",
+      "palette_colors": 13
+    },
+    {
+      "asset_id": "CT-ST-006",
+      "container_name": "Dungeon Treasure Chest (Open)",
+      "category": "loot_artifact_chests",
+      "function": "Open state for Dungeon/Boss Arena W22 loot chest",
+      "interaction_state": "open",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "chest-dungeon-loot-open.png",
+      "file_path": "assets/sprites/structures/containers_storage/loot_artifact_chests/chest-dungeon-loot-open.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "8580691ca2a756cfd69905ed19e3ac6ff2ac49dbc579ecd209b398ff9605c21d",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-ST-007",
+      "container_name": "Ancient Ruins Lore Chest (Closed)",
+      "category": "loot_artifact_chests",
+      "function": "Secret Area (W7) & Ruins ancient relic/lore chest",
+      "interaction_state": "closed",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "chest-ancient-lore-closed.png",
+      "file_path": "assets/sprites/structures/containers_storage/loot_artifact_chests/chest-ancient-lore-closed.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "1617be9ae3d449ceb04a7841c9e9e4dccc198474ae12d90e13e8d2548cf99b87",
+      "palette_colors": 15
+    },
+    {
+      "asset_id": "CT-ST-008",
+      "container_name": "Ancient Ruins Lore Chest (Open)",
+      "category": "loot_artifact_chests",
+      "function": "Open state for Secret Area & Ruins lore chest",
+      "interaction_state": "open",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "chest-ancient-lore-open.png",
+      "file_path": "assets/sprites/structures/containers_storage/loot_artifact_chests/chest-ancient-lore-open.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "9c9a85a4cb7f15e5d15c749dca2b0c847d8574358e3ad89674e0a8f2ce9e2680",
+      "palette_colors": 14
+    },
+    {
+      "asset_id": "CT-ST-009",
+      "container_name": "W40 Artifact Deliverable Chest (Closed)",
+      "category": "loot_artifact_chests",
+      "function": "Spawns completed G5 AI agent deliverables in-world (W40)",
+      "interaction_state": "closed",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "chest-artifact-w40-closed.png",
+      "file_path": "assets/sprites/structures/containers_storage/loot_artifact_chests/chest-artifact-w40-closed.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "c5d7ba9c757595f67c7bbdc6f1ab809c45e4e2b9f6640993233ce71edd11dbff",
+      "palette_colors": 14
+    },
+    {
+      "asset_id": "CT-ST-010",
+      "container_name": "W40 Artifact Deliverable Chest (Open)",
+      "category": "loot_artifact_chests",
+      "function": "Open state displaying luminous W40 agent deliverable",
+      "interaction_state": "open",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "chest-artifact-w40-open.png",
+      "file_path": "assets/sprites/structures/containers_storage/loot_artifact_chests/chest-artifact-w40-open.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "0163dbb4496a4d10e1af19d4c2caa2e481393e9f7301140748fc9445c1d85144",
+      "palette_colors": 13
+    },
+    {
+      "asset_id": "CT-ST-011",
+      "container_name": "Outpost Supply Crate (Closed)",
+      "category": "crates_shipping",
+      "function": "Frontier Outpost equipment & ration supply crate",
+      "interaction_state": "closed",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "crate-outpost-supply-closed.png",
+      "file_path": "assets/sprites/structures/containers_storage/crates_shipping/crate-outpost-supply-closed.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "5671552f8c9908bf0ce077bb98fdb3352f50718c2d7ef7efa52fc277348882db",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-ST-012",
+      "container_name": "Outpost Supply Crate (Open)",
+      "category": "crates_shipping",
+      "function": "Open state for Outpost supply crate",
+      "interaction_state": "open",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "crate-outpost-supply-open.png",
+      "file_path": "assets/sprites/structures/containers_storage/crates_shipping/crate-outpost-supply-open.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "45991767adf79d38b6f4433b89ae88314c5766ee8ee0b56aff1f21e6bb497994",
+      "palette_colors": 13
+    },
+    {
+      "asset_id": "CT-ST-013",
+      "container_name": "Farm & Village Shipping Bin (Closed)",
+      "category": "crates_shipping",
+      "function": "Deposit harvested crops & crafted goods for trade",
+      "interaction_state": "closed",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "bin-farm-shipping-closed.png",
+      "file_path": "assets/sprites/structures/containers_storage/crates_shipping/bin-farm-shipping-closed.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "a4a5e1807cdab12b0c0502e735fece4a915178f8003215870251c9244f09e950",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-ST-014",
+      "container_name": "Farm & Village Shipping Bin (Open)",
+      "category": "crates_shipping",
+      "function": "Open interaction state for farm/village shipping bin",
+      "interaction_state": "open",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "bin-farm-shipping-open.png",
+      "file_path": "assets/sprites/structures/containers_storage/crates_shipping/bin-farm-shipping-open.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "f262f0c2c5a55fd5787be5a4c57368edd5f446f836b9d0e3cf146ea3923a7c2c",
+      "palette_colors": 14
+    },
+    {
+      "asset_id": "CT-ST-015",
+      "container_name": "Bulk Timber Lumber Rack",
+      "category": "specialized_storage",
+      "function": "Dedicated storage rack for Wood, Hardwood, and Planks",
+      "interaction_state": "static",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "storage-lumber-rack.png",
+      "file_path": "assets/sprites/structures/containers_storage/specialized_storage/storage-lumber-rack.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "72ca9168cf9e19ce9f7ee18511212d35bfb9c26e50faa146230acb2ed9e1fdc2",
+      "palette_colors": 9
+    },
+    {
+      "asset_id": "CT-ST-016",
+      "container_name": "Ore & Mineral Strongbox",
+      "category": "specialized_storage",
+      "function": "Heavy iron-bolted bin for mined ores, coal, and ingots",
+      "interaction_state": "static",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "storage-ore-strongbox.png",
+      "file_path": "assets/sprites/structures/containers_storage/specialized_storage/storage-ore-strongbox.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "ab97cddd754c0e906cbce75b4c5cb1c6e8256e5f372dd38be6c7a1559a246bb8",
+      "palette_colors": 14
+    },
+    {
+      "asset_id": "CT-ST-017",
+      "container_name": "Grain & Seed Storage Barrel",
+      "category": "specialized_storage",
+      "function": "Dry-goods barrel for wheat grain, flour, and farm seeds",
+      "interaction_state": "static",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "storage-grain-seed-barrel.png",
+      "file_path": "assets/sprites/structures/containers_storage/specialized_storage/storage-grain-seed-barrel.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "0181abc539042c86bc144dfb189288c0c01c812bb140d1fab0d754f21b6e1ad7",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-ST-018",
+      "container_name": "Apothecary Reagent Cabinet",
+      "category": "specialized_storage",
+      "function": "Compartmentalized storage for herbs, potions, and elixirs",
+      "interaction_state": "static",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "storage-alchemy-cabinet.png",
+      "file_path": "assets/sprites/structures/containers_storage/specialized_storage/storage-alchemy-cabinet.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "923132286d1e1ba612e60ba18889555e5e3213324d89d57712178a451bea3adf",
+      "palette_colors": 16
+    },
+    {
+      "asset_id": "CT-ST-019",
+      "container_name": "Cold Ice-Box Larder Chest",
+      "category": "specialized_storage",
+      "function": "Insulated food, fish, and perishables storage chest",
+      "interaction_state": "static",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "storage-icebox-larder.png",
+      "file_path": "assets/sprites/structures/containers_storage/specialized_storage/storage-icebox-larder.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "a50766eb34eb84087a2014e20e27f7dd87e8a3dbd3adb4ebb9364badd1b66271",
+      "palette_colors": 10
+    }
+  ],
+  "qc_summary": {
+    "status": "passed",
+    "total_assets": 19,
+    "verified_rgba": true,
+    "verified_1bit_alpha": true,
+    "verified_open_closed_alignment": true,
+    "verified_zero_duplicates_internal": true,
+    "verified_zero_duplicates_cross_category": true,
+    "verified_zero_orphans": true,
+    "min_palette_colors": 9,
+    "max_palette_colors": 16
+  }
+}

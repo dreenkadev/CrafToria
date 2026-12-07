@@ -1,0 +1,700 @@
+{
+  "project": "CrafToria",
+  "category": "07-interior-and-furniture",
+  "version": "2.0.0",
+  "base_tile_size": "32x32",
+  "perspective": "2D top-down / 3/4",
+  "lighting": "upper-left, no cast shadows",
+  "texture_filtering": "nearest-neighbor",
+  "total_assets": 34,
+  "assets": [
+    {
+      "asset_id": "CT-IN-001",
+      "asset_name": "Single Cottage Bed",
+      "category": "interior_and_furniture",
+      "furniture_type": "beds",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x2",
+      "anchor_point": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "bed-single-cottage.png",
+      "file_path": "assets/sprites/structures/interiors/beds/bed-single-cottage.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Cozy wooden single bed with crimson quilt and cream pillow",
+      "sha256": "cf199bb6648ca160",
+      "palette_colors": 15
+    },
+    {
+      "asset_id": "CT-IN-002",
+      "asset_name": "Double Farmhouse Bed",
+      "category": "interior_and_furniture",
+      "furniture_type": "beds",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x2",
+      "anchor_point": {
+        "x": 24,
+        "y": 44
+      },
+      "filename": "bed-double-farmhouse.png",
+      "file_path": "assets/sprites/structures/interiors/beds/bed-double-farmhouse.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Carved oak double bed with navy-and-gold patchwork quilt",
+      "sha256": "17220370fc58608f",
+      "palette_colors": 17
+    },
+    {
+      "asset_id": "CT-IN-003",
+      "asset_name": "Frontier Outpost Cot",
+      "category": "interior_and_furniture",
+      "furniture_type": "beds",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x2",
+      "anchor_point": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "bed-outpost-cot.png",
+      "file_path": "assets/sprites/structures/interiors/beds/bed-outpost-cot.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Timber-frame canvas sleeping cot for frontier Outposts",
+      "sha256": "dbd9f2d719aafa23",
+      "palette_colors": 16
+    },
+    {
+      "asset_id": "CT-IN-004",
+      "asset_name": "Oak Dining Table",
+      "category": "interior_and_furniture",
+      "furniture_type": "tables_seating",
+      "dimensions": "64x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 32,
+        "y": 28
+      },
+      "filename": "table-dining-oak.png",
+      "file_path": "assets/sprites/structures/interiors/tables_seating/table-dining-oak.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Handcrafted oak dining table with woven runner",
+      "sha256": "ab51c71d60a5a704",
+      "palette_colors": 14
+    },
+    {
+      "asset_id": "CT-IN-005",
+      "asset_name": "Round Tavern Table",
+      "category": "interior_and_furniture",
+      "furniture_type": "tables_seating",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "table-round-tavern.png",
+      "file_path": "assets/sprites/structures/interiors/tables_seating/table-round-tavern.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Round pedestal wooden tavern table",
+      "sha256": "350d70c48de100df",
+      "palette_colors": 9
+    },
+    {
+      "asset_id": "CT-IN-006",
+      "asset_name": "Study Writing Desk",
+      "category": "interior_and_furniture",
+      "furniture_type": "tables_seating",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "desk-writing-study.png",
+      "file_path": "assets/sprites/structures/interiors/tables_seating/desk-writing-study.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Wooden writing desk with drawers, parchment, and quill",
+      "sha256": "ec4524b5db30fe02",
+      "palette_colors": 17
+    },
+    {
+      "asset_id": "CT-IN-007",
+      "asset_name": "Wooden Dining Chair",
+      "category": "interior_and_furniture",
+      "furniture_type": "tables_seating",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "chair-wooden-front.png",
+      "file_path": "assets/sprites/structures/interiors/tables_seating/chair-wooden-front.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Slatted oak dining chair",
+      "sha256": "837d3a2de20a0b5d",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-IN-008",
+      "asset_name": "Tavern Bar Stool",
+      "category": "interior_and_furniture",
+      "furniture_type": "tables_seating",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "stool-tavern-round.png",
+      "file_path": "assets/sprites/structures/interiors/tables_seating/stool-tavern-round.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Round wooden tavern stool",
+      "sha256": "95b0f78ee6f7e13d",
+      "palette_colors": 8
+    },
+    {
+      "asset_id": "CT-IN-009",
+      "asset_name": "Timber Hall Bench",
+      "category": "interior_and_furniture",
+      "furniture_type": "tables_seating",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "bench-hall-timber.png",
+      "file_path": "assets/sprites/structures/interiors/tables_seating/bench-hall-timber.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Long oak seating bench for taverns and civic halls",
+      "sha256": "0956ae561daeefa5",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-IN-010",
+      "asset_name": "Tall Oak Wardrobe",
+      "category": "interior_and_furniture",
+      "furniture_type": "cabinets_shelves",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "wardrobe-oak-tall.png",
+      "file_path": "assets/sprites/structures/interiors/cabinets_shelves/wardrobe-oak-tall.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Tall paneled oak bedroom wardrobe with brass handles",
+      "sha256": "d36993b9d09fafdb",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-IN-011",
+      "asset_name": "Bedroom Chest of Drawers",
+      "category": "interior_and_furniture",
+      "furniture_type": "cabinets_shelves",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "dresser-drawers.png",
+      "file_path": "assets/sprites/structures/interiors/cabinets_shelves/dresser-drawers.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Three-drawer wooden dresser with lace runner",
+      "sha256": "9386cc912170eb5f",
+      "palette_colors": 14
+    },
+    {
+      "asset_id": "CT-IN-012",
+      "asset_name": "Wall Glass Cupboard",
+      "category": "interior_and_furniture",
+      "furniture_type": "cabinets_shelves",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "cabinet-wall-cupboard.png",
+      "file_path": "assets/sprites/structures/interiors/cabinets_shelves/cabinet-wall-cupboard.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Wall-mounted glass-front kitchen cupboard",
+      "sha256": "eec427549e0a35e7",
+      "palette_colors": 14
+    },
+    {
+      "asset_id": "CT-IN-013",
+      "asset_name": "Wall Display Shelf",
+      "category": "interior_and_furniture",
+      "furniture_type": "cabinets_shelves",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "display-shelf-wall.png",
+      "file_path": "assets/sprites/structures/interiors/cabinets_shelves/display-shelf-wall.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Wall-mounted timber display shelf with jars and linens",
+      "sha256": "be0d9be4d1bea74b",
+      "palette_colors": 27
+    },
+    {
+      "asset_id": "CT-IN-014",
+      "asset_name": "Cast-Iron Kitchen Stove",
+      "category": "interior_and_furniture",
+      "furniture_type": "kitchen",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 44
+      },
+      "filename": "kitchen-hearth-stove.png",
+      "file_path": "assets/sprites/structures/interiors/kitchen/kitchen-hearth-stove.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Cast-iron cottage cooking stove with kettle and ember firebox",
+      "sha256": "d6ede09c8ef5bb57",
+      "palette_colors": 18
+    },
+    {
+      "asset_id": "CT-IN-015",
+      "asset_name": "Butcher-Block Prep Counter",
+      "category": "interior_and_furniture",
+      "furniture_type": "kitchen",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "kitchen-prep-counter.png",
+      "file_path": "assets/sprites/structures/interiors/kitchen/kitchen-prep-counter.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Wooden kitchen prep counter with cutting board and drawers",
+      "sha256": "9f94b1714a809064",
+      "palette_colors": 21
+    },
+    {
+      "asset_id": "CT-IN-016",
+      "asset_name": "Stone Basin Kitchen Sink",
+      "category": "interior_and_furniture",
+      "furniture_type": "kitchen",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "kitchen-stone-sink.png",
+      "file_path": "assets/sprites/structures/interiors/kitchen/kitchen-stone-sink.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Carved stone kitchen sink with brass pump spigot",
+      "sha256": "f350eeb55eb29d8f",
+      "palette_colors": 17
+    },
+    {
+      "asset_id": "CT-IN-017",
+      "asset_name": "Tall Kitchen Pantry Rack",
+      "category": "interior_and_furniture",
+      "furniture_type": "kitchen",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "kitchen-spice-pantry-rack.png",
+      "file_path": "assets/sprites/structures/interiors/kitchen/kitchen-spice-pantry-rack.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Open timber pantry rack stocked with preserves and crockery",
+      "sha256": "d4e26340e765cfff",
+      "palette_colors": 42
+    },
+    {
+      "asset_id": "CT-IN-018",
+      "asset_name": "Plush Parlor Armchair",
+      "category": "interior_and_furniture",
+      "furniture_type": "living_room",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "living-armchair-plush.png",
+      "file_path": "assets/sprites/structures/interiors/living_room/living-armchair-plush.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Tufted forest-green upholstered parlor armchair",
+      "sha256": "9b2e2bbbba91b946",
+      "palette_colors": 7
+    },
+    {
+      "asset_id": "CT-IN-019",
+      "asset_name": "Cozy Cottage Sofa",
+      "category": "interior_and_furniture",
+      "furniture_type": "living_room",
+      "dimensions": "64x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 32,
+        "y": 28
+      },
+      "filename": "living-sofa-cozy.png",
+      "file_path": "assets/sprites/structures/interiors/living_room/living-sofa-cozy.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Crimson two-seat cottage parlor sofa with gold cushions",
+      "sha256": "8d2769568e7d583d",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-IN-020",
+      "asset_name": "Stone Hearth Fireplace",
+      "category": "interior_and_furniture",
+      "furniture_type": "living_room",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 44
+      },
+      "filename": "living-stone-fireplace.png",
+      "file_path": "assets/sprites/structures/interiors/living_room/living-stone-fireplace.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Cobblestone fireplace with oak mantel and static glowing hearth",
+      "sha256": "383f99a32b7ad7f3",
+      "palette_colors": 15
+    },
+    {
+      "asset_id": "CT-IN-021",
+      "asset_name": "Woven Parlor Rug",
+      "category": "interior_and_furniture",
+      "furniture_type": "living_room",
+      "dimensions": "64x48",
+      "footprint_tiles": "2x2",
+      "anchor_point": {
+        "x": 32,
+        "y": 44
+      },
+      "filename": "living-woven-rug.png",
+      "file_path": "assets/sprites/structures/interiors/living_room/living-woven-rug.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Handwoven crimson-and-gold parlor carpet with fringed ends",
+      "sha256": "4f2935dd38eefbe8",
+      "palette_colors": 13
+    },
+    {
+      "asset_id": "CT-IN-022",
+      "asset_name": "Brass Standing Floor Lamp",
+      "category": "interior_and_furniture",
+      "furniture_type": "lighting",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "lamp-floor-brass.png",
+      "file_path": "assets/sprites/structures/interiors/lighting/lamp-floor-brass.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Brass floor lamp with warm cream fabric shade",
+      "sha256": "2fcd1f341cf5961c",
+      "palette_colors": 9
+    },
+    {
+      "asset_id": "CT-IN-023",
+      "asset_name": "Wrought-Iron Wall Sconce",
+      "category": "interior_and_furniture",
+      "furniture_type": "lighting",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "lamp-wall-sconce.png",
+      "file_path": "assets/sprites/structures/interiors/lighting/lamp-wall-sconce.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Wall-mounted iron candle sconce with warm flame",
+      "sha256": "0f376d84a05e2843",
+      "palette_colors": 13
+    },
+    {
+      "asset_id": "CT-IN-024",
+      "asset_name": "Brass Tabletop Oil Lamp",
+      "category": "interior_and_furniture",
+      "furniture_type": "lighting",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "lamp-table-lantern.png",
+      "file_path": "assets/sprites/structures/interiors/lighting/lamp-table-lantern.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Cozy brass tabletop oil lamp with glowing chimney",
+      "sha256": "221d28855e2dd92b",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-IN-025",
+      "asset_name": "Workshop Wall Tool Rack",
+      "category": "interior_and_furniture",
+      "furniture_type": "workshop",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "workshop-tool-rack-wall.png",
+      "file_path": "assets/sprites/structures/interiors/workshop/workshop-tool-rack-wall.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Wall-mounted pegboard rack holding hanging workshop tools",
+      "sha256": "d0c2c1929bc51383",
+      "palette_colors": 14
+    },
+    {
+      "asset_id": "CT-IN-026",
+      "asset_name": "Architect Drafting Table",
+      "category": "interior_and_furniture",
+      "furniture_type": "workshop",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "workshop-drafting-table.png",
+      "file_path": "assets/sprites/structures/interiors/workshop/workshop-drafting-table.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Angled Workshop (W41) drafting desk with pinned blueprint",
+      "sha256": "e678be667b08d5fd",
+      "palette_colors": 17
+    },
+    {
+      "asset_id": "CT-IN-027",
+      "asset_name": "Laboratory Apothecary Shelf",
+      "category": "interior_and_furniture",
+      "furniture_type": "workshop",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "workshop-alchemy-shelf.png",
+      "file_path": "assets/sprites/structures/interiors/workshop/workshop-alchemy-shelf.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Laboratory timber shelf lined with colorful glass flasks",
+      "sha256": "b62508f76d2e64f3",
+      "palette_colors": 41
+    },
+    {
+      "asset_id": "CT-IN-028",
+      "asset_name": "Tall Library Bookshelf",
+      "category": "interior_and_furniture",
+      "furniture_type": "bookshelves_study",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 44
+      },
+      "filename": "bookshelf-library-tall.png",
+      "file_path": "assets/sprites/structures/interiors/bookshelves_study/bookshelf-library-tall.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Tall packed Library bookcase filled with colorful volumes",
+      "sha256": "fe76bdc2ba44f6a2",
+      "palette_colors": 35
+    },
+    {
+      "asset_id": "CT-IN-029",
+      "asset_name": "Carved Reading Lectern",
+      "category": "interior_and_furniture",
+      "furniture_type": "bookshelves_study",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "study-reading-lectern.png",
+      "file_path": "assets/sprites/structures/interiors/bookshelves_study/study-reading-lectern.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Carved wooden lectern holding an open illuminated tome",
+      "sha256": "36ad3bcce648ed05",
+      "palette_colors": 18
+    },
+    {
+      "asset_id": "CT-IN-030",
+      "asset_name": "Cartographer Globe Stand",
+      "category": "interior_and_furniture",
+      "furniture_type": "bookshelves_study",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "study-globe-stand.png",
+      "file_path": "assets/sprites/structures/interiors/bookshelves_study/study-globe-stand.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Tabletop brass-ringed world globe stand",
+      "sha256": "856fefec974441fa",
+      "palette_colors": 13
+    },
+    {
+      "asset_id": "CT-IN-031",
+      "asset_name": "General Store Sales Counter",
+      "category": "interior_and_furniture",
+      "furniture_type": "shop_public",
+      "dimensions": "64x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 32,
+        "y": 28
+      },
+      "filename": "shop-sales-counter.png",
+      "file_path": "assets/sprites/structures/interiors/shop_public/shop-sales-counter.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Polished timber General Store sales counter with ledger and bell",
+      "sha256": "63c51bba92c20fd3",
+      "palette_colors": 25
+    },
+    {
+      "asset_id": "CT-IN-032",
+      "asset_name": "Tavern Bar Counter",
+      "category": "interior_and_furniture",
+      "furniture_type": "shop_public",
+      "dimensions": "64x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 32,
+        "y": 28
+      },
+      "filename": "tavern-bar-counter.png",
+      "file_path": "assets/sprites/structures/interiors/shop_public/tavern-bar-counter.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Dark-oak Tavern bar counter with brass footrail and tankards",
+      "sha256": "ff2b7fe38b679f7d",
+      "palette_colors": 16
+    },
+    {
+      "asset_id": "CT-IN-033",
+      "asset_name": "Guild Hall Quest Board",
+      "category": "interior_and_furniture",
+      "furniture_type": "shop_public",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 44
+      },
+      "filename": "guild-quest-board-indoor.png",
+      "file_path": "assets/sprites/structures/interiors/shop_public/guild-quest-board-indoor.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Guild Hall (W14) framed notice board pinned with sealed quests",
+      "sha256": "ae6164cf0d4b7d96",
+      "palette_colors": 24
+    },
+    {
+      "asset_id": "CT-IN-034",
+      "asset_name": "Potted Indoor Parlor Fern",
+      "category": "interior_and_furniture",
+      "furniture_type": "shop_public",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "public-potted-indoor-fern.png",
+      "file_path": "assets/sprites/structures/interiors/shop_public/public-potted-indoor-fern.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Glazed terracotta planter with decorative indoor fern",
+      "sha256": "0240e495fa0a204e",
+      "palette_colors": 9
+    }
+  ],
+  "qc_summary": {
+    "total_checked": 34,
+    "approved": 34,
+    "rejected": 0,
+    "duplicate_hashes": 0,
+    "orphan_files": 0,
+    "all_passed": true
+  }
+}

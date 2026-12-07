@@ -1,0 +1,305 @@
+{
+  "project": "CrafToria",
+  "category": "17-transportation-and-navigation",
+  "version": "2.0.0",
+  "base_tile_size": "32x32",
+  "lighting": "upper-left, no cast shadows",
+  "texture_filtering": "nearest-neighbor",
+  "total_assets": 15,
+  "assets": [
+    {
+      "asset_id": "CT-TP-001",
+      "object_name": "Ore-Loaded Minecart",
+      "category": "mine_transport",
+      "function": "Loaded transport state for W20 Mine rail minecart",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 29
+      },
+      "filename": "minecart-loaded-ore.png",
+      "file_path": "assets/sprites/structures/transportation/mine_transport/minecart-loaded-ore.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "6733767674f229651fe0b11ea9d551faded42bf217a110ec72e64c9d786634ea",
+      "palette_colors": 16
+    },
+    {
+      "asset_id": "CT-TP-002",
+      "object_name": "Mine Rail T-Junction",
+      "category": "mine_transport",
+      "function": "3-way minecart rail intersection connecting mine branches",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 16
+      },
+      "filename": "minecart-rail-junction-t.png",
+      "file_path": "assets/sprites/structures/transportation/mine_transport/minecart-rail-junction-t.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "571f6b288f7ba73dc0934471e871a98dce8b43fd33587051bfa374d9f926e24c",
+      "palette_colors": 6
+    },
+    {
+      "asset_id": "CT-TP-003",
+      "object_name": "Mine Rail Buffer Stop",
+      "category": "mine_transport",
+      "function": "End-of-track timber & iron minecart bumper stop",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 26
+      },
+      "filename": "minecart-rail-buffer-stop.png",
+      "file_path": "assets/sprites/structures/transportation/mine_transport/minecart-rail-buffer-stop.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "820dada38b6eb8637a12bbec7e97a0a64a2021ff5496b0f7f40042eb1c8f7707",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-TP-004",
+      "object_name": "Rail Track Switch Lever",
+      "category": "mine_transport",
+      "function": "Interactive lever toggling minecart rail direction",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 27
+      },
+      "filename": "minecart-track-switch-lever.png",
+      "file_path": "assets/sprites/structures/transportation/mine_transport/minecart-track-switch-lever.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "f00a3d11f4e59006f65db775fa4251dc6713c0366e99c9893b03cc4277e8ee22",
+      "palette_colors": 9
+    },
+    {
+      "asset_id": "CT-TP-005",
+      "object_name": "Mine Hoist Elevator Platform",
+      "category": "mine_transport",
+      "function": "Pulley-driven vertical lift descending between mine depths",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 42
+      },
+      "filename": "mine-elevator-platform.png",
+      "file_path": "assets/sprites/structures/transportation/mine_transport/mine-elevator-platform.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "aa785013263fa671d26446b71906c87d0881c82db47ae2398d61cc5c29a1905f",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-TP-006",
+      "object_name": "Sub-Area Return Portal (Inactive)",
+      "category": "portals_passages",
+      "function": "Dormant stone exit/return portal pad in Caves/Dungeons",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x2",
+      "anchor_px": {
+        "x": 24,
+        "y": 38
+      },
+      "filename": "portal-return-pad-inactive.png",
+      "file_path": "assets/sprites/structures/transportation/portals_passages/portal-return-pad-inactive.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "b10549b7dec53b834a9ecec17ce22ecd680fc29d3b31a95502a7a35163597a7c",
+      "palette_colors": 6
+    },
+    {
+      "asset_id": "CT-TP-007",
+      "object_name": "Sub-Area Return Portal (Active)",
+      "category": "portals_passages",
+      "function": "Active glowing exit portal returning player to Overworld coords",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x2",
+      "anchor_px": {
+        "x": 24,
+        "y": 38
+      },
+      "filename": "portal-return-pad-active.png",
+      "file_path": "assets/sprites/structures/transportation/portals_passages/portal-return-pad-active.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "49bbb05c8d8fa60cf539d32104a06bb6ebdb828677d1e7412ef644984c3a4769",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-TP-008",
+      "object_name": "Secret Area Overgrown Archway",
+      "category": "portals_passages",
+      "function": "Hidden physical entrance to W7 Secret Area pockets",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 43
+      },
+      "filename": "portal-secret-archway.png",
+      "file_path": "assets/sprites/structures/transportation/portals_passages/portal-secret-archway.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "dd837ed5a1efae19c3a1fbc0b58697d4ba118c345d717ca7d251b0730c577f19",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-TP-009",
+      "object_name": "Biome Border Gate (Locked)",
+      "category": "biome_gates",
+      "function": "Level-gated biome unlock barrier blocking early entry (W1)",
+      "dimensions": "64x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 32,
+        "y": 43
+      },
+      "filename": "biome-barrier-gate-locked.png",
+      "file_path": "assets/sprites/structures/transportation/biome_gates/biome-barrier-gate-locked.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "8a64d41e5eadd398ef57d730518c56b0568bda0a5c46c3157403d1805e8d23af",
+      "palette_colors": 16
+    },
+    {
+      "asset_id": "CT-TP-010",
+      "object_name": "Biome Border Gate (Open)",
+      "category": "biome_gates",
+      "function": "Unlocked open biome passage gate after level requirement met",
+      "dimensions": "64x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 32,
+        "y": 43
+      },
+      "filename": "biome-barrier-gate-open.png",
+      "file_path": "assets/sprites/structures/transportation/biome_gates/biome-barrier-gate-open.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "e8063b4a590a93dce9e2c989bab9da2f04b6d1d1815294712fdd1e7ccca8c0f3",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-TP-011",
+      "object_name": "Coastal Wooden Rowboat",
+      "category": "overworld_navigation",
+      "function": "Water transport vessel for Coast coves and lake crossings",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 24
+      },
+      "filename": "boat-wooden-rowboat.png",
+      "file_path": "assets/sprites/structures/transportation/overworld_navigation/boat-wooden-rowboat.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "c257e6df3eb34fa6854dc29603d99b504e14be455b57ded7349570990dfd1bd7",
+      "palette_colors": 7
+    },
+    {
+      "asset_id": "CT-TP-012",
+      "object_name": "Timber Boat Dock Pier",
+      "category": "overworld_navigation",
+      "function": "Modular wooden pier & mooring cleat for coastal boat landings",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 16
+      },
+      "filename": "dock-wooden-pier-section.png",
+      "file_path": "assets/sprites/structures/transportation/overworld_navigation/dock-wooden-pier-section.png",
+      "format": "png",
+      "requires_transparency": false,
+      "approval_status": "approved",
+      "sha256": "d2572126851832988758bc38d3522aeb04701c111e228c33d14a30e655e552d0",
+      "palette_colors": 7
+    },
+    {
+      "asset_id": "CT-TP-013",
+      "object_name": "Covered Supply Wagon",
+      "category": "overworld_navigation",
+      "function": "Merchant & settlement road transport wagon along A* roads",
+      "dimensions": "64x48",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 32,
+        "y": 42
+      },
+      "filename": "transport-supply-wagon.png",
+      "file_path": "assets/sprites/structures/transportation/overworld_navigation/transport-supply-wagon.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "96479860da7d36180be01cd77ab3af180b3f84d3ff1addf5f7b8c5eb9753ffd9",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-TP-014",
+      "object_name": "Travel Waypoint Brazier (Unlit)",
+      "category": "overworld_navigation",
+      "function": "Undiscovered Outpost/Region physical navigation beacon",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "nav-waypoint-brazier-unlit.png",
+      "file_path": "assets/sprites/structures/transportation/overworld_navigation/nav-waypoint-brazier-unlit.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "3a0af48f785bba59ef6cc29b64d546ce348ed6347c4831a69598022aefcd10cd",
+      "palette_colors": 9
+    },
+    {
+      "asset_id": "CT-TP-015",
+      "object_name": "Travel Waypoint Brazier (Lit)",
+      "category": "overworld_navigation",
+      "function": "Discovered active navigation beacon marking safe travel hub",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "nav-waypoint-brazier-lit.png",
+      "file_path": "assets/sprites/structures/transportation/overworld_navigation/nav-waypoint-brazier-lit.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "b51e1c0153d401de2bb6d4e8b2c983670d2bd7e7d120678fe23bdf95a2f56306",
+      "palette_colors": 14
+    }
+  ],
+  "qc_summary": {
+    "status": "passed",
+    "total_assets_verified": 15,
+    "prior_assets_checked_for_duplicates": 548,
+    "semi_transparent_pixels": 0,
+    "orphan_files": 0,
+    "duplicate_hashes": 0,
+    "state_pairs_verified": 3
+  }
+}

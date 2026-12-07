@@ -1,0 +1,704 @@
+{
+  "project": "CrafToria",
+  "category": "18-map-and-world-navigation",
+  "version": "2.0.0",
+  "base_tile_size": "32x32",
+  "marker_icon_size": "16x16",
+  "lighting": "upper-left, no cast shadows",
+  "texture_filtering": "nearest-neighbor",
+  "total_assets": 36,
+  "assets": [
+    {
+      "asset_id": "CT-MN-001",
+      "object_name": "Cartographic Parchment Tile",
+      "category": "map_overlays",
+      "function": "Seamless World Map parchment backdrop tile outside rendered chunks",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 16
+      },
+      "filename": "map-parchment-tile.png",
+      "file_path": "assets/sprites/ui/map_navigation/map_overlays/map-parchment-tile.png",
+      "format": "png",
+      "requires_transparency": false,
+      "approval_status": "approved",
+      "sha256": "28815698dd30edb3a2825e95368d618cb64f44b0ce807f9eec189387123c4c4d",
+      "palette_colors": 6
+    },
+    {
+      "asset_id": "CT-MN-002",
+      "object_name": "Fog of War Undiscovered Tile",
+      "category": "map_overlays",
+      "function": "Seamless dense Fog of War cloud tile covering unexplored chunks (world_chunk_deltas)",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 16
+      },
+      "filename": "map-fog-undiscovered.png",
+      "file_path": "assets/sprites/ui/map_navigation/map_overlays/map-fog-undiscovered.png",
+      "format": "png",
+      "requires_transparency": false,
+      "approval_status": "approved",
+      "sha256": "2aaf63d88ea9518dbee224066ea42c1d3f1f4e405f3261fb70aa7f47b7a5c2d2",
+      "palette_colors": 6
+    },
+    {
+      "asset_id": "CT-MN-003",
+      "object_name": "Fog of War Edge Fade Overlay",
+      "category": "map_overlays",
+      "function": "Crisp pixel-dithered Fog of War border transition between discovered and undiscovered chunks",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 16
+      },
+      "filename": "map-fog-edge-fade.png",
+      "file_path": "assets/sprites/ui/map_navigation/map_overlays/map-fog-edge-fade.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "6bbbbf8796ac6225ae55632e6aaa2ff60a1ebbef3a7e24bea61f5279d5eeb958",
+      "palette_colors": 6
+    },
+    {
+      "asset_id": "CT-MN-004",
+      "object_name": "Locked Biome Dimmed Overlay",
+      "category": "map_overlays",
+      "function": "Shrouded diagonal crosshatch overlay dimming locked biomes on World Map (AC-W1-001)",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 16
+      },
+      "filename": "map-biome-locked-overlay.png",
+      "file_path": "assets/sprites/ui/map_navigation/map_overlays/map-biome-locked-overlay.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "3f71877e9a8763c59284beb562c487e292ea1e7cf1117b732ba4bd00d579500e",
+      "palette_colors": 6
+    },
+    {
+      "asset_id": "CT-MN-005",
+      "object_name": "Biome Border Dashed Line",
+      "category": "map_overlays",
+      "function": "Cartographic dashed boundary line delineating adjacent biome borders (Section 8.6)",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 16
+      },
+      "filename": "map-biome-border-dashed.png",
+      "file_path": "assets/sprites/ui/map_navigation/map_overlays/map-biome-border-dashed.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "9231f7a896f18b43bdcc9b38753ea34617867d322d23b7ceafb559555448155f",
+      "palette_colors": 8
+    },
+    {
+      "asset_id": "CT-MN-006",
+      "object_name": "Hub Location Marker",
+      "category": "location_markers",
+      "function": "Map marker for Central Hub (W8) home base settlement",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-location-hub.png",
+      "file_path": "assets/sprites/ui/map_navigation/location_markers/marker-location-hub.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "82cdbeec4d5e2f6be7ea082a4d13615f5055f1939262c8aa3c01ac43bf76839a",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-MN-007",
+      "object_name": "Village Location Marker",
+      "category": "location_markers",
+      "function": "Map marker for Village (W2) regional settlements",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-location-village.png",
+      "file_path": "assets/sprites/ui/map_navigation/location_markers/marker-location-village.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "d69bdc9252b01f3db662ba41a64881ba09d851b34e3556c277d3265401a351c1",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-MN-008",
+      "object_name": "Town Location Marker",
+      "category": "location_markers",
+      "function": "Map marker for Town (W3) regional hubs",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-location-town.png",
+      "file_path": "assets/sprites/ui/map_navigation/location_markers/marker-location-town.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "31a588e6f0be85bf86a7eae93e5877fb5cf93204d2a17d8966783db405b59bfd",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-MN-009",
+      "object_name": "Outpost Location Marker",
+      "category": "location_markers",
+      "function": "Map marker for frontier Outpost camps in dangerous biomes",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-location-outpost.png",
+      "file_path": "assets/sprites/ui/map_navigation/location_markers/marker-location-outpost.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "5c25c906f0a1f85c56a546c94cf9283c509ebb2a761766d499781e00b431f226",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-MN-010",
+      "object_name": "Cave Location Marker",
+      "category": "location_markers",
+      "function": "Map marker for Cave (W4) underground sub-areas",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-location-cave.png",
+      "file_path": "assets/sprites/ui/map_navigation/location_markers/marker-location-cave.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "4af179d57418e28639b943a535b49511e01e87bfd839815882308555fbea6d68",
+      "palette_colors": 8
+    },
+    {
+      "asset_id": "CT-MN-011",
+      "object_name": "Mine Location Marker",
+      "category": "location_markers",
+      "function": "Map marker for Mine (W20) industrial ore sub-areas",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-location-mine.png",
+      "file_path": "assets/sprites/ui/map_navigation/location_markers/marker-location-mine.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "ba3433bad5bdedbd26ac4263e103bb90603bd9d317b3013cf97152fcd9b71c7d",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-MN-012",
+      "object_name": "Ruins Location Marker",
+      "category": "location_markers",
+      "function": "Map marker for surface ancient Ruins structures",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-location-ruins.png",
+      "file_path": "assets/sprites/ui/map_navigation/location_markers/marker-location-ruins.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "12c0819becf39a86c770802dfe7209888baa78c5c7d9c0737baf21507c88e1f9",
+      "palette_colors": 9
+    },
+    {
+      "asset_id": "CT-MN-013",
+      "object_name": "Dungeon Location Marker",
+      "category": "location_markers",
+      "function": "Map marker for Dungeon (W5) multi-room challenge sub-areas",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-location-dungeon.png",
+      "file_path": "assets/sprites/ui/map_navigation/location_markers/marker-location-dungeon.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "18a17120437673b336a1823f76945749e363bc2869814e0c78df809f0d46ab3b",
+      "palette_colors": 8
+    },
+    {
+      "asset_id": "CT-MN-014",
+      "object_name": "Secret Area Location Marker",
+      "category": "location_markers",
+      "function": "Map marker for discovered Secret Area (W7) hidden exploration pockets",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-location-secret-area.png",
+      "file_path": "assets/sprites/ui/map_navigation/location_markers/marker-location-secret-area.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "301efcabee92c98c5960e7a2174afac18f822d57c2376f76ea9b6d78791a1fe1",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-MN-015",
+      "object_name": "Boss Arena Location Marker",
+      "category": "location_markers",
+      "function": "Map marker for Boss Arena (W12) dedicated encounter chambers",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-location-boss-arena.png",
+      "file_path": "assets/sprites/ui/map_navigation/location_markers/marker-location-boss-arena.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "8b2d9fbfc2413681b3b5a60b64df625af0e9adc7d0c24ece8c28c77e47e56774",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-MN-016",
+      "object_name": "Meadow Biome Marker",
+      "category": "biome_markers",
+      "function": "Map emblem for Meadow biome (Lv 1)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-biome-meadow.png",
+      "file_path": "assets/sprites/ui/map_navigation/biome_markers/marker-biome-meadow.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "2959549d6a507d28fef192c1576520819adfb39893f30efa95ea4288c2f7beaa",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-MN-017",
+      "object_name": "Forest Biome Marker",
+      "category": "biome_markers",
+      "function": "Map emblem for Forest biome (Lv 2)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-biome-forest.png",
+      "file_path": "assets/sprites/ui/map_navigation/biome_markers/marker-biome-forest.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "151a08be2cea84e357250b18b8062972cd35775e22d84a96231e69a6019fb751",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-MN-018",
+      "object_name": "Coast Biome Marker",
+      "category": "biome_markers",
+      "function": "Map emblem for Coast biome (Lv 3)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-biome-coast.png",
+      "file_path": "assets/sprites/ui/map_navigation/biome_markers/marker-biome-coast.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "2a2bd50dcb497cff16e515bd0f71b958fb41ca9697d142bbb2beb52b0c6c09cf",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-MN-019",
+      "object_name": "Swamp Biome Marker",
+      "category": "biome_markers",
+      "function": "Map emblem for Swamp biome (Lv 5)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-biome-swamp.png",
+      "file_path": "assets/sprites/ui/map_navigation/biome_markers/marker-biome-swamp.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "94d98c85625f3aa5295ae39e3cf0078e9c26e0f1f7d22664ee60866e1a6bc617",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-MN-020",
+      "object_name": "Desert Biome Marker",
+      "category": "biome_markers",
+      "function": "Map emblem for Desert biome (Lv 7)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-biome-desert.png",
+      "file_path": "assets/sprites/ui/map_navigation/biome_markers/marker-biome-desert.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "87ef3dd9ded411cd20e1cd5726dc7e04e27207a907570e9202e62919391cfde0",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-MN-021",
+      "object_name": "Snowfield Biome Marker",
+      "category": "biome_markers",
+      "function": "Map emblem for Snowfield biome (Lv 9)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-biome-snowfield.png",
+      "file_path": "assets/sprites/ui/map_navigation/biome_markers/marker-biome-snowfield.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "31f7e50f14b5a33b17b8ccbb3f2b7f4e47230b2bd12d9bdbccd589846da0c7f9",
+      "palette_colors": 9
+    },
+    {
+      "asset_id": "CT-MN-022",
+      "object_name": "Enchanted Forest Biome Marker",
+      "category": "biome_markers",
+      "function": "Map emblem for Enchanted Forest biome (Lv 12)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-biome-enchanted-forest.png",
+      "file_path": "assets/sprites/ui/map_navigation/biome_markers/marker-biome-enchanted-forest.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "858817862b6792616189a0ce8ddb767d3e04919344f84c3615cc1149ce5d42d6",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-MN-023",
+      "object_name": "Volcanic Biome Marker",
+      "category": "biome_markers",
+      "function": "Map emblem for Volcanic biome (Lv 15)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-biome-volcanic.png",
+      "file_path": "assets/sprites/ui/map_navigation/biome_markers/marker-biome-volcanic.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "a7225531996c9b6b670e5e47d9d557a75e4b0cee400770940a8de65331e254c5",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-MN-024",
+      "object_name": "Biome Lock Badge",
+      "category": "biome_markers",
+      "function": "Padlock overlay badge displayed on locked biomes (Section 24)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-biome-lock-badge.png",
+      "file_path": "assets/sprites/ui/map_navigation/biome_markers/marker-biome-lock-badge.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "cf975ae76a1c117f9a22fc89f32291954cac3d36cdd9f29bf7f9b9513a98217e",
+      "palette_colors": 9
+    },
+    {
+      "asset_id": "CT-MN-025",
+      "object_name": "Player Position Arrow",
+      "category": "navigation_markers",
+      "function": "Rotatable player position & heading marker on Minimap and Full World Map",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-player-arrow.png",
+      "file_path": "assets/sprites/ui/map_navigation/navigation_markers/marker-player-arrow.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "e696fd9929d38174f1a4a91b1c90f8eeb6ed89fe6d8591b5683dfdd21f16e776",
+      "palette_colors": 7
+    },
+    {
+      "asset_id": "CT-MN-026",
+      "object_name": "Active Quest Objective Marker",
+      "category": "navigation_markers",
+      "function": "Map pin marking an active quest objective (quests)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 13
+      },
+      "filename": "marker-quest-active.png",
+      "file_path": "assets/sprites/ui/map_navigation/navigation_markers/marker-quest-active.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "19125689e41e96b92cd136da26c7398bda4832c1f087a202f9c75ce30283adbf",
+      "palette_colors": 6
+    },
+    {
+      "asset_id": "CT-MN-027",
+      "object_name": "Quest Turn-In Marker",
+      "category": "navigation_markers",
+      "function": "Map pin marking a completed quest ready for turn-in",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 13
+      },
+      "filename": "marker-quest-turnin.png",
+      "file_path": "assets/sprites/ui/map_navigation/navigation_markers/marker-quest-turnin.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "720105689df75ff4ec6d855a922b7c610bbeb0fd229f6cbbd5c4552a32360e13",
+      "palette_colors": 7
+    },
+    {
+      "asset_id": "CT-MN-028",
+      "object_name": "Quest Direction Pointer",
+      "category": "navigation_markers",
+      "function": "Minimap edge directional indicator chevron toward active quest objective",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-quest-direction.png",
+      "file_path": "assets/sprites/ui/map_navigation/navigation_markers/marker-quest-direction.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "782f5d8fcba5b3e204bef5fd360af389bbb067d3a1b8d1e60f51b22390606b65",
+      "palette_colors": 8
+    },
+    {
+      "asset_id": "CT-MN-029",
+      "object_name": "Undiscovered POI Marker",
+      "category": "navigation_markers",
+      "function": "Rumored or unexplored point-of-interest marker prior to physical discovery",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 8
+      },
+      "filename": "marker-discovery-unexplored.png",
+      "file_path": "assets/sprites/ui/map_navigation/navigation_markers/marker-discovery-unexplored.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "45e185c88c023149b19de16064abb8d28bb7ba0c6f0c909adb296a9545315820",
+      "palette_colors": 6
+    },
+    {
+      "asset_id": "CT-MN-030",
+      "object_name": "Custom Map Pin (Default)",
+      "category": "navigation_markers",
+      "function": "User-placed custom_map_pins default bookmark pin (W24)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 14
+      },
+      "filename": "marker-pin-custom-default.png",
+      "file_path": "assets/sprites/ui/map_navigation/navigation_markers/marker-pin-custom-default.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "8c66fca387d3b96be67a57a1a26534f282f082085c24ec1baf1a29879c49b49a",
+      "palette_colors": 7
+    },
+    {
+      "asset_id": "CT-MN-031",
+      "object_name": "Custom Map Pin (Resource)",
+      "category": "navigation_markers",
+      "function": "User-placed custom_map_pins resource/mining category pin (W24)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 14
+      },
+      "filename": "marker-pin-custom-resource.png",
+      "file_path": "assets/sprites/ui/map_navigation/navigation_markers/marker-pin-custom-resource.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "1d0bd3fdbb90c76950ab0001425f4c801ed1102e32d8b46a782b0b1bbf674a4c",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-MN-032",
+      "object_name": "Custom Map Pin (Danger)",
+      "category": "navigation_markers",
+      "function": "User-placed custom_map_pins danger/combat alert category pin (W24)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 14
+      },
+      "filename": "marker-pin-custom-danger.png",
+      "file_path": "assets/sprites/ui/map_navigation/navigation_markers/marker-pin-custom-danger.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "557e07fb7f38c3fcce061e2918ffa0c0252c5751741b122d94df0f8504a45289",
+      "palette_colors": 7
+    },
+    {
+      "asset_id": "CT-MN-033",
+      "object_name": "Custom Map Pin (Camp)",
+      "category": "navigation_markers",
+      "function": "User-placed custom_map_pins safe camp/waypoint category pin (W24)",
+      "dimensions": "16x16",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 8,
+        "y": 14
+      },
+      "filename": "marker-pin-custom-camp.png",
+      "file_path": "assets/sprites/ui/map_navigation/navigation_markers/marker-pin-custom-camp.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "ea2d8debfdbc2b063d2a615037a7ef8bd30914ee51e33bc07d6a54cb06f1022c",
+      "palette_colors": 8
+    },
+    {
+      "asset_id": "CT-MN-034",
+      "object_name": "Cartographic Compass Rose",
+      "category": "map_decorations",
+      "function": "Ornate 8-point brass & parchment compass rose for Full World Map",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 16,
+        "y": 16
+      },
+      "filename": "map-compass-rose.png",
+      "file_path": "assets/sprites/ui/map_navigation/map_decorations/map-compass-rose.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "7a355f3b4d4a286950bd6d28e797f99b03ba66d4037992ccea9389b62259b50e",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-MN-035",
+      "object_name": "Cartographic Scale Bar",
+      "category": "map_decorations",
+      "function": "Alternating ink & ivory distance scale bar for zoomable Full World Map",
+      "dimensions": "48x16",
+      "footprint_tiles": "2x1",
+      "anchor_px": {
+        "x": 24,
+        "y": 8
+      },
+      "filename": "map-scale-bar.png",
+      "file_path": "assets/sprites/ui/map_navigation/map_decorations/map-scale-bar.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "d1e078c80ef8c9baacf66c30dc5d913debc0e2603bad96350e0ad2f85ce45508",
+      "palette_colors": 8
+    },
+    {
+      "asset_id": "CT-MN-036",
+      "object_name": "Map Frame Corner Ornament",
+      "category": "map_decorations",
+      "function": "Brass & oak cartographic corner filigree ornament (rotatable for all 4 corners)",
+      "dimensions": "24x24",
+      "footprint_tiles": "1x1",
+      "anchor_px": {
+        "x": 12,
+        "y": 12
+      },
+      "filename": "map-frame-corner-ornament.png",
+      "file_path": "assets/sprites/ui/map_navigation/map_decorations/map-frame-corner-ornament.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "sha256": "94ed7859bee902652fd86ef1bf2b0467cd101e607664ad74cbf2e9af1c6f3268",
+      "palette_colors": 10
+    }
+  ],
+  "qc_summary": {
+    "status": "passed",
+    "total_assets_verified": 36,
+    "prior_assets_checked_for_duplicates": 563,
+    "semi_transparent_pixels": 0,
+    "orphan_files": 0,
+    "duplicate_hashes": 0
+  }
+}

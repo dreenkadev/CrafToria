@@ -1,0 +1,4622 @@
+{
+  "project": "CrafToria",
+  "category": "25-living-assets",
+  "version": "2.0.0",
+  "art_style": "Handcrafted 2D top-down pixel art (Stardew Valley craftsmanship benchmark, original CrafToria identity)",
+  "total_entities": 44,
+  "total_png_files": 210,
+  "entities": [
+    {
+      "asset_id": "CT-LV-001",
+      "entity_id": "player_adventurer",
+      "name": "Player Character (CrafToria Adventurer)",
+      "entity_type": "player",
+      "source_reference": "CRAFTORIA-WORLD-GAME-DESIGN.md Section 9",
+      "sprite_dimensions": "32x32",
+      "has_portrait": true,
+      "portrait_dimensions": "48x48",
+      "animation_states": [
+        "idle_down",
+        "walk_down",
+        "walk_up",
+        "walk_side",
+        "interact",
+        "attack"
+      ],
+      "frame_count": 15,
+      "files": [
+        {
+          "filename": "player_adventurer_idle_down_01.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_idle_down_01.png",
+          "state": "idle_down",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "47ddf7fe3d85aa09854bb943f4581cd70e66e5881c4454d7821a5580c1b997c3",
+          "opaque_colors": 43,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 648
+        },
+        {
+          "filename": "player_adventurer_idle_down_02.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_idle_down_02.png",
+          "state": "idle_down",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "3a5c0bec4bf48e79850274cc93b26105271f69d7efb1b87eee1f6b271931f5f1",
+          "opaque_colors": 40,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 629
+        },
+        {
+          "filename": "player_adventurer_walk_down_01.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_walk_down_01.png",
+          "state": "walk_down",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "d15c20b0b423cb01549294c1ba96be905a128357ba79a50bd0a5cff3fdea2271",
+          "opaque_colors": 44,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            31
+          ],
+          "size_bytes": 726
+        },
+        {
+          "filename": "player_adventurer_walk_down_02.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_walk_down_02.png",
+          "state": "walk_down",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "750eadff32636f397e9cf72cb57b9a3ead30adb0dfbd07f40347a34166bc4e0f",
+          "opaque_colors": 39,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 646
+        },
+        {
+          "filename": "player_adventurer_walk_down_03.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_walk_down_03.png",
+          "state": "walk_down",
+          "frame_index": 3,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "de950cdbbf441382a048d60a67056753235285cc60b58d49549af53a7260354a",
+          "opaque_colors": 45,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            31
+          ],
+          "size_bytes": 722
+        },
+        {
+          "filename": "player_adventurer_walk_down_04.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_walk_down_04.png",
+          "state": "walk_down",
+          "frame_index": 4,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "f437af085907bbf542d5b7b60561c3c3642870750cc0e4050730859e0583f0f2",
+          "opaque_colors": 40,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 645
+        },
+        {
+          "filename": "player_adventurer_walk_up_01.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_walk_up_01.png",
+          "state": "walk_up",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "f8f7bae7b1726aeb0acb83b792fdafecd30c7221482fce20913c6e4f634ce98e",
+          "opaque_colors": 34,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            31
+          ],
+          "size_bytes": 609
+        },
+        {
+          "filename": "player_adventurer_walk_up_02.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_walk_up_02.png",
+          "state": "walk_up",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "b4c108612bafa1c3f2e4240ca761cc761a78e5938526f87e7e06d360339796aa",
+          "opaque_colors": 35,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            31
+          ],
+          "size_bytes": 606
+        },
+        {
+          "filename": "player_adventurer_walk_side_01.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_walk_side_01.png",
+          "state": "walk_side",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "f382b985f66814b0f1cba10679e9c986bf95732f0b0841406fff703166b2858d",
+          "opaque_colors": 45,
+          "bounding_box": [
+            10,
+            6,
+            21,
+            30
+          ],
+          "size_bytes": 573
+        },
+        {
+          "filename": "player_adventurer_walk_side_02.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_walk_side_02.png",
+          "state": "walk_side",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "4f27ce9b036e69a69066288a9f057c1480ee3e90485cc676943f1467c6a839bb",
+          "opaque_colors": 32,
+          "bounding_box": [
+            10,
+            7,
+            21,
+            30
+          ],
+          "size_bytes": 539
+        },
+        {
+          "filename": "player_adventurer_interact_01.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_interact_01.png",
+          "state": "interact",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "19ce2581a2f13018d143bb9468d7badb559f22efc165c1a49bd8bc5dbdb77b98",
+          "opaque_colors": 44,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 683
+        },
+        {
+          "filename": "player_adventurer_interact_02.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_interact_02.png",
+          "state": "interact",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "57483b3d3c682cd47adef9cab6ab7f8bab365cd0db4885f6b20c031094b34717",
+          "opaque_colors": 43,
+          "bounding_box": [
+            8,
+            5,
+            24,
+            30
+          ],
+          "size_bytes": 685
+        },
+        {
+          "filename": "player_adventurer_attack_01.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_attack_01.png",
+          "state": "attack",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "30a584d8e1c54754e5f8fdbd93fe7193cca06d6b05d89548557a3d3059d05162",
+          "opaque_colors": 52,
+          "bounding_box": [
+            8,
+            6,
+            27,
+            30
+          ],
+          "size_bytes": 722
+        },
+        {
+          "filename": "player_adventurer_attack_02.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_attack_02.png",
+          "state": "attack",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "7a6741e3faad56576e6c6fcf431b540ebc113f2afcebbf33a76f71b6a352c98a",
+          "opaque_colors": 46,
+          "bounding_box": [
+            8,
+            7,
+            31,
+            30
+          ],
+          "size_bytes": 689
+        },
+        {
+          "filename": "player_adventurer_portrait_neutral.png",
+          "file_path": "assets/sprites/living_assets/player/player_adventurer_portrait_neutral.png",
+          "state": "portrait_neutral",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "center",
+          "sha256": "9a4fcb9df8c78cb48fc411cc313f8053f63cb9ec3afecb90a80046ee3cc735f8",
+          "opaque_colors": 39,
+          "bounding_box": [
+            8,
+            6,
+            41,
+            47
+          ],
+          "size_bytes": 1052
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-002",
+      "entity_id": "agent_main_worker",
+      "name": "Main Agent (W38 Hub Worker)",
+      "entity_type": "agent",
+      "source_reference": "CRAFTORIA-WORLD-GAME-DESIGN.md Section 11 (W38)",
+      "sprite_dimensions": "32x32",
+      "has_portrait": true,
+      "portrait_dimensions": "48x48",
+      "animation_states": [
+        "idle",
+        "work_cast",
+        "approval_alert"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "agent_main_worker_idle_01.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_main_worker_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "f547bfee4730701d365b3885ff57ff9cd82b4d0d731c26163a3f195a6a5e0c21",
+          "opaque_colors": 42,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 653
+        },
+        {
+          "filename": "agent_main_worker_idle_02.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_main_worker_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "7fe7381b477fcfb12384b725182ea059fe076ef6ccaa72a9d952f79d70930f94",
+          "opaque_colors": 39,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 646
+        },
+        {
+          "filename": "agent_main_worker_work_cast_01.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_main_worker_work_cast_01.png",
+          "state": "work_cast",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "c65f6f2fa704640c615ce516d825440597839f472e70613bdf224185538a9854",
+          "opaque_colors": 50,
+          "bounding_box": [
+            8,
+            6,
+            29,
+            30
+          ],
+          "size_bytes": 742
+        },
+        {
+          "filename": "agent_main_worker_work_cast_02.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_main_worker_work_cast_02.png",
+          "state": "work_cast",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "400085bc357f91b65ac6ec590031d1298a56bd777d9406b4e9148d10a18baf09",
+          "opaque_colors": 47,
+          "bounding_box": [
+            8,
+            7,
+            29,
+            30
+          ],
+          "size_bytes": 758
+        },
+        {
+          "filename": "agent_main_worker_approval_alert_01.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_main_worker_approval_alert_01.png",
+          "state": "approval_alert",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "4b320af6c07a806787dd26291c5d34013c56d9b29c41392bb12cb49cae4204a4",
+          "opaque_colors": 50,
+          "bounding_box": [
+            8,
+            6,
+            28,
+            30
+          ],
+          "size_bytes": 730
+        },
+        {
+          "filename": "agent_main_worker_portrait_neutral.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_main_worker_portrait_neutral.png",
+          "state": "portrait_neutral",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "center",
+          "sha256": "d1c673a572f1f94fea0cf3c04a8df0a6434ec4d2a610181b752fc757e0b763ed",
+          "opaque_colors": 39,
+          "bounding_box": [
+            8,
+            6,
+            41,
+            47
+          ],
+          "size_bytes": 1058
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-003",
+      "entity_id": "agent_subagent_worker",
+      "name": "Subagent Worker (W13 Delegated Specialist)",
+      "entity_type": "agent",
+      "source_reference": "CRAFTORIA-WORLD-GAME-DESIGN.md Section 11 (W13)",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk",
+        "work"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "agent_subagent_worker_idle_01.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_subagent_worker_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "9059db3b4909325c1376a91edb36bbd756e37e5386f469bf9a6dc6118fd9a43e",
+          "opaque_colors": 38,
+          "bounding_box": [
+            8,
+            5,
+            24,
+            30
+          ],
+          "size_bytes": 645
+        },
+        {
+          "filename": "agent_subagent_worker_idle_02.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_subagent_worker_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "a456e209f15c8e72017cf27b912b32da6d4a270f67e05c6f7dc8dc55bb9a68d8",
+          "opaque_colors": 35,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 629
+        },
+        {
+          "filename": "agent_subagent_worker_walk_01.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_subagent_worker_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "d60b829b3b11edddaeda9fc82e3c91a77c998b711d535e05af71bff077ca9a54",
+          "opaque_colors": 39,
+          "bounding_box": [
+            8,
+            5,
+            24,
+            31
+          ],
+          "size_bytes": 710
+        },
+        {
+          "filename": "agent_subagent_worker_walk_02.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_subagent_worker_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "ad88479c7608010ad42977825495efaef1b9320ea30027064a54d2d1b38c9b58",
+          "opaque_colors": 34,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 644
+        },
+        {
+          "filename": "agent_subagent_worker_work_01.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_subagent_worker_work_01.png",
+          "state": "work",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "7ef5ca9335e5dd6003133c8ec1944ce6bffee321e8eee21819ce6535011b8995",
+          "opaque_colors": 45,
+          "bounding_box": [
+            8,
+            5,
+            26,
+            30
+          ],
+          "size_bytes": 680
+        },
+        {
+          "filename": "agent_subagent_worker_work_02.png",
+          "file_path": "assets/sprites/living_assets/agents/agent_subagent_worker_work_02.png",
+          "state": "work",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "df6669a8ae1bd9bd4bcfac8d4cc4c809e06a62b49dbe3a1cce0783010f9e8dde",
+          "opaque_colors": 41,
+          "bounding_box": [
+            8,
+            6,
+            26,
+            30
+          ],
+          "size_bytes": 674
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-004",
+      "entity_id": "npc_hub_keeper",
+      "name": "Rowen Vance (Hub Keeper)",
+      "entity_type": "npc",
+      "source_reference": "CRAFTORIA-NPC-AND-CHARACTER-CATALOG.md #1",
+      "sprite_dimensions": "32x32",
+      "has_portrait": true,
+      "portrait_dimensions": "48x48",
+      "animation_states": [
+        "idle",
+        "walk",
+        "interact"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "npc_hub_keeper_idle_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_keeper_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "f3330392b0b9f51a507590272cc7ffd70049e93d875b7b891c8f15638b09c13f",
+          "opaque_colors": 44,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 669
+        },
+        {
+          "filename": "npc_hub_keeper_idle_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_keeper_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "7a82322d0a4088bf2d9bcfe2a9c1b3f75567f6a5215d4ed39935d1eca21c0b85",
+          "opaque_colors": 41,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 646
+        },
+        {
+          "filename": "npc_hub_keeper_walk_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_keeper_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "4d6d887a0283e1372984e0ed173a9e17e857a031c8d8720e2798b933e2606a59",
+          "opaque_colors": 44,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            31
+          ],
+          "size_bytes": 735
+        },
+        {
+          "filename": "npc_hub_keeper_walk_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_keeper_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "12e57584b799a4b7f2a75905ec47b35877268601eb267384c5f01682a48952f1",
+          "opaque_colors": 40,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 661
+        },
+        {
+          "filename": "npc_hub_keeper_interact_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_keeper_interact_01.png",
+          "state": "interact",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "0725c11c15add9c006aa7283f9312fc27eb2c0272add74acb37aa40b8b152ad4",
+          "opaque_colors": 45,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 684
+        },
+        {
+          "filename": "npc_hub_keeper_portrait_neutral.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_keeper_portrait_neutral.png",
+          "state": "portrait_neutral",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "center",
+          "sha256": "0811bef8948158e2e203ce083832e2b91e5ec9903e26021c2c7153445e1448da",
+          "opaque_colors": 42,
+          "bounding_box": [
+            8,
+            6,
+            41,
+            47
+          ],
+          "size_bytes": 1075
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-005",
+      "entity_id": "npc_guild_master",
+      "name": "Commander Kaelen Thorne (Guild Master)",
+      "entity_type": "npc",
+      "source_reference": "CRAFTORIA-NPC-AND-CHARACTER-CATALOG.md #2",
+      "sprite_dimensions": "32x32",
+      "has_portrait": true,
+      "portrait_dimensions": "48x48",
+      "animation_states": [
+        "idle",
+        "walk",
+        "interact"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "npc_guild_master_idle_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_guild_master_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "d378dbbead61ff021968131057898b9b07e4c59eb2dc79f015c843cb13c06fe7",
+          "opaque_colors": 41,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 648
+        },
+        {
+          "filename": "npc_guild_master_idle_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_guild_master_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "b671f2c0059ae021f5b6ff8a7ba0e88d26c05e1df1b77ad7c22f910703bf45be",
+          "opaque_colors": 38,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 635
+        },
+        {
+          "filename": "npc_guild_master_walk_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_guild_master_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "a33020e7ac010a878f788ebd913e5efe674c737d11634ba0248904756c7d7f6f",
+          "opaque_colors": 44,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            31
+          ],
+          "size_bytes": 702
+        },
+        {
+          "filename": "npc_guild_master_walk_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_guild_master_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "d961526ab3eb6662db5cee45e1938ee67e7d400a92f6de165a5e32d841e735c7",
+          "opaque_colors": 38,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 663
+        },
+        {
+          "filename": "npc_guild_master_interact_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_guild_master_interact_01.png",
+          "state": "interact",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "8950624829ab195ca221c142a834eed808cd8486951c4f9a0860807a52eee5d2",
+          "opaque_colors": 41,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 651
+        },
+        {
+          "filename": "npc_guild_master_portrait_neutral.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_guild_master_portrait_neutral.png",
+          "state": "portrait_neutral",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "center",
+          "sha256": "b21ca329fb63b58d2c9d8a57af32d2ff04c00a3a3c025ffb756c829746138f68",
+          "opaque_colors": 39,
+          "bounding_box": [
+            8,
+            6,
+            41,
+            47
+          ],
+          "size_bytes": 1047
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-006",
+      "entity_id": "npc_hub_merchant",
+      "name": "Mira Solis (Hub Merchant)",
+      "entity_type": "npc",
+      "source_reference": "CRAFTORIA-NPC-AND-CHARACTER-CATALOG.md #3",
+      "sprite_dimensions": "32x32",
+      "has_portrait": true,
+      "portrait_dimensions": "48x48",
+      "animation_states": [
+        "idle",
+        "walk",
+        "interact"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "npc_hub_merchant_idle_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_merchant_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "a59fc19720633d5606bfa386efb252c3d5364cfe10426c79e48b49d7f68cf275",
+          "opaque_colors": 42,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 653
+        },
+        {
+          "filename": "npc_hub_merchant_idle_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_merchant_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "0113a8a9ad932e41474dd9b1d41d3e0f7a4b2326e48e38ed251b8f82c0a22c9b",
+          "opaque_colors": 39,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 631
+        },
+        {
+          "filename": "npc_hub_merchant_walk_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_merchant_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "8b9d37d4f2289b8cef45e778a34095c39387a1ee227ee26192865026ff50b1cb",
+          "opaque_colors": 43,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            31
+          ],
+          "size_bytes": 723
+        },
+        {
+          "filename": "npc_hub_merchant_walk_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_merchant_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "d99288388c1b2366be5c2f1afe93bc82d81033da8e47973243f240f134017e4d",
+          "opaque_colors": 38,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 648
+        },
+        {
+          "filename": "npc_hub_merchant_interact_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_merchant_interact_01.png",
+          "state": "interact",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "91de2d86013f391d10a44ac9c37dbf9e569448fc6913cd4f213caa8517e5b879",
+          "opaque_colors": 43,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 678
+        },
+        {
+          "filename": "npc_hub_merchant_portrait_neutral.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_hub_merchant_portrait_neutral.png",
+          "state": "portrait_neutral",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "center",
+          "sha256": "5355664f417be6418ff651d99137c50b9153e2a3e0359249b6d95d6af04b0851",
+          "opaque_colors": 41,
+          "bounding_box": [
+            8,
+            6,
+            41,
+            47
+          ],
+          "size_bytes": 1101
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-007",
+      "entity_id": "npc_craftmaster",
+      "name": "Bram Ironoak (Craftmaster)",
+      "entity_type": "npc",
+      "source_reference": "CRAFTORIA-NPC-AND-CHARACTER-CATALOG.md #4",
+      "sprite_dimensions": "32x32",
+      "has_portrait": true,
+      "portrait_dimensions": "48x48",
+      "animation_states": [
+        "idle",
+        "work_craft"
+      ],
+      "frame_count": 5,
+      "files": [
+        {
+          "filename": "npc_craftmaster_idle_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_craftmaster_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "5f6f26af2665922b29c7065fd2ace7ad52121b67d28827b66271e2bc932ba2ae",
+          "opaque_colors": 44,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 647
+        },
+        {
+          "filename": "npc_craftmaster_idle_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_craftmaster_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "8575a4c1aae652f140ce3037b489858464e0946f7af9897a16d6f3cf91bf4b78",
+          "opaque_colors": 41,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 625
+        },
+        {
+          "filename": "npc_craftmaster_work_craft_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_craftmaster_work_craft_01.png",
+          "state": "work_craft",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "d7df14b30c2001dcfc5ea3821e5315914fee7ab43ab76d7322e34ccdd033dd73",
+          "opaque_colors": 51,
+          "bounding_box": [
+            8,
+            6,
+            27,
+            30
+          ],
+          "size_bytes": 733
+        },
+        {
+          "filename": "npc_craftmaster_work_craft_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_craftmaster_work_craft_02.png",
+          "state": "work_craft",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "39b3942363e24db216c602a3f3fc96d009d0807e1bfc21d9435994b8d972636c",
+          "opaque_colors": 48,
+          "bounding_box": [
+            8,
+            7,
+            27,
+            30
+          ],
+          "size_bytes": 700
+        },
+        {
+          "filename": "npc_craftmaster_portrait_neutral.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_craftmaster_portrait_neutral.png",
+          "state": "portrait_neutral",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "center",
+          "sha256": "b0e72436b5bd17c13ec236df23ae025480426154f4d733ad86e42c48ea8e1052",
+          "opaque_colors": 40,
+          "bounding_box": [
+            8,
+            6,
+            41,
+            47
+          ],
+          "size_bytes": 1075
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-008",
+      "entity_id": "npc_archivist",
+      "name": "Lyra Vellum (Archivist)",
+      "entity_type": "npc",
+      "source_reference": "CRAFTORIA-NPC-AND-CHARACTER-CATALOG.md #5",
+      "sprite_dimensions": "32x32",
+      "has_portrait": true,
+      "portrait_dimensions": "48x48",
+      "animation_states": [
+        "idle",
+        "work_read"
+      ],
+      "frame_count": 5,
+      "files": [
+        {
+          "filename": "npc_archivist_idle_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_archivist_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "fbec5371b9fdeabcfda4b6c9a90f1134d85f9f0f3c0f2c5f208b18ca9585407e",
+          "opaque_colors": 42,
+          "bounding_box": [
+            8,
+            4,
+            24,
+            30
+          ],
+          "size_bytes": 664
+        },
+        {
+          "filename": "npc_archivist_idle_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_archivist_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "613574805ea54a8d787349e077cd9a0383eee409d1f0980c4910aa3862d74744",
+          "opaque_colors": 39,
+          "bounding_box": [
+            8,
+            5,
+            24,
+            30
+          ],
+          "size_bytes": 647
+        },
+        {
+          "filename": "npc_archivist_work_read_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_archivist_work_read_01.png",
+          "state": "work_read",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "c409f8ffc006bf592a2b7c566799b62ed09500ea2495400ea60b75a0cc2a6715",
+          "opaque_colors": 48,
+          "bounding_box": [
+            8,
+            4,
+            27,
+            30
+          ],
+          "size_bytes": 742
+        },
+        {
+          "filename": "npc_archivist_work_read_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_archivist_work_read_02.png",
+          "state": "work_read",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "588b706f2bf6c1739c34ef975764397d103756b90da8eb161c44b6f60b0ec1e5",
+          "opaque_colors": 45,
+          "bounding_box": [
+            8,
+            5,
+            27,
+            30
+          ],
+          "size_bytes": 716
+        },
+        {
+          "filename": "npc_archivist_portrait_neutral.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_archivist_portrait_neutral.png",
+          "state": "portrait_neutral",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "center",
+          "sha256": "7761b33182ce323351037a2dcecf449faba3546cd09ad1c0de67b2a5cc891435",
+          "opaque_colors": 43,
+          "bounding_box": [
+            8,
+            2,
+            41,
+            47
+          ],
+          "size_bytes": 1155
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-009",
+      "entity_id": "npc_healer",
+      "name": "Sister Elara Bloom (Healer)",
+      "entity_type": "npc",
+      "source_reference": "CRAFTORIA-NPC-AND-CHARACTER-CATALOG.md #6",
+      "sprite_dimensions": "32x32",
+      "has_portrait": true,
+      "portrait_dimensions": "48x48",
+      "animation_states": [
+        "idle",
+        "interact"
+      ],
+      "frame_count": 4,
+      "files": [
+        {
+          "filename": "npc_healer_idle_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_healer_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "cb7760f22527c99886a4984fcc517ce9ff21da81644e9198b46ac6a8d4831909",
+          "opaque_colors": 43,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 669
+        },
+        {
+          "filename": "npc_healer_idle_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_healer_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "f678dc61038f478899214bd940355a49238bd8e793805cdfceb4e00bbc7883b0",
+          "opaque_colors": 40,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 656
+        },
+        {
+          "filename": "npc_healer_interact_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_healer_interact_01.png",
+          "state": "interact",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "db0bb813d085f0078682e973967b331483cb0033e8c99f6c6d23c54e260f94a9",
+          "opaque_colors": 43,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 670
+        },
+        {
+          "filename": "npc_healer_portrait_neutral.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_healer_portrait_neutral.png",
+          "state": "portrait_neutral",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "center",
+          "sha256": "056fb0349beea8dc7bbf58039994eeb6379a09cbd1393405a9a3a018291f3d08",
+          "opaque_colors": 45,
+          "bounding_box": [
+            8,
+            6,
+            41,
+            47
+          ],
+          "size_bytes": 1111
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-010",
+      "entity_id": "npc_farmer",
+      "name": "Tomas Greenfurrow (Farmer)",
+      "entity_type": "npc",
+      "source_reference": "CRAFTORIA-NPC-AND-CHARACTER-CATALOG.md #8",
+      "sprite_dimensions": "32x32",
+      "has_portrait": true,
+      "portrait_dimensions": "48x48",
+      "animation_states": [
+        "idle",
+        "work_farm"
+      ],
+      "frame_count": 5,
+      "files": [
+        {
+          "filename": "npc_farmer_idle_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_farmer_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "32df2440b9b97e99c12a94aec6f38e36d231a9048b548fe7ab46981b28da8c7d",
+          "opaque_colors": 49,
+          "bounding_box": [
+            8,
+            4,
+            24,
+            30
+          ],
+          "size_bytes": 695
+        },
+        {
+          "filename": "npc_farmer_idle_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_farmer_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "7d5ded0da468b5f1e6927d89fbea1742697106e09d736272b4081a539a76f8a2",
+          "opaque_colors": 46,
+          "bounding_box": [
+            8,
+            5,
+            24,
+            30
+          ],
+          "size_bytes": 679
+        },
+        {
+          "filename": "npc_farmer_work_farm_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_farmer_work_farm_01.png",
+          "state": "work_farm",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "f5b7da353c45048fdef99f22ba175d6536f3633916546240c504ff09698ac10f",
+          "opaque_colors": 57,
+          "bounding_box": [
+            8,
+            4,
+            27,
+            30
+          ],
+          "size_bytes": 753
+        },
+        {
+          "filename": "npc_farmer_work_farm_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_farmer_work_farm_02.png",
+          "state": "work_farm",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "7a4f4ed0aa143abf28c815108fd351df360cdd66197b8db79a9c018b7032ec80",
+          "opaque_colors": 51,
+          "bounding_box": [
+            8,
+            5,
+            30,
+            30
+          ],
+          "size_bytes": 767
+        },
+        {
+          "filename": "npc_farmer_portrait_neutral.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_farmer_portrait_neutral.png",
+          "state": "portrait_neutral",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "center",
+          "sha256": "54b1753ff34394ab5c54e4fe3638b0b27860c96dbc851d1c5106fc0990a0956a",
+          "opaque_colors": 47,
+          "bounding_box": [
+            7,
+            4,
+            41,
+            47
+          ],
+          "size_bytes": 1074
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-011",
+      "entity_id": "npc_blacksmith",
+      "name": "Torin Forgeheart (Blacksmith)",
+      "entity_type": "npc",
+      "source_reference": "CRAFTORIA-NPC-AND-CHARACTER-CATALOG.md #11",
+      "sprite_dimensions": "32x32",
+      "has_portrait": true,
+      "portrait_dimensions": "48x48",
+      "animation_states": [
+        "idle",
+        "work_hammer"
+      ],
+      "frame_count": 5,
+      "files": [
+        {
+          "filename": "npc_blacksmith_idle_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_blacksmith_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "2d6d13e7bd45700dc84ab4a47fab54d8c0a8b5e0e0ec4dc86a05caea29a31e9b",
+          "opaque_colors": 43,
+          "bounding_box": [
+            8,
+            6,
+            24,
+            30
+          ],
+          "size_bytes": 639
+        },
+        {
+          "filename": "npc_blacksmith_idle_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_blacksmith_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "e94881bce13ec59728fdd0969bd6adee6eb5245bf52053d870b89ad4f1077ec7",
+          "opaque_colors": 40,
+          "bounding_box": [
+            8,
+            7,
+            24,
+            30
+          ],
+          "size_bytes": 619
+        },
+        {
+          "filename": "npc_blacksmith_work_hammer_01.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_blacksmith_work_hammer_01.png",
+          "state": "work_hammer",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "027683de21c53214e356920685cb8e433b19a2a21b2bba6efaccf213693680b2",
+          "opaque_colors": 54,
+          "bounding_box": [
+            8,
+            6,
+            27,
+            30
+          ],
+          "size_bytes": 756
+        },
+        {
+          "filename": "npc_blacksmith_work_hammer_02.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_blacksmith_work_hammer_02.png",
+          "state": "work_hammer",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "81d5c7c134b90ef89de4a7205252e08051f937bff3d80824abd9a3d199988ca3",
+          "opaque_colors": 54,
+          "bounding_box": [
+            8,
+            7,
+            30,
+            30
+          ],
+          "size_bytes": 768
+        },
+        {
+          "filename": "npc_blacksmith_portrait_neutral.png",
+          "file_path": "assets/sprites/living_assets/npcs/npc_blacksmith_portrait_neutral.png",
+          "state": "portrait_neutral",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "center",
+          "sha256": "4260ab83a540890c32e48ec1638a5ebca76c489b38482ad517a21b5eb8320669",
+          "opaque_colors": 42,
+          "bounding_box": [
+            8,
+            6,
+            41,
+            47
+          ],
+          "size_bytes": 1039
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-012",
+      "entity_id": "animal_domestic_chicken",
+      "name": "Domestic Chicken",
+      "entity_type": "domestic_animal",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 5",
+      "sprite_dimensions": "24x24",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk"
+      ],
+      "frame_count": 4,
+      "files": [
+        {
+          "filename": "animal_domestic_chicken_idle_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_chicken_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "40c1b0a689f2efd71325132e6fce18a4a125bd07cec1d69e76cf19f2d03d63ef",
+          "opaque_colors": 28,
+          "bounding_box": [
+            4,
+            7,
+            21,
+            23
+          ],
+          "size_bytes": 527
+        },
+        {
+          "filename": "animal_domestic_chicken_idle_02.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_chicken_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "064a2ded1666417b84fca004dae266e9c3c6016c2c02d3287fb5be897d318add",
+          "opaque_colors": 25,
+          "bounding_box": [
+            4,
+            8,
+            21,
+            23
+          ],
+          "size_bytes": 500
+        },
+        {
+          "filename": "animal_domestic_chicken_walk_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_chicken_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "c8e38b4134c12dec07d4ba679b89cc8e4f797344f4807ded85f6b5817663a851",
+          "opaque_colors": 26,
+          "bounding_box": [
+            4,
+            7,
+            21,
+            23
+          ],
+          "size_bytes": 507
+        },
+        {
+          "filename": "animal_domestic_chicken_walk_02.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_chicken_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "476591a268bfa56831222c85d1db7b380addab8b832e5be5f0cad5568aaa6fd5",
+          "opaque_colors": 25,
+          "bounding_box": [
+            4,
+            8,
+            21,
+            23
+          ],
+          "size_bytes": 489
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-013",
+      "entity_id": "animal_domestic_cow",
+      "name": "Domestic Cow",
+      "entity_type": "domestic_animal",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 5",
+      "sprite_dimensions": "48x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk",
+        "graze"
+      ],
+      "frame_count": 5,
+      "files": [
+        {
+          "filename": "animal_domestic_cow_idle_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_cow_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 48,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "d3b1557d7dbb6c0df2c424881fd27f90f2c96e9edb2ff32dda76c04d0e852f62",
+          "opaque_colors": 34,
+          "bounding_box": [
+            8,
+            9,
+            43,
+            30
+          ],
+          "size_bytes": 778
+        },
+        {
+          "filename": "animal_domestic_cow_idle_02.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_cow_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 48,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "b206c450cf245b1fad34f6ee0405b43f12a0d4373c1390245bb0e4b2e4f6d1c7",
+          "opaque_colors": 33,
+          "bounding_box": [
+            8,
+            10,
+            43,
+            30
+          ],
+          "size_bytes": 769
+        },
+        {
+          "filename": "animal_domestic_cow_walk_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_cow_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 48,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "b028f38860d13fe7efd0efdac9aefc4091516c1e26a65cf6146f312894812d9f",
+          "opaque_colors": 32,
+          "bounding_box": [
+            8,
+            9,
+            43,
+            30
+          ],
+          "size_bytes": 762
+        },
+        {
+          "filename": "animal_domestic_cow_walk_02.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_cow_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 48,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "88bb57137df0114a3e8869b37d99c0b51cf9121ac7f011cdce710c6a9fa0ed44",
+          "opaque_colors": 33,
+          "bounding_box": [
+            8,
+            9,
+            43,
+            30
+          ],
+          "size_bytes": 783
+        },
+        {
+          "filename": "animal_domestic_cow_graze_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_cow_graze_01.png",
+          "state": "graze",
+          "frame_index": 1,
+          "width": 48,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "11b1232303bd2fb086afa17c2ae3eb5d851ff3e466d1f5714ca19ff68fe89b46",
+          "opaque_colors": 35,
+          "bounding_box": [
+            8,
+            14,
+            43,
+            30
+          ],
+          "size_bytes": 765
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-014",
+      "entity_id": "animal_domestic_sheep",
+      "name": "Domestic Sheep",
+      "entity_type": "domestic_animal",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 5",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk"
+      ],
+      "frame_count": 4,
+      "files": [
+        {
+          "filename": "animal_domestic_sheep_idle_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_sheep_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "49789069a663944dfa8735f0446c30720a2ef9b34dd58880dc182eb41d58ea2e",
+          "opaque_colors": 35,
+          "bounding_box": [
+            4,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 636
+        },
+        {
+          "filename": "animal_domestic_sheep_idle_02.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_sheep_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "f6d3e4e9fcc54c4b9dba3e56ebd403b9e5f3c56247a7dce2ce4eee8861272282",
+          "opaque_colors": 34,
+          "bounding_box": [
+            4,
+            10,
+            28,
+            30
+          ],
+          "size_bytes": 642
+        },
+        {
+          "filename": "animal_domestic_sheep_walk_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_sheep_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "6a2cee53b8f9256758c6349d74bb9f813509e521c8966378dbb657594270e493",
+          "opaque_colors": 35,
+          "bounding_box": [
+            4,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 653
+        },
+        {
+          "filename": "animal_domestic_sheep_walk_02.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_sheep_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "8580403a2a83139566a56d269ca5c87eae890cfb0e00a491bc8a2630b44ba099",
+          "opaque_colors": 35,
+          "bounding_box": [
+            4,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 654
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-015",
+      "entity_id": "animal_domestic_pig",
+      "name": "Domestic Pig",
+      "entity_type": "domestic_animal",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 5",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk"
+      ],
+      "frame_count": 4,
+      "files": [
+        {
+          "filename": "animal_domestic_pig_idle_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_pig_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "2ae1b7f19a76099edb52d4d47ddc896c1ad8b1311cda266df1cd0ce69651baa6",
+          "opaque_colors": 29,
+          "bounding_box": [
+            4,
+            9,
+            30,
+            30
+          ],
+          "size_bytes": 643
+        },
+        {
+          "filename": "animal_domestic_pig_idle_02.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_pig_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "28dcce52a69f69b10ecad392fb2423d2fd5a97fd3a6f6f051b42476eaf00ccaa",
+          "opaque_colors": 29,
+          "bounding_box": [
+            4,
+            10,
+            30,
+            30
+          ],
+          "size_bytes": 653
+        },
+        {
+          "filename": "animal_domestic_pig_walk_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_pig_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "75fd1c833c5670f8a72c5e77e8c65b537d86e3cb892a5e8b0dbcb7f62169bb74",
+          "opaque_colors": 30,
+          "bounding_box": [
+            4,
+            9,
+            30,
+            30
+          ],
+          "size_bytes": 628
+        },
+        {
+          "filename": "animal_domestic_pig_walk_02.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_pig_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "7492dd57eec6787ce0b6db321bf4ed8f66d92f7534965b07b8778c1a349992c5",
+          "opaque_colors": 31,
+          "bounding_box": [
+            4,
+            9,
+            30,
+            30
+          ],
+          "size_bytes": 649
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-016",
+      "entity_id": "animal_domestic_dog",
+      "name": "Domestic Dog",
+      "entity_type": "domestic_animal",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 5",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk"
+      ],
+      "frame_count": 4,
+      "files": [
+        {
+          "filename": "animal_domestic_dog_idle_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_dog_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "a20e0a172c41a550de662166359be67c2b8b2822c051e3e9f71aa3a33fcb8707",
+          "opaque_colors": 28,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 717
+        },
+        {
+          "filename": "animal_domestic_dog_idle_02.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_dog_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "e9a49d10ce62176131435ad4285505c89a4a569f01bf75b0f330a4f70d2714a4",
+          "opaque_colors": 27,
+          "bounding_box": [
+            1,
+            10,
+            28,
+            30
+          ],
+          "size_bytes": 725
+        },
+        {
+          "filename": "animal_domestic_dog_walk_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_dog_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "16c2c4df21d806b7e62410031f9ead009545279121927f50c1a0107a77b1bd77",
+          "opaque_colors": 29,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 713
+        },
+        {
+          "filename": "animal_domestic_dog_walk_02.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_dog_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "32b5d053d8fb731d89510b34062f48b2eba2f4a4beca69b9f05ad8a195aee8fc",
+          "opaque_colors": 29,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 722
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-017",
+      "entity_id": "animal_domestic_cat",
+      "name": "Domestic Cat",
+      "entity_type": "domestic_animal",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 5",
+      "sprite_dimensions": "24x24",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "sleep"
+      ],
+      "frame_count": 3,
+      "files": [
+        {
+          "filename": "animal_domestic_cat_idle_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_cat_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "91ad05a510224dbf80bcd18df7f9e0a3cb6d00702858876fc99dc8950dec099e",
+          "opaque_colors": 28,
+          "bounding_box": [
+            2,
+            6,
+            22,
+            22
+          ],
+          "size_bytes": 521
+        },
+        {
+          "filename": "animal_domestic_cat_idle_02.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_cat_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "6791749315b422e5f489654c0d11c0c570d0ddde74ad108252123cb59ffd78e4",
+          "opaque_colors": 28,
+          "bounding_box": [
+            2,
+            7,
+            22,
+            22
+          ],
+          "size_bytes": 517
+        },
+        {
+          "filename": "animal_domestic_cat_sleep_01.png",
+          "file_path": "assets/sprites/living_assets/domestic_animals/animal_domestic_cat_sleep_01.png",
+          "state": "sleep",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "b56b2093d0fcc19e66d9c5db7d496be2a9f03aaa2f3ce3d3c2fb696697e32f2c",
+          "opaque_colors": 16,
+          "bounding_box": [
+            3,
+            11,
+            20,
+            22
+          ],
+          "size_bytes": 347
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-018",
+      "entity_id": "animal_meadow_rabbit",
+      "name": "Meadow Rabbit",
+      "entity_type": "terrestrial_wildlife",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.1",
+      "sprite_dimensions": "24x24",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "hop"
+      ],
+      "frame_count": 3,
+      "files": [
+        {
+          "filename": "animal_meadow_rabbit_idle_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_meadow_rabbit_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "0f0b16d0eaf109454e75a3ebad4fd20f03ba3e396f921873c9a7fc857e146c00",
+          "opaque_colors": 23,
+          "bounding_box": [
+            4,
+            5,
+            19,
+            22
+          ],
+          "size_bytes": 410
+        },
+        {
+          "filename": "animal_meadow_rabbit_hop_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_meadow_rabbit_hop_01.png",
+          "state": "hop",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "fc0fb2d98de2a97d83c40b798858645e73c0f93fcc01f41b4628a11caf78a33f",
+          "opaque_colors": 23,
+          "bounding_box": [
+            4,
+            2,
+            19,
+            19
+          ],
+          "size_bytes": 409
+        },
+        {
+          "filename": "animal_meadow_rabbit_hop_02.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_meadow_rabbit_hop_02.png",
+          "state": "hop",
+          "frame_index": 2,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "9c97179ee900f42a9fbbe2dc958ac1f9aac7800dc25b7d41ec37fd89fffa48a7",
+          "opaque_colors": 23,
+          "bounding_box": [
+            4,
+            4,
+            19,
+            21
+          ],
+          "size_bytes": 409
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-019",
+      "entity_id": "animal_meadow_red_fox",
+      "name": "Meadow Red Fox",
+      "entity_type": "terrestrial_wildlife",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.1",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk"
+      ],
+      "frame_count": 4,
+      "files": [
+        {
+          "filename": "animal_meadow_red_fox_idle_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_meadow_red_fox_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "11438983bbfbe2941096f4ab53f261be17e12d61000945d1aadbd2a6915e96af",
+          "opaque_colors": 27,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 712
+        },
+        {
+          "filename": "animal_meadow_red_fox_idle_02.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_meadow_red_fox_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "4e27ea818dc41de66e044a5c5ac67ef403960c80bdf1316205316f5540ba5060",
+          "opaque_colors": 27,
+          "bounding_box": [
+            1,
+            10,
+            28,
+            30
+          ],
+          "size_bytes": 699
+        },
+        {
+          "filename": "animal_meadow_red_fox_walk_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_meadow_red_fox_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "b60585a99719dda23e6d354d13d3078d7dfe161b61921d4ac0ac05fd19a30ee0",
+          "opaque_colors": 28,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 716
+        },
+        {
+          "filename": "animal_meadow_red_fox_walk_02.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_meadow_red_fox_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "9ccf05accde0d416e397d92cb3dbcf1f7661fc3ef25b545a2f35a971041a8b94",
+          "opaque_colors": 30,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 699
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-020",
+      "entity_id": "animal_meadow_deer",
+      "name": "Meadow Deer",
+      "entity_type": "terrestrial_wildlife",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.1",
+      "sprite_dimensions": "48x48",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk"
+      ],
+      "frame_count": 4,
+      "files": [
+        {
+          "filename": "animal_meadow_deer_idle_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_meadow_deer_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "bottom_center",
+          "sha256": "a1c6b954f4bb37f64d8494cc79b55d5303f0b7ce0a0a58f56cf7c7d55b926403",
+          "opaque_colors": 28,
+          "bounding_box": [
+            8,
+            9,
+            42,
+            46
+          ],
+          "size_bytes": 830
+        },
+        {
+          "filename": "animal_meadow_deer_idle_02.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_meadow_deer_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 48,
+          "height": 48,
+          "anchor": "bottom_center",
+          "sha256": "5482ccdb6407f9fad7d8d4eb512c80b5628e401a2cafb6ebd1005cd792502fcf",
+          "opaque_colors": 27,
+          "bounding_box": [
+            8,
+            10,
+            42,
+            46
+          ],
+          "size_bytes": 817
+        },
+        {
+          "filename": "animal_meadow_deer_walk_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_meadow_deer_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "bottom_center",
+          "sha256": "1c9bc8c25b5b5ab39eb316010bc8818f0d7bbfbdedffac1c18e8a1fa09f84a0c",
+          "opaque_colors": 29,
+          "bounding_box": [
+            8,
+            9,
+            42,
+            46
+          ],
+          "size_bytes": 809
+        },
+        {
+          "filename": "animal_meadow_deer_walk_02.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_meadow_deer_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 48,
+          "height": 48,
+          "anchor": "bottom_center",
+          "sha256": "57d23cf15edcdb69b662cc1d2c0733e31bcdb58b7a888314d05ab5d3e3076fa2",
+          "opaque_colors": 29,
+          "bounding_box": [
+            8,
+            9,
+            42,
+            46
+          ],
+          "size_bytes": 861
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-021",
+      "entity_id": "animal_forest_wolf",
+      "name": "Forest Wolf",
+      "entity_type": "terrestrial_wildlife",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.2",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk",
+        "attack"
+      ],
+      "frame_count": 5,
+      "files": [
+        {
+          "filename": "animal_forest_wolf_idle_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_forest_wolf_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "0b98cd262b6fe05d25c1815c6bfa1cb5286a58a4b02b40ae7bc860c51e7ecd6e",
+          "opaque_colors": 28,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 705
+        },
+        {
+          "filename": "animal_forest_wolf_idle_02.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_forest_wolf_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "cfa5aabe2a29b9e2ac15c3b63dffe5c6b96692dc2b6e28a73c0a574b0295e06b",
+          "opaque_colors": 27,
+          "bounding_box": [
+            1,
+            10,
+            28,
+            30
+          ],
+          "size_bytes": 696
+        },
+        {
+          "filename": "animal_forest_wolf_walk_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_forest_wolf_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "48bac316c137b7e483348aaa051adee2f8e03e40feb2c7243f8307252884ffa3",
+          "opaque_colors": 29,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 697
+        },
+        {
+          "filename": "animal_forest_wolf_walk_02.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_forest_wolf_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "5d1698c59a69660f307488f1db833d7279250dc850a8b3b71c48582d09de3355",
+          "opaque_colors": 29,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 708
+        },
+        {
+          "filename": "animal_forest_wolf_attack_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_forest_wolf_attack_01.png",
+          "state": "attack",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "7610e67ef57cb38c6cdb9fde99ca6fee947fd6ba45709516435865ae36d96993",
+          "opaque_colors": 31,
+          "bounding_box": [
+            1,
+            9,
+            30,
+            30
+          ],
+          "size_bytes": 697
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-022",
+      "entity_id": "animal_coast_seagull",
+      "name": "Coast Seagull",
+      "entity_type": "terrestrial_wildlife",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.3",
+      "sprite_dimensions": "24x24",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "fly"
+      ],
+      "frame_count": 3,
+      "files": [
+        {
+          "filename": "animal_coast_seagull_idle_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_coast_seagull_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "4085993452344a15beeae42ec97885532a5a92d885465829a8bce7591d44236b",
+          "opaque_colors": 22,
+          "bounding_box": [
+            4,
+            9,
+            21,
+            23
+          ],
+          "size_bytes": 474
+        },
+        {
+          "filename": "animal_coast_seagull_fly_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_coast_seagull_fly_01.png",
+          "state": "fly",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "3f31bb8f802a7a415e11246faa09d618fb59d1f708e8bfa2c9516504360c4e1d",
+          "opaque_colors": 26,
+          "bounding_box": [
+            4,
+            5,
+            21,
+            19
+          ],
+          "size_bytes": 434
+        },
+        {
+          "filename": "animal_coast_seagull_fly_02.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_coast_seagull_fly_02.png",
+          "state": "fly",
+          "frame_index": 2,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "e4428a4734ee020c0c34bd7d0de84e451fe476c75fb15f89093e30ceb0d0bee9",
+          "opaque_colors": 26,
+          "bounding_box": [
+            4,
+            8,
+            21,
+            21
+          ],
+          "size_bytes": 430
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-023",
+      "entity_id": "animal_swamp_frog",
+      "name": "Swamp Frog",
+      "entity_type": "terrestrial_wildlife",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.4",
+      "sprite_dimensions": "16x16",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "jump"
+      ],
+      "frame_count": 3,
+      "files": [
+        {
+          "filename": "animal_swamp_frog_idle_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_swamp_frog_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 16,
+          "height": 16,
+          "anchor": "bottom_center",
+          "sha256": "47acdd0715d4d8129c4a74801b7857b71ae18e3c690d2a8123444c792337a442",
+          "opaque_colors": 15,
+          "bounding_box": [
+            3,
+            6,
+            14,
+            15
+          ],
+          "size_bytes": 243
+        },
+        {
+          "filename": "animal_swamp_frog_jump_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_swamp_frog_jump_01.png",
+          "state": "jump",
+          "frame_index": 1,
+          "width": 16,
+          "height": 16,
+          "anchor": "bottom_center",
+          "sha256": "534868f5170c911e85cee02d13e6d7d85464d88ba08f01a7618cd75628a4c980",
+          "opaque_colors": 15,
+          "bounding_box": [
+            3,
+            3,
+            14,
+            12
+          ],
+          "size_bytes": 243
+        },
+        {
+          "filename": "animal_swamp_frog_jump_02.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_swamp_frog_jump_02.png",
+          "state": "jump",
+          "frame_index": 2,
+          "width": 16,
+          "height": 16,
+          "anchor": "bottom_center",
+          "sha256": "2b3b2d93259995b09a8dbb50988b954cf9f1824fb172ca3355f09e5c5d48d43c",
+          "opaque_colors": 15,
+          "bounding_box": [
+            3,
+            5,
+            14,
+            14
+          ],
+          "size_bytes": 243
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-024",
+      "entity_id": "animal_snow_arctic_fox",
+      "name": "Snowfield Arctic Fox",
+      "entity_type": "terrestrial_wildlife",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.6",
+      "sprite_dimensions": "32x24",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk"
+      ],
+      "frame_count": 4,
+      "files": [
+        {
+          "filename": "animal_snow_arctic_fox_idle_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_snow_arctic_fox_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "9985341f9181eb7ff500e408b8b085eaf99b64c9c074a63fc17a38e8def6dc2d",
+          "opaque_colors": 28,
+          "bounding_box": [
+            1,
+            6,
+            28,
+            22
+          ],
+          "size_bytes": 637
+        },
+        {
+          "filename": "animal_snow_arctic_fox_idle_02.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_snow_arctic_fox_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "cf22fa9b734aca152f8f1a1f9e2e010831e376d813ee7e86115ecaff472162d7",
+          "opaque_colors": 27,
+          "bounding_box": [
+            1,
+            7,
+            28,
+            22
+          ],
+          "size_bytes": 598
+        },
+        {
+          "filename": "animal_snow_arctic_fox_walk_01.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_snow_arctic_fox_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "b487c10f456b1ec1ec4d3d8a7f56bdee677d3154238ac84b2699570342606bb5",
+          "opaque_colors": 29,
+          "bounding_box": [
+            1,
+            6,
+            28,
+            22
+          ],
+          "size_bytes": 630
+        },
+        {
+          "filename": "animal_snow_arctic_fox_walk_02.png",
+          "file_path": "assets/sprites/living_assets/terrestrial_wildlife/animal_snow_arctic_fox_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "6c285f8ad789dbf28de25652fe7acf40fe601fdba4314675ecd261bd434e8f21",
+          "opaque_colors": 29,
+          "bounding_box": [
+            1,
+            6,
+            28,
+            22
+          ],
+          "size_bytes": 627
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-025",
+      "entity_id": "fish_river_trout",
+      "name": "River Trout",
+      "entity_type": "aquatic_creature",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 6",
+      "sprite_dimensions": "24x24",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "swim"
+      ],
+      "frame_count": 2,
+      "files": [
+        {
+          "filename": "fish_river_trout_swim_01.png",
+          "file_path": "assets/sprites/living_assets/aquatic_creatures/fish_river_trout_swim_01.png",
+          "state": "swim",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "447e768b8ac4a591ecb9c62e83a9f2427a5a8c3b499191946b0cd12490c98da9",
+          "opaque_colors": 30,
+          "bounding_box": [
+            2,
+            6,
+            20,
+            17
+          ],
+          "size_bytes": 451
+        },
+        {
+          "filename": "fish_river_trout_swim_02.png",
+          "file_path": "assets/sprites/living_assets/aquatic_creatures/fish_river_trout_swim_02.png",
+          "state": "swim",
+          "frame_index": 2,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "fedc1e3d77ca8f23015f875fef6527f16c76124960e894205ab5dc3dc0c61c28",
+          "opaque_colors": 30,
+          "bounding_box": [
+            2,
+            6,
+            20,
+            17
+          ],
+          "size_bytes": 442
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-026",
+      "entity_id": "fish_sea_tuna",
+      "name": "Sea Tuna",
+      "entity_type": "aquatic_creature",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 6",
+      "sprite_dimensions": "24x24",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "swim"
+      ],
+      "frame_count": 2,
+      "files": [
+        {
+          "filename": "fish_sea_tuna_swim_01.png",
+          "file_path": "assets/sprites/living_assets/aquatic_creatures/fish_sea_tuna_swim_01.png",
+          "state": "swim",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "858f57ed7818cc24fb659012bb9eff4d57f792b1689155df5da1d3b2501b8f68",
+          "opaque_colors": 30,
+          "bounding_box": [
+            2,
+            6,
+            20,
+            17
+          ],
+          "size_bytes": 440
+        },
+        {
+          "filename": "fish_sea_tuna_swim_02.png",
+          "file_path": "assets/sprites/living_assets/aquatic_creatures/fish_sea_tuna_swim_02.png",
+          "state": "swim",
+          "frame_index": 2,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "be4e6355ea9feec5949471e2747ea2d3b62d209f38a2e6efb701c95913f5cfca",
+          "opaque_colors": 30,
+          "bounding_box": [
+            2,
+            6,
+            20,
+            17
+          ],
+          "size_bytes": 452
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-027",
+      "entity_id": "animal_coast_crab",
+      "name": "Coast Crab",
+      "entity_type": "aquatic_creature",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.3",
+      "sprite_dimensions": "16x16",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "scuttle"
+      ],
+      "frame_count": 3,
+      "files": [
+        {
+          "filename": "animal_coast_crab_idle_01.png",
+          "file_path": "assets/sprites/living_assets/aquatic_creatures/animal_coast_crab_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 16,
+          "height": 16,
+          "anchor": "bottom_center",
+          "sha256": "c826a61d5bb1e9617c2f1e846cec51fa07c34713d708197a3bc77bf19c636bf9",
+          "opaque_colors": 18,
+          "bounding_box": [
+            2,
+            5,
+            14,
+            15
+          ],
+          "size_bytes": 321
+        },
+        {
+          "filename": "animal_coast_crab_scuttle_01.png",
+          "file_path": "assets/sprites/living_assets/aquatic_creatures/animal_coast_crab_scuttle_01.png",
+          "state": "scuttle",
+          "frame_index": 1,
+          "width": 16,
+          "height": 16,
+          "anchor": "bottom_center",
+          "sha256": "465264cac0450d3ea0aec68140dbaaf8eda2ebb62bc7277b7f0f0939f84c9e1f",
+          "opaque_colors": 18,
+          "bounding_box": [
+            1,
+            5,
+            13,
+            15
+          ],
+          "size_bytes": 320
+        },
+        {
+          "filename": "animal_coast_crab_scuttle_02.png",
+          "file_path": "assets/sprites/living_assets/aquatic_creatures/animal_coast_crab_scuttle_02.png",
+          "state": "scuttle",
+          "frame_index": 2,
+          "width": 16,
+          "height": 16,
+          "anchor": "bottom_center",
+          "sha256": "613b58670907f0860629e3530b44abe2b9552ed9dbacf69469e98ca71997d123",
+          "opaque_colors": 18,
+          "bounding_box": [
+            3,
+            5,
+            15,
+            15
+          ],
+          "size_bytes": 315
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-028",
+      "entity_id": "animal_coast_sea_turtle",
+      "name": "Coast Sea Turtle",
+      "entity_type": "aquatic_creature",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.3",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "swim"
+      ],
+      "frame_count": 2,
+      "files": [
+        {
+          "filename": "animal_coast_sea_turtle_swim_01.png",
+          "file_path": "assets/sprites/living_assets/aquatic_creatures/animal_coast_sea_turtle_swim_01.png",
+          "state": "swim",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "3b957b9a3bd1b273e314fed6ded8df3c21a3e9ebb652e3baf46fef8af12ed0fb",
+          "opaque_colors": 25,
+          "bounding_box": [
+            6,
+            3,
+            29,
+            30
+          ],
+          "size_bytes": 664
+        },
+        {
+          "filename": "animal_coast_sea_turtle_swim_02.png",
+          "file_path": "assets/sprites/living_assets/aquatic_creatures/animal_coast_sea_turtle_swim_02.png",
+          "state": "swim",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "f2b689ce350c4529180493ee36e9cccfb8e6ecde98c8c2a96d8c63e178f9322c",
+          "opaque_colors": 24,
+          "bounding_box": [
+            6,
+            7,
+            29,
+            26
+          ],
+          "size_bytes": 602
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-029",
+      "entity_id": "fantasy_enchanted_spirit_fox",
+      "name": "Enchanted Spirit Fox",
+      "entity_type": "fantasy_creature",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.7",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk"
+      ],
+      "frame_count": 4,
+      "files": [
+        {
+          "filename": "fantasy_enchanted_spirit_fox_idle_01.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/fantasy_enchanted_spirit_fox_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "d19eca285dde43b02635021703cc20b3e86dbba50fe109f8962f8c071836c2f4",
+          "opaque_colors": 33,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 726
+        },
+        {
+          "filename": "fantasy_enchanted_spirit_fox_idle_02.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/fantasy_enchanted_spirit_fox_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "cafc40e40685f404636040a2fec52884533ec5ecc89605b368e4e5dd98b0af29",
+          "opaque_colors": 33,
+          "bounding_box": [
+            1,
+            10,
+            28,
+            30
+          ],
+          "size_bytes": 722
+        },
+        {
+          "filename": "fantasy_enchanted_spirit_fox_walk_01.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/fantasy_enchanted_spirit_fox_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "8f4da58c549f29957e30608559c868331434214267150e32171c60662201c0c5",
+          "opaque_colors": 34,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 726
+        },
+        {
+          "filename": "fantasy_enchanted_spirit_fox_walk_02.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/fantasy_enchanted_spirit_fox_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "a8cbdff39a72dc9f63b3343aea382df2d9b4258e180f53060f8275efcbbc912e",
+          "opaque_colors": 35,
+          "bounding_box": [
+            1,
+            9,
+            28,
+            30
+          ],
+          "size_bytes": 737
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-030",
+      "entity_id": "fantasy_enchanted_forest_wisp",
+      "name": "Enchanted Forest Wisp",
+      "entity_type": "fantasy_creature",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.7",
+      "sprite_dimensions": "24x24",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "float",
+        "pulse"
+      ],
+      "frame_count": 3,
+      "files": [
+        {
+          "filename": "fantasy_enchanted_forest_wisp_float_01.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/fantasy_enchanted_forest_wisp_float_01.png",
+          "state": "float",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "36d0d3e211c02c49dbe6c4d57de7ba17debce9790544d6bbe0c38a483cf79b9e",
+          "opaque_colors": 19,
+          "bounding_box": [
+            7,
+            5,
+            18,
+            21
+          ],
+          "size_bytes": 386
+        },
+        {
+          "filename": "fantasy_enchanted_forest_wisp_float_02.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/fantasy_enchanted_forest_wisp_float_02.png",
+          "state": "float",
+          "frame_index": 2,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "217d60f9058090d107db2f5b8a218c24ad1f0f6c291952f5ac45fe0939d86e70",
+          "opaque_colors": 20,
+          "bounding_box": [
+            7,
+            7,
+            18,
+            21
+          ],
+          "size_bytes": 394
+        },
+        {
+          "filename": "fantasy_enchanted_forest_wisp_pulse_01.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/fantasy_enchanted_forest_wisp_pulse_01.png",
+          "state": "pulse",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "43bb9b3a60e6cdc1610d88528b39e7ac7a101b92536bb832f8ea6fdbdbbf87e6",
+          "opaque_colors": 19,
+          "bounding_box": [
+            5,
+            4,
+            20,
+            21
+          ],
+          "size_bytes": 434
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-031",
+      "entity_id": "fantasy_enchanted_mushroom_sprite",
+      "name": "Enchanted Mushroom Sprite",
+      "entity_type": "fantasy_creature",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.7",
+      "sprite_dimensions": "24x24",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "hop"
+      ],
+      "frame_count": 4,
+      "files": [
+        {
+          "filename": "fantasy_enchanted_mushroom_sprite_idle_01.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/fantasy_enchanted_mushroom_sprite_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "8e305f1fc3c0db39028603358ca51769a27bf328ae1365b0d28d7c572742b71e",
+          "opaque_colors": 15,
+          "bounding_box": [
+            4,
+            5,
+            21,
+            22
+          ],
+          "size_bytes": 392
+        },
+        {
+          "filename": "fantasy_enchanted_mushroom_sprite_idle_02.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/fantasy_enchanted_mushroom_sprite_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "9401474ee65f3038bdfd697ee3dfbaae64e088822df65d83cb8cac336d3b60f5",
+          "opaque_colors": 15,
+          "bounding_box": [
+            4,
+            6,
+            21,
+            23
+          ],
+          "size_bytes": 393
+        },
+        {
+          "filename": "fantasy_enchanted_mushroom_sprite_hop_01.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/fantasy_enchanted_mushroom_sprite_hop_01.png",
+          "state": "hop",
+          "frame_index": 1,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "0cb26398172a52ef678139205872d9933f63055437d3f9ff88566249754a1591",
+          "opaque_colors": 15,
+          "bounding_box": [
+            4,
+            2,
+            21,
+            19
+          ],
+          "size_bytes": 392
+        },
+        {
+          "filename": "fantasy_enchanted_mushroom_sprite_hop_02.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/fantasy_enchanted_mushroom_sprite_hop_02.png",
+          "state": "hop",
+          "frame_index": 2,
+          "width": 24,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "8a5d5375d1332b6e23e91d88e9705eed4a227799bfd52a3c0eadb532971f6a66",
+          "opaque_colors": 15,
+          "bounding_box": [
+            4,
+            4,
+            21,
+            21
+          ],
+          "size_bytes": 393
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-032",
+      "entity_id": "creature_volcanic_fire_salamander",
+      "name": "Volcanic Fire Salamander",
+      "entity_type": "fantasy_creature",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 7.8",
+      "sprite_dimensions": "32x24",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk"
+      ],
+      "frame_count": 4,
+      "files": [
+        {
+          "filename": "creature_volcanic_fire_salamander_idle_01.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/creature_volcanic_fire_salamander_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "968bc13bbc9262bd862e825d82f4cf2bca04c42471706cd687ab4daf018d3877",
+          "opaque_colors": 23,
+          "bounding_box": [
+            1,
+            10,
+            29,
+            21
+          ],
+          "size_bytes": 523
+        },
+        {
+          "filename": "creature_volcanic_fire_salamander_idle_02.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/creature_volcanic_fire_salamander_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "5d96dad9a575f97697b67e12cb027947e522abe68d5db492506a6706bdf9081c",
+          "opaque_colors": 22,
+          "bounding_box": [
+            1,
+            11,
+            29,
+            21
+          ],
+          "size_bytes": 522
+        },
+        {
+          "filename": "creature_volcanic_fire_salamander_walk_01.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/creature_volcanic_fire_salamander_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "497d22ba73dfd073628bf9414717e14cbf64fd6bcd1f3cf340c78f7c9c28af28",
+          "opaque_colors": 24,
+          "bounding_box": [
+            1,
+            10,
+            29,
+            21
+          ],
+          "size_bytes": 525
+        },
+        {
+          "filename": "creature_volcanic_fire_salamander_walk_02.png",
+          "file_path": "assets/sprites/living_assets/fantasy_creatures/creature_volcanic_fire_salamander_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 24,
+          "anchor": "bottom_center",
+          "sha256": "5d076b2577e25ffb2e94be44e377954f168e3b8ead9499fd99389ce87dcdf9d6",
+          "opaque_colors": 23,
+          "bounding_box": [
+            1,
+            11,
+            29,
+            21
+          ],
+          "size_bytes": 526
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-033",
+      "entity_id": "monster_slime",
+      "name": "Slime",
+      "entity_type": "hostile_monster",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.1",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "hop",
+        "attack",
+        "defeat"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "monster_slime_idle_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_slime_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "b1796557ef59b5ee0d8e57da413a447344b7465ce6aafff7fad7ea641f2a7d85",
+          "opaque_colors": 10,
+          "bounding_box": [
+            8,
+            15,
+            25,
+            30
+          ],
+          "size_bytes": 340
+        },
+        {
+          "filename": "monster_slime_idle_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_slime_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "4574b6b492109e32fa44fa6a91b64b21c733989d15f024c189558ffa6c49e493",
+          "opaque_colors": 12,
+          "bounding_box": [
+            7,
+            17,
+            26,
+            30
+          ],
+          "size_bytes": 348
+        },
+        {
+          "filename": "monster_slime_hop_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_slime_hop_01.png",
+          "state": "hop",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "f5b34aa455d6db4b5ce290bc20b59308665d1ee18d5c4ffc37c7ebf79b0a5ba7",
+          "opaque_colors": 10,
+          "bounding_box": [
+            8,
+            11,
+            25,
+            26
+          ],
+          "size_bytes": 350
+        },
+        {
+          "filename": "monster_slime_hop_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_slime_hop_02.png",
+          "state": "hop",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "55881cb1db4670321d3334bad275f0506f72ca4408912f1beb32480965dae626",
+          "opaque_colors": 12,
+          "bounding_box": [
+            7,
+            15,
+            26,
+            28
+          ],
+          "size_bytes": 348
+        },
+        {
+          "filename": "monster_slime_attack_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_slime_attack_01.png",
+          "state": "attack",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "09a9fc942da535a82e50dcbb29b8b5cd2e5ceaf74a929c41e0d933d165ef1613",
+          "opaque_colors": 12,
+          "bounding_box": [
+            9,
+            16,
+            28,
+            31
+          ],
+          "size_bytes": 366
+        },
+        {
+          "filename": "monster_slime_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_slime_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "290880febc4a45f820166580c5ec18993a42938bf217ec48191dfc24db8dddeb",
+          "opaque_colors": 9,
+          "bounding_box": [
+            5,
+            23,
+            28,
+            31
+          ],
+          "size_bytes": 255
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-034",
+      "entity_id": "monster_goblin",
+      "name": "Goblin",
+      "entity_type": "hostile_monster",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.1",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk",
+        "attack",
+        "defeat"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "monster_goblin_idle_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_goblin_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "3441f79de0b2049683db7aa60605d4801199a073eba5c82ee83abaee9e6bb337",
+          "opaque_colors": 27,
+          "bounding_box": [
+            7,
+            8,
+            25,
+            30
+          ],
+          "size_bytes": 503
+        },
+        {
+          "filename": "monster_goblin_idle_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_goblin_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "37c74ad8654dfa2f103789434511ad885f3edc6c01327bfc57738cf563da779a",
+          "opaque_colors": 27,
+          "bounding_box": [
+            7,
+            9,
+            25,
+            30
+          ],
+          "size_bytes": 503
+        },
+        {
+          "filename": "monster_goblin_walk_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_goblin_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "a4f1b21822c47dc4bee75eae4c7fed8399e72d71b81ff7b4eb0e321d708ccd4c",
+          "opaque_colors": 27,
+          "bounding_box": [
+            7,
+            8,
+            25,
+            31
+          ],
+          "size_bytes": 531
+        },
+        {
+          "filename": "monster_goblin_walk_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_goblin_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "0b8f90d2735f864b1cf649e2f531d3e09b840d4424ea973ffc2c3c139d477cb3",
+          "opaque_colors": 27,
+          "bounding_box": [
+            7,
+            9,
+            25,
+            31
+          ],
+          "size_bytes": 509
+        },
+        {
+          "filename": "monster_goblin_attack_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_goblin_attack_01.png",
+          "state": "attack",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "d9b08f54990d4235c00e40e875f1f539f6018fc3e2a61c8d3dd21564ebde24a0",
+          "opaque_colors": 26,
+          "bounding_box": [
+            7,
+            8,
+            30,
+            30
+          ],
+          "size_bytes": 504
+        },
+        {
+          "filename": "monster_goblin_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_goblin_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "2064517d720a979ba0336706a903bd50a552807ca3bf39dc5bee63ecc325263b",
+          "opaque_colors": 15,
+          "bounding_box": [
+            6,
+            22,
+            27,
+            31
+          ],
+          "size_bytes": 305
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-035",
+      "entity_id": "monster_skeleton",
+      "name": "Skeleton",
+      "entity_type": "hostile_monster",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.1",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk",
+        "attack",
+        "defeat"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "monster_skeleton_idle_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_skeleton_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "435e18530d42f53d3e34abca3d1a77d1f6453147bced241237f83c6989f521c1",
+          "opaque_colors": 17,
+          "bounding_box": [
+            11,
+            6,
+            25,
+            30
+          ],
+          "size_bytes": 421
+        },
+        {
+          "filename": "monster_skeleton_idle_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_skeleton_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "d0bf3950338fdb5bedb3a06c576748cb7c6b482d9b2de11cc38ffa253c329df5",
+          "opaque_colors": 17,
+          "bounding_box": [
+            11,
+            7,
+            25,
+            30
+          ],
+          "size_bytes": 418
+        },
+        {
+          "filename": "monster_skeleton_walk_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_skeleton_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "fa91d8feaf5cfa72cb7ed7a24f22bf43d2e7e3896ef050fd2560ab319dacbb95",
+          "opaque_colors": 17,
+          "bounding_box": [
+            11,
+            6,
+            25,
+            31
+          ],
+          "size_bytes": 470
+        },
+        {
+          "filename": "monster_skeleton_walk_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_skeleton_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "9f0a6cfdbd10f11e221fd73caec82eeefeeb36336dcc7bd254b664ddcb0fe57d",
+          "opaque_colors": 17,
+          "bounding_box": [
+            11,
+            7,
+            25,
+            31
+          ],
+          "size_bytes": 431
+        },
+        {
+          "filename": "monster_skeleton_attack_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_skeleton_attack_01.png",
+          "state": "attack",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "0b9167e1110b60d9d0c609ed31ded0e0b5f5619159472cedb537f625bc47de3b",
+          "opaque_colors": 18,
+          "bounding_box": [
+            11,
+            6,
+            30,
+            30
+          ],
+          "size_bytes": 428
+        },
+        {
+          "filename": "monster_skeleton_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_skeleton_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "35a17ab3ef7b17ed3d7c952210c78eb86221cb49476e8fe98c305af450d2cbb2",
+          "opaque_colors": 15,
+          "bounding_box": [
+            8,
+            22,
+            26,
+            31
+          ],
+          "size_bytes": 320
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-036",
+      "entity_id": "monster_spider",
+      "name": "Cave / Swamp Spider",
+      "entity_type": "hostile_monster",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.1",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk",
+        "attack",
+        "defeat"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "monster_spider_idle_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_spider_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "a3244403be934f4c1bb4bde634bc5de118b3df79efe02d333bf343e829289609",
+          "opaque_colors": 19,
+          "bounding_box": [
+            5,
+            10,
+            27,
+            27
+          ],
+          "size_bytes": 444
+        },
+        {
+          "filename": "monster_spider_idle_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_spider_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "b2c38ef8f5047a59443b8d8e466d9135018eae7e163dc54cc1fb16bdca318f8d",
+          "opaque_colors": 19,
+          "bounding_box": [
+            5,
+            11,
+            27,
+            27
+          ],
+          "size_bytes": 450
+        },
+        {
+          "filename": "monster_spider_walk_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_spider_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "40a2cbc583d50cb4b3dbbfab12fe2a1d16ca4f6908b704c17d9b930165b873f0",
+          "opaque_colors": 20,
+          "bounding_box": [
+            5,
+            10,
+            27,
+            28
+          ],
+          "size_bytes": 476
+        },
+        {
+          "filename": "monster_spider_walk_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_spider_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "689c1ae44b7965cdd0239fb7557cb0471f94d52abf3a5a76b6b74bc24af0f120",
+          "opaque_colors": 20,
+          "bounding_box": [
+            5,
+            11,
+            27,
+            28
+          ],
+          "size_bytes": 463
+        },
+        {
+          "filename": "monster_spider_attack_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_spider_attack_01.png",
+          "state": "attack",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "12badd1cbcc1d30ab0a5038d4c43d4c278f8809c22467211cf7bbb7737eb8c2b",
+          "opaque_colors": 19,
+          "bounding_box": [
+            5,
+            10,
+            27,
+            28
+          ],
+          "size_bytes": 482
+        },
+        {
+          "filename": "monster_spider_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_spider_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "c06431bc42a043901501e01c8adbf688be3af00b5ecc977291717a75abe77c06",
+          "opaque_colors": 9,
+          "bounding_box": [
+            7,
+            20,
+            27,
+            30
+          ],
+          "size_bytes": 270
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-037",
+      "entity_id": "monster_swamp_creature",
+      "name": "Bog Lurker",
+      "entity_type": "hostile_monster",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.1",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk",
+        "attack",
+        "defeat"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "monster_swamp_creature_idle_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_swamp_creature_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "e1d05a847c17cb0f0e561ef44567307d9eb683efa3028e899a8713bd5ef893b5",
+          "opaque_colors": 19,
+          "bounding_box": [
+            5,
+            10,
+            27,
+            30
+          ],
+          "size_bytes": 486
+        },
+        {
+          "filename": "monster_swamp_creature_idle_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_swamp_creature_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "f57547431f5523d5fadbb8978338afd4fa5e2e65a9097cc8f7e1040e765bba09",
+          "opaque_colors": 18,
+          "bounding_box": [
+            5,
+            11,
+            27,
+            30
+          ],
+          "size_bytes": 474
+        },
+        {
+          "filename": "monster_swamp_creature_walk_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_swamp_creature_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "3ab606d56d94b026b1619c763a7c6e6d802872f96ba9f53542fbfe7c5d216905",
+          "opaque_colors": 19,
+          "bounding_box": [
+            5,
+            10,
+            27,
+            31
+          ],
+          "size_bytes": 470
+        },
+        {
+          "filename": "monster_swamp_creature_walk_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_swamp_creature_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "0ee70afb86203a310da654775a6056395871bdf6cdafb08f398209b070f69524",
+          "opaque_colors": 19,
+          "bounding_box": [
+            5,
+            11,
+            27,
+            31
+          ],
+          "size_bytes": 470
+        },
+        {
+          "filename": "monster_swamp_creature_attack_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_swamp_creature_attack_01.png",
+          "state": "attack",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "6f5c396f6c30ec5644d479ebad4ca38ca94efa871cabaa0d1c57dfd7989bd038",
+          "opaque_colors": 18,
+          "bounding_box": [
+            5,
+            10,
+            27,
+            30
+          ],
+          "size_bytes": 464
+        },
+        {
+          "filename": "monster_swamp_creature_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_swamp_creature_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "c860f1d8d9f47e8ad587356592b8e35bd6d7018cf1e35223fdcd0e450cfc483d",
+          "opaque_colors": 8,
+          "bounding_box": [
+            5,
+            22,
+            28,
+            31
+          ],
+          "size_bytes": 239
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-038",
+      "entity_id": "monster_desert_stalker",
+      "name": "Sand Stalker",
+      "entity_type": "hostile_monster",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.1",
+      "sprite_dimensions": "32x32",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk",
+        "attack",
+        "defeat"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "monster_desert_stalker_idle_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_desert_stalker_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "c99babef2258ec9b2870c683dd0bcfe11e59948a8e78690eb0464045ee78ae0a",
+          "opaque_colors": 13,
+          "bounding_box": [
+            7,
+            7,
+            28,
+            29
+          ],
+          "size_bytes": 411
+        },
+        {
+          "filename": "monster_desert_stalker_idle_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_desert_stalker_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "6bb9aeb02b4ed9a870d1b28007a2b9a33e78d4c158d079596b26fb44bd1f6caf",
+          "opaque_colors": 13,
+          "bounding_box": [
+            7,
+            8,
+            28,
+            29
+          ],
+          "size_bytes": 409
+        },
+        {
+          "filename": "monster_desert_stalker_walk_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_desert_stalker_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "2b1bd9c80b0474806bb0d3ccb644f1e60103bf323a467f3ab12c7b2ae7f84b81",
+          "opaque_colors": 13,
+          "bounding_box": [
+            7,
+            7,
+            28,
+            29
+          ],
+          "size_bytes": 413
+        },
+        {
+          "filename": "monster_desert_stalker_walk_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_desert_stalker_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "d7e73d67abc52f799d8c113b98bf197bfea3a986557c088d909176c8b6378855",
+          "opaque_colors": 12,
+          "bounding_box": [
+            7,
+            8,
+            28,
+            29
+          ],
+          "size_bytes": 405
+        },
+        {
+          "filename": "monster_desert_stalker_attack_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_desert_stalker_attack_01.png",
+          "state": "attack",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "dd77431fe04dc16dee46d7871317a2181e8a69380ef0069c7f61b73e8f77ec4e",
+          "opaque_colors": 13,
+          "bounding_box": [
+            7,
+            7,
+            28,
+            29
+          ],
+          "size_bytes": 459
+        },
+        {
+          "filename": "monster_desert_stalker_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_desert_stalker_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 32,
+          "height": 32,
+          "anchor": "bottom_center",
+          "sha256": "e311439956ffff85c36a6ea8234725bbdcf22a817b87be436ed9dd01ddbf62d7",
+          "opaque_colors": 8,
+          "bounding_box": [
+            6,
+            22,
+            27,
+            31
+          ],
+          "size_bytes": 255
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-039",
+      "entity_id": "monster_volcanic_golem",
+      "name": "Magma Golem",
+      "entity_type": "hostile_monster",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.1",
+      "sprite_dimensions": "48x48",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "walk",
+        "attack",
+        "defeat"
+      ],
+      "frame_count": 6,
+      "files": [
+        {
+          "filename": "monster_volcanic_golem_idle_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_volcanic_golem_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "bottom_center",
+          "sha256": "320ba5634027f50d4b0cabaf0d7dfa002ce757327e6dc568f8830a2c626cbbab",
+          "opaque_colors": 21,
+          "bounding_box": [
+            5,
+            7,
+            43,
+            45
+          ],
+          "size_bytes": 689
+        },
+        {
+          "filename": "monster_volcanic_golem_idle_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_volcanic_golem_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 48,
+          "height": 48,
+          "anchor": "bottom_center",
+          "sha256": "9cecfbe8dc41581143e2ba765b49736faba16551aff7e06aeea26d83215c9b41",
+          "opaque_colors": 21,
+          "bounding_box": [
+            5,
+            8,
+            43,
+            45
+          ],
+          "size_bytes": 683
+        },
+        {
+          "filename": "monster_volcanic_golem_walk_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_volcanic_golem_walk_01.png",
+          "state": "walk",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "bottom_center",
+          "sha256": "258a943ee6a1bac02acd65b711127edce07dcfc68cbd79dff564913de485d2fc",
+          "opaque_colors": 21,
+          "bounding_box": [
+            5,
+            7,
+            43,
+            47
+          ],
+          "size_bytes": 692
+        },
+        {
+          "filename": "monster_volcanic_golem_walk_02.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_volcanic_golem_walk_02.png",
+          "state": "walk",
+          "frame_index": 2,
+          "width": 48,
+          "height": 48,
+          "anchor": "bottom_center",
+          "sha256": "0549d34f97dfb97146977e46275f5eb047dec88659d9694679a7579393fdb738",
+          "opaque_colors": 20,
+          "bounding_box": [
+            5,
+            8,
+            43,
+            47
+          ],
+          "size_bytes": 696
+        },
+        {
+          "filename": "monster_volcanic_golem_attack_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_volcanic_golem_attack_01.png",
+          "state": "attack",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "bottom_center",
+          "sha256": "d1be536d9dbb7219d1152291db4ac6365d71f5336aff3b9f9caa2062a41b6d4d",
+          "opaque_colors": 20,
+          "bounding_box": [
+            5,
+            7,
+            43,
+            45
+          ],
+          "size_bytes": 651
+        },
+        {
+          "filename": "monster_volcanic_golem_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/hostile_monsters/monster_volcanic_golem_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 48,
+          "height": 48,
+          "anchor": "bottom_center",
+          "sha256": "39b052af297ebba9c88e09640dd8cf8a27094bab5228903a5281b85da0214aff",
+          "opaque_colors": 8,
+          "bounding_box": [
+            7,
+            34,
+            42,
+            47
+          ],
+          "size_bytes": 336
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-040",
+      "entity_id": "boss_swamp_mire_hydra",
+      "name": "Vilemaw, Mire Hydra (Swamp Boss)",
+      "entity_type": "boss",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.3",
+      "sprite_dimensions": "64x64",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "attack_p1",
+        "attack_p2",
+        "defeat"
+      ],
+      "frame_count": 5,
+      "files": [
+        {
+          "filename": "boss_swamp_mire_hydra_idle_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_swamp_mire_hydra_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "04d7ec1e4c203e19982dc5e1a51904faa0fd26fd70631981ef3f47de5b02da56",
+          "opaque_colors": 15,
+          "bounding_box": [
+            9,
+            9,
+            56,
+            59
+          ],
+          "size_bytes": 1248
+        },
+        {
+          "filename": "boss_swamp_mire_hydra_idle_02.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_swamp_mire_hydra_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "8d969de749051ab50456ab55cb0c31d36de5e091eb6b034fa5840d2dfb319113",
+          "opaque_colors": 15,
+          "bounding_box": [
+            9,
+            11,
+            56,
+            59
+          ],
+          "size_bytes": 1166
+        },
+        {
+          "filename": "boss_swamp_mire_hydra_attack_p1_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_swamp_mire_hydra_attack_p1_01.png",
+          "state": "attack_p1",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "792b67ebe5460a2b95ccee1c1e4894640ce959a134846af1bc470bb310d38493",
+          "opaque_colors": 26,
+          "bounding_box": [
+            5,
+            13,
+            60,
+            59
+          ],
+          "size_bytes": 1359
+        },
+        {
+          "filename": "boss_swamp_mire_hydra_attack_p2_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_swamp_mire_hydra_attack_p2_01.png",
+          "state": "attack_p2",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "4dd4ff3c50faca3b81a64cc81cda517c8341800d03240669419cde6faa1ec658",
+          "opaque_colors": 27,
+          "bounding_box": [
+            7,
+            5,
+            58,
+            59
+          ],
+          "size_bytes": 1528
+        },
+        {
+          "filename": "boss_swamp_mire_hydra_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_swamp_mire_hydra_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "9f8d2e524492cfe8bf9169cccca76089bdc73d5194330020f518a3b30347377a",
+          "opaque_colors": 15,
+          "bounding_box": [
+            9,
+            45,
+            56,
+            62
+          ],
+          "size_bytes": 523
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-041",
+      "entity_id": "boss_desert_sand_titan",
+      "name": "Khamsin, Sandstone Colossus (Desert Boss)",
+      "entity_type": "boss",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.3",
+      "sprite_dimensions": "64x64",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "attack_p1",
+        "attack_p2",
+        "defeat"
+      ],
+      "frame_count": 5,
+      "files": [
+        {
+          "filename": "boss_desert_sand_titan_idle_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_desert_sand_titan_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "3e22b92978c009076b72b4be696e62b90e709b970e18deef7ac36846e2139046",
+          "opaque_colors": 16,
+          "bounding_box": [
+            4,
+            7,
+            60,
+            61
+          ],
+          "size_bytes": 589
+        },
+        {
+          "filename": "boss_desert_sand_titan_idle_02.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_desert_sand_titan_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "89879860f97ee81a2d5762cd114cee6e3f0b4bb42c457f514d1d3d1409b23b5b",
+          "opaque_colors": 16,
+          "bounding_box": [
+            4,
+            9,
+            60,
+            61
+          ],
+          "size_bytes": 586
+        },
+        {
+          "filename": "boss_desert_sand_titan_attack_p1_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_desert_sand_titan_attack_p1_01.png",
+          "state": "attack_p1",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "c0bb9c472cc91105992581527767967dad7a7448f0cfb68e228cce40b8ad0cd2",
+          "opaque_colors": 16,
+          "bounding_box": [
+            4,
+            7,
+            60,
+            61
+          ],
+          "size_bytes": 578
+        },
+        {
+          "filename": "boss_desert_sand_titan_attack_p2_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_desert_sand_titan_attack_p2_01.png",
+          "state": "attack_p2",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "67ecd552d3b25f770e53df56bda8e8021b7e7e6a3dc8060789edc52c5e282427",
+          "opaque_colors": 27,
+          "bounding_box": [
+            4,
+            7,
+            60,
+            62
+          ],
+          "size_bytes": 765
+        },
+        {
+          "filename": "boss_desert_sand_titan_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_desert_sand_titan_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "d3806880c50f08a46dddc0dcf457c669a02ef4719e9aa7ded246db842c1cd871",
+          "opaque_colors": 9,
+          "bounding_box": [
+            9,
+            47,
+            56,
+            62
+          ],
+          "size_bytes": 413
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-042",
+      "entity_id": "boss_snow_frost_monarch",
+      "name": "Boreal, Frost Monarch (Snowfield Boss)",
+      "entity_type": "boss",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.3",
+      "sprite_dimensions": "64x64",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "attack_p1",
+        "attack_p2",
+        "defeat"
+      ],
+      "frame_count": 5,
+      "files": [
+        {
+          "filename": "boss_snow_frost_monarch_idle_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_snow_frost_monarch_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "347f34b8eae044206bd54b22f0c294249240474603173a928f57e0fc60ece9e3",
+          "opaque_colors": 17,
+          "bounding_box": [
+            15,
+            4,
+            50,
+            60
+          ],
+          "size_bytes": 821
+        },
+        {
+          "filename": "boss_snow_frost_monarch_idle_02.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_snow_frost_monarch_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "672a1a61fda1c2b3655369115dbc01f02e9f2e9baeee28c27cc76630ffdd6acd",
+          "opaque_colors": 17,
+          "bounding_box": [
+            15,
+            6,
+            50,
+            62
+          ],
+          "size_bytes": 821
+        },
+        {
+          "filename": "boss_snow_frost_monarch_attack_p1_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_snow_frost_monarch_attack_p1_01.png",
+          "state": "attack_p1",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "4b92cd73113f5540b6e02faa1dd7587e7c3f32f14fe791b5420202df5ca27e18",
+          "opaque_colors": 21,
+          "bounding_box": [
+            15,
+            4,
+            53,
+            60
+          ],
+          "size_bytes": 900
+        },
+        {
+          "filename": "boss_snow_frost_monarch_attack_p2_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_snow_frost_monarch_attack_p2_01.png",
+          "state": "attack_p2",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "df4a76d17400c01732b8a6b08f95f8aed94c6177efeda4df80b0044548069841",
+          "opaque_colors": 23,
+          "bounding_box": [
+            4,
+            4,
+            61,
+            60
+          ],
+          "size_bytes": 1169
+        },
+        {
+          "filename": "boss_snow_frost_monarch_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_snow_frost_monarch_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "3dd48955442d08f9aea3d8a1e51a5ca08dde70b7fb0da3919f113ada6acb1c11",
+          "opaque_colors": 8,
+          "bounding_box": [
+            11,
+            48,
+            54,
+            61
+          ],
+          "size_bytes": 373
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-043",
+      "entity_id": "boss_enchanted_thorn_weaver",
+      "name": "Sylphira, Thorn Weaver (Enchanted Forest Boss)",
+      "entity_type": "boss",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.3",
+      "sprite_dimensions": "64x64",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "attack_p1",
+        "attack_p2",
+        "defeat"
+      ],
+      "frame_count": 5,
+      "files": [
+        {
+          "filename": "boss_enchanted_thorn_weaver_idle_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_enchanted_thorn_weaver_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "51054f34ad74225cbf8041a9d689d090b403f6b1c53ed50edbc0e4c03ba0a698",
+          "opaque_colors": 28,
+          "bounding_box": [
+            5,
+            9,
+            60,
+            60
+          ],
+          "size_bytes": 1058
+        },
+        {
+          "filename": "boss_enchanted_thorn_weaver_idle_02.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_enchanted_thorn_weaver_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "80fb5d5c61423f2777f38f0c6486382028a14f861f55fb72fa6eb7610aa8fc0f",
+          "opaque_colors": 28,
+          "bounding_box": [
+            5,
+            11,
+            60,
+            60
+          ],
+          "size_bytes": 1059
+        },
+        {
+          "filename": "boss_enchanted_thorn_weaver_attack_p1_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_enchanted_thorn_weaver_attack_p1_01.png",
+          "state": "attack_p1",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "ed822c2d96b06c38b787436a482bd7343a925ab76a02dc67944dc31ef25c7d2e",
+          "opaque_colors": 35,
+          "bounding_box": [
+            5,
+            9,
+            60,
+            60
+          ],
+          "size_bytes": 1303
+        },
+        {
+          "filename": "boss_enchanted_thorn_weaver_attack_p2_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_enchanted_thorn_weaver_attack_p2_01.png",
+          "state": "attack_p2",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "532ae970aa4bbe15d2b01f5020fe8635b2c58410d6a91dd5fd31fd0e8e3294f2",
+          "opaque_colors": 33,
+          "bounding_box": [
+            5,
+            5,
+            60,
+            60
+          ],
+          "size_bytes": 1242
+        },
+        {
+          "filename": "boss_enchanted_thorn_weaver_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_enchanted_thorn_weaver_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "c6cda1d52d4c763ff41d745e4879188db9d95a456bddc11e893e606ec895ec80",
+          "opaque_colors": 8,
+          "bounding_box": [
+            11,
+            48,
+            54,
+            61
+          ],
+          "size_bytes": 363
+        }
+      ],
+      "approval_status": "approved"
+    },
+    {
+      "asset_id": "CT-LV-044",
+      "entity_id": "boss_volcanic_magma_wyrm",
+      "name": "Pyroth, Magma Wyrm (Volcanic Boss)",
+      "entity_type": "boss",
+      "source_reference": "CRAFTORIA-WILDLIFE-AND-CREATURE-CATALOG.md Section 8.3",
+      "sprite_dimensions": "64x64",
+      "has_portrait": false,
+      "portrait_dimensions": null,
+      "animation_states": [
+        "idle",
+        "attack_p1",
+        "attack_p2",
+        "defeat"
+      ],
+      "frame_count": 5,
+      "files": [
+        {
+          "filename": "boss_volcanic_magma_wyrm_idle_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_volcanic_magma_wyrm_idle_01.png",
+          "state": "idle",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "58cad35fb250808f347a701d4c2c9a6510cb3a5838968792ff6ba877f9ea7ae5",
+          "opaque_colors": 14,
+          "bounding_box": [
+            8,
+            8,
+            56,
+            60
+          ],
+          "size_bytes": 1081
+        },
+        {
+          "filename": "boss_volcanic_magma_wyrm_idle_02.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_volcanic_magma_wyrm_idle_02.png",
+          "state": "idle",
+          "frame_index": 2,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "03e3175edce751efb2fa4ce395d2a13dd6ae962179d249c2eb2a15427847cafe",
+          "opaque_colors": 14,
+          "bounding_box": [
+            8,
+            10,
+            56,
+            60
+          ],
+          "size_bytes": 1062
+        },
+        {
+          "filename": "boss_volcanic_magma_wyrm_attack_p1_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_volcanic_magma_wyrm_attack_p1_01.png",
+          "state": "attack_p1",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "1d5253dcef73594802a90c9ac25373905d6ac9fbd9713aabd3ef29872d281d11",
+          "opaque_colors": 16,
+          "bounding_box": [
+            3,
+            8,
+            56,
+            60
+          ],
+          "size_bytes": 1211
+        },
+        {
+          "filename": "boss_volcanic_magma_wyrm_attack_p2_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_volcanic_magma_wyrm_attack_p2_01.png",
+          "state": "attack_p2",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "e9e3816d2e2deaf7b227137113d6054792b1ae22a012f4b4f71728a5817ec312",
+          "opaque_colors": 14,
+          "bounding_box": [
+            8,
+            8,
+            56,
+            61
+          ],
+          "size_bytes": 1152
+        },
+        {
+          "filename": "boss_volcanic_magma_wyrm_defeat_01.png",
+          "file_path": "assets/sprites/living_assets/bosses/boss_volcanic_magma_wyrm_defeat_01.png",
+          "state": "defeat",
+          "frame_index": 1,
+          "width": 64,
+          "height": 64,
+          "anchor": "bottom_center",
+          "sha256": "152eda8486df6bff15473e484a0a929a46f374c8fbc942aa1a62e2a86d2a9797",
+          "opaque_colors": 9,
+          "bounding_box": [
+            7,
+            47,
+            58,
+            62
+          ],
+          "size_bytes": 383
+        }
+      ],
+      "approval_status": "approved"
+    }
+  ],
+  "qc_summary": {
+    "verified_entities": 44,
+    "verified_png_files": 210,
+    "unique_sha256_files": 210,
+    "min_opaque_colors_across_all_frames": 8,
+    "orphan_files_total": 0,
+    "status": "approved"
+  }
+}

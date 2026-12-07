@@ -1,0 +1,600 @@
+{
+  "project": "CrafToria",
+  "category": "08-world-props-and-decorations",
+  "version": "2.0.0",
+  "base_tile_size": "32x32",
+  "perspective": "2D top-down / 3/4",
+  "lighting": "upper-left, no cast shadows",
+  "texture_filtering": "nearest-neighbor",
+  "total_assets": 29,
+  "assets": [
+    {
+      "asset_id": "CT-WP-001",
+      "asset_name": "Crossroads Dual Signpost",
+      "category": "world_props_and_decorations",
+      "prop_type": "signposts",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "prop-crossroads-signpost.png",
+      "file_path": "assets/sprites/world/world_props/signposts/prop-crossroads-signpost.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Dual-arrow wooden town and biome crossroads direction signpost",
+      "sha256": "62c1a0a59878918c",
+      "palette_colors": 21
+    },
+    {
+      "asset_id": "CT-WP-002",
+      "asset_name": "Village Outdoor Notice Board",
+      "category": "world_props_and_decorations",
+      "prop_type": "signposts",
+      "dimensions": "48x48",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 44
+      },
+      "filename": "prop-village-notice-board.png",
+      "file_path": "assets/sprites/world/world_props/signposts/prop-village-notice-board.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Roofed outdoor Village/Hub bulletin board with pinned flyers",
+      "sha256": "7ac52ffc7f9da7d8",
+      "palette_colors": 25
+    },
+    {
+      "asset_id": "CT-WP-003",
+      "asset_name": "Biome Region Boundary Plaque",
+      "category": "world_props_and_decorations",
+      "prop_type": "signposts",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "prop-biome-gate-plaque.png",
+      "file_path": "assets/sprites/world/world_props/signposts/prop-biome-gate-plaque.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Carved stone boundary marker with engraved brass plaque",
+      "sha256": "06fd2d3ad6d5c993",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-WP-004",
+      "asset_name": "Town Wrought-Iron Railing (H)",
+      "category": "world_props_and_decorations",
+      "prop_type": "boundaries",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "prop-iron-railing-h.png",
+      "file_path": "assets/sprites/world/world_props/boundaries/prop-iron-railing-h.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Decorative wrought-iron Town plaza railing with gold finials",
+      "sha256": "423e7237af4918b9",
+      "palette_colors": 8
+    },
+    {
+      "asset_id": "CT-WP-005",
+      "asset_name": "Market Rope Stanchion (H)",
+      "category": "world_props_and_decorations",
+      "prop_type": "boundaries",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "prop-rope-stanchion-h.png",
+      "file_path": "assets/sprites/world/world_props/boundaries/prop-rope-stanchion-h.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Timber stanchion posts linked by draped hemp rope",
+      "sha256": "7c824e0c801ec4df",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-WP-006",
+      "asset_name": "Cobblestone Plaza Bollard",
+      "category": "world_props_and_decorations",
+      "prop_type": "boundaries",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "prop-stone-bollard.png",
+      "file_path": "assets/sprites/world/world_props/boundaries/prop-stone-bollard.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Carved stone street bollard with iron hitching ring",
+      "sha256": "e88bffa1fa3e807e",
+      "palette_colors": 7
+    },
+    {
+      "asset_id": "CT-WP-007",
+      "asset_name": "Town Iron-Frame Park Bench",
+      "category": "world_props_and_decorations",
+      "prop_type": "seating",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "prop-park-bench-iron.png",
+      "file_path": "assets/sprites/world/world_props/seating/prop-park-bench-iron.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Slatted timber-and-iron public park bench",
+      "sha256": "3b76dab395dfa5d9",
+      "palette_colors": 16
+    },
+    {
+      "asset_id": "CT-WP-008",
+      "asset_name": "Carved Stone Plaza Bench",
+      "category": "world_props_and_decorations",
+      "prop_type": "seating",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "prop-stone-plaza-bench.png",
+      "file_path": "assets/sprites/world/world_props/seating/prop-stone-plaza-bench.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Limestone civic plaza seating bench",
+      "sha256": "e84bfce57424d07e",
+      "palette_colors": 6
+    },
+    {
+      "asset_id": "CT-WP-009",
+      "asset_name": "Village Wooden Picnic Table",
+      "category": "world_props_and_decorations",
+      "prop_type": "seating",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "prop-picnic-table-wood.png",
+      "file_path": "assets/sprites/world/world_props/seating/prop-picnic-table-wood.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Outdoor Village/Hub timber picnic table with attached benches",
+      "sha256": "0d131d66b3668830",
+      "palette_colors": 15
+    },
+    {
+      "asset_id": "CT-WP-010",
+      "asset_name": "Wrought-Iron Town Street Lamp",
+      "category": "world_props_and_decorations",
+      "prop_type": "lighting",
+      "dimensions": "32x64",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 60
+      },
+      "filename": "prop-street-lamp-iron.png",
+      "file_path": "assets/sprites/world/world_props/lighting/prop-street-lamp-iron.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Tall wrought-iron Town street lamp with warm amber lantern",
+      "sha256": "ee0633f635de52dc",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-WP-011",
+      "asset_name": "Stone Garden Lantern Pillar",
+      "category": "world_props_and_decorations",
+      "prop_type": "lighting",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "prop-stone-lantern-garden.png",
+      "file_path": "assets/sprites/world/world_props/lighting/prop-stone-lantern-garden.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Carved stone pagoda-style garden lantern with glowing chamber",
+      "sha256": "84a466165e896a3e",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-WP-012",
+      "asset_name": "Frontier Road Torch Stand",
+      "category": "world_props_and_decorations",
+      "prop_type": "lighting",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "prop-outpost-torch-stand.png",
+      "file_path": "assets/sprites/world/world_props/lighting/prop-outpost-torch-stand.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Iron-and-timber road torch stand with static flame",
+      "sha256": "ccca760a7465b187",
+      "palette_colors": 18
+    },
+    {
+      "asset_id": "CT-WP-013",
+      "asset_name": "Open Oak Rain Barrel",
+      "category": "world_props_and_decorations",
+      "prop_type": "utility_props",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "prop-wooden-barrel-open.png",
+      "file_path": "assets/sprites/world/world_props/utility_props/prop-wooden-barrel-open.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Iron-hooped outdoor water barrel for Villages and Taverns",
+      "sha256": "d9692d28943c13f9",
+      "palette_colors": 10
+    },
+    {
+      "asset_id": "CT-WP-014",
+      "asset_name": "Market Apple Produce Crate",
+      "category": "world_props_and_decorations",
+      "prop_type": "utility_props",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "prop-market-produce-crate.png",
+      "file_path": "assets/sprites/world/world_props/utility_props/prop-market-produce-crate.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Open decorative market crate heaped with red apples",
+      "sha256": "f00c8db6a818dccd",
+      "palette_colors": 14
+    },
+    {
+      "asset_id": "CT-WP-015",
+      "asset_name": "Wooden Livestock Water Trough",
+      "category": "world_props_and_decorations",
+      "prop_type": "utility_props",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "prop-water-trough-wood.png",
+      "file_path": "assets/sprites/world/world_props/utility_props/prop-water-trough-wood.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Iron-banded timber water trough filled with clear water",
+      "sha256": "8ee04ff930b9821f",
+      "palette_colors": 12
+    },
+    {
+      "asset_id": "CT-WP-016",
+      "asset_name": "Sheltered Firewood Stack",
+      "category": "world_props_and_decorations",
+      "prop_type": "utility_props",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "prop-firewood-stack.png",
+      "file_path": "assets/sprites/world/world_props/utility_props/prop-firewood-stack.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Stacked split firewood logs under a timber shelter rack",
+      "sha256": "2d8cc6c93b051d02",
+      "palette_colors": 9
+    },
+    {
+      "asset_id": "CT-WP-017",
+      "asset_name": "Village Wooden Handcart",
+      "category": "world_props_and_decorations",
+      "prop_type": "utility_props",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "prop-wooden-handcart.png",
+      "file_path": "assets/sprites/world/world_props/utility_props/prop-wooden-handcart.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Two-wheeled wooden merchant handcart with spoked wheel",
+      "sha256": "7385779c15438d06",
+      "palette_colors": 16
+    },
+    {
+      "asset_id": "CT-WP-018",
+      "asset_name": "Cottage Wooden Mailbox",
+      "category": "world_props_and_decorations",
+      "prop_type": "roadside",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "prop-village-mailbox.png",
+      "file_path": "assets/sprites/world/world_props/roadside/prop-village-mailbox.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Cozy crimson cottage mailbox on timber post",
+      "sha256": "c7d5e68e7485feb1",
+      "palette_colors": 16
+    },
+    {
+      "asset_id": "CT-WP-019",
+      "asset_name": "Street Flower Planter Box",
+      "category": "world_props_and_decorations",
+      "prop_type": "roadside",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "prop-flower-planter-box.png",
+      "file_path": "assets/sprites/world/world_props/roadside/prop-flower-planter-box.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Carved limestone street planter brimming with colorful blooms",
+      "sha256": "ef0d7e0f9f91b09d",
+      "palette_colors": 17
+    },
+    {
+      "asset_id": "CT-WP-020",
+      "asset_name": "Rustic Spoked Wagon Wheel",
+      "category": "world_props_and_decorations",
+      "prop_type": "roadside",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "prop-wagon-wheel-leaning.png",
+      "file_path": "assets/sprites/world/world_props/roadside/prop-wagon-wheel-leaning.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Weathered spoked wooden wagon wheel roadside prop",
+      "sha256": "793f86feb7da8f85",
+      "palette_colors": 6
+    },
+    {
+      "asset_id": "CT-WP-021",
+      "asset_name": "Garden Stepping Stones",
+      "category": "world_props_and_decorations",
+      "prop_type": "roadside",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "prop-cobble-stepping-stones.png",
+      "file_path": "assets/sprites/world/world_props/roadside/prop-cobble-stepping-stones.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Decorative limestone stepping-stone cluster",
+      "sha256": "2fb3896cbfe7cadb",
+      "palette_colors": 8
+    },
+    {
+      "asset_id": "CT-WP-022",
+      "asset_name": "Roofed Stone Village Well",
+      "category": "world_props_and_decorations",
+      "prop_type": "community",
+      "dimensions": "48x64",
+      "footprint_tiles": "2x2",
+      "anchor_point": {
+        "x": 24,
+        "y": 60
+      },
+      "filename": "prop-village-stone-well.png",
+      "file_path": "assets/sprites/world/world_props/community/prop-village-stone-well.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Roofed cobblestone Village/Hub water well with bucket pulley",
+      "sha256": "1235692b648718a0",
+      "palette_colors": 19
+    },
+    {
+      "asset_id": "CT-WP-023",
+      "asset_name": "Town Plaza Tiered Fountain",
+      "category": "world_props_and_decorations",
+      "prop_type": "community",
+      "dimensions": "64x64",
+      "footprint_tiles": "2x2",
+      "anchor_point": {
+        "x": 32,
+        "y": 60
+      },
+      "filename": "prop-town-plaza-fountain.png",
+      "file_path": "assets/sprites/world/world_props/community/prop-town-plaza-fountain.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Tiered limestone Town square fountain with sparkling turquoise basin",
+      "sha256": "d8717c5137a4b8de",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-WP-024",
+      "asset_name": "Striped Market Stall Booth",
+      "category": "world_props_and_decorations",
+      "prop_type": "community",
+      "dimensions": "64x64",
+      "footprint_tiles": "2x2",
+      "anchor_point": {
+        "x": 32,
+        "y": 60
+      },
+      "filename": "prop-market-stall-canopy.png",
+      "file_path": "assets/sprites/world/world_props/community/prop-market-stall-canopy.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Outdoor Village market stall with red-and-cream canopy and produce counter",
+      "sha256": "33b850e54125d19f",
+      "palette_colors": 32
+    },
+    {
+      "asset_id": "CT-WP-025",
+      "asset_name": "Settlement Heraldic Banner Pole",
+      "category": "world_props_and_decorations",
+      "prop_type": "community",
+      "dimensions": "32x64",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 60
+      },
+      "filename": "prop-guild-banner-pole.png",
+      "file_path": "assets/sprites/world/world_props/community/prop-guild-banner-pole.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Standing crimson-and-gold settlement pennant banner pole",
+      "sha256": "a964407d5dc7c3e0",
+      "palette_colors": 20
+    },
+    {
+      "asset_id": "CT-WP-026",
+      "asset_name": "Outpost Stone-Ring Campfire",
+      "category": "world_props_and_decorations",
+      "prop_type": "exploration",
+      "dimensions": "32x32",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 28
+      },
+      "filename": "prop-outpost-campfire.png",
+      "file_path": "assets/sprites/world/world_props/exploration/prop-outpost-campfire.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Documented Outpost campfire with stone ring, logs, and static embers",
+      "sha256": "345fbd13c9f37107",
+      "palette_colors": 11
+    },
+    {
+      "asset_id": "CT-WP-027",
+      "asset_name": "Outpost Explorer Canvas Tent",
+      "category": "world_props_and_decorations",
+      "prop_type": "exploration",
+      "dimensions": "64x48",
+      "footprint_tiles": "2x2",
+      "anchor_point": {
+        "x": 32,
+        "y": 44
+      },
+      "filename": "prop-explorer-canvas-tent.png",
+      "file_path": "assets/sprites/world/world_props/exploration/prop-explorer-canvas-tent.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Documented Outpost frontier canvas explorer tent",
+      "sha256": "d3abbbc008f7faff",
+      "palette_colors": 8
+    },
+    {
+      "asset_id": "CT-WP-028",
+      "asset_name": "Outpost Outdoor Map Table",
+      "category": "world_props_and_decorations",
+      "prop_type": "exploration",
+      "dimensions": "48x32",
+      "footprint_tiles": "2x1",
+      "anchor_point": {
+        "x": 24,
+        "y": 28
+      },
+      "filename": "prop-outpost-map-table.png",
+      "file_path": "assets/sprites/world/world_props/exploration/prop-outpost-map-table.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Documented Outpost wooden table with unrolled world map and compass",
+      "sha256": "f57f103d51331351",
+      "palette_colors": 23
+    },
+    {
+      "asset_id": "CT-WP-029",
+      "asset_name": "Wayfinder Discovery Marker",
+      "category": "world_props_and_decorations",
+      "prop_type": "exploration",
+      "dimensions": "32x48",
+      "footprint_tiles": "1x1",
+      "anchor_point": {
+        "x": 16,
+        "y": 44
+      },
+      "filename": "prop-wayfinder-obelisk.png",
+      "file_path": "assets/sprites/world/world_props/exploration/prop-wayfinder-obelisk.png",
+      "format": "png",
+      "requires_transparency": true,
+      "approval_status": "approved",
+      "notes": "Carved stone exploration landmark obelisk with glowing teal crystal",
+      "sha256": "f3b23c1a534cdc67",
+      "palette_colors": 9
+    }
+  ],
+  "qc_summary": {
+    "total_checked": 29,
+    "approved": 29,
+    "rejected": 0,
+    "duplicate_hashes": 0,
+    "orphan_files": 0,
+    "all_passed": true
+  }
+}
