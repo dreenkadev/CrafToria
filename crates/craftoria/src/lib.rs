@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod api;
+pub mod automation;
 pub mod contracts;
 pub mod core;
 pub mod events;
@@ -16,14 +17,15 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 
-use crate::agent::AgentRepository;
 use crate::agent::context::{ContextCompactor, ContextManager};
 use crate::agent::history::{ConversationHistoryService, MessageRepository};
 use crate::agent::runtime::{
     ActiveTaskRegistry, AgentRuntimeEngine, PlannerService, TaskRepository,
 };
 use crate::agent::session::{SessionRepository, SessionService};
+use crate::agent::{AgentRepository, OrchestratorService, register_multi_agent_tools};
 use crate::api::extractors::IdempotencyCache;
+use crate::automation::AutomationService;
 use crate::contracts::{MemoryPort, SkillPort, SqliteWorkspacePort, WorkspacePort};
 use crate::core::{AppConfig, Result};
 use crate::events::EventBus;
@@ -70,6 +72,8 @@ pub struct AppState {
     pub provider_router: ProviderRouter,
     pub fallback_executor: ModelFallbackExecutor,
     pub runtime: AgentRuntimeEngine,
+    pub orchestrator: OrchestratorService,
+    pub automation: AutomationService,
     pub idempotency: IdempotencyCache,
 }
 
@@ -108,7 +112,7 @@ impl AppState {
         let memory: Arc<dyn MemoryPort> = ports
             .memory
             .unwrap_or_else(|| Arc::new(MemoryPortAdapter::new(Arc::new(memory_service.clone()))));
-        let agents = AgentRepository::new(db.clone());
+        let agents = AgentRepository::new(db.clone()).with_services(events.clone(), audit.clone());
         let workspaces: Arc<dyn WorkspacePort> = ports
             .workspaces
             .unwrap_or_else(|| Arc::new(SqliteWorkspacePort::new(db.clone())));
@@ -214,8 +218,8 @@ impl AppState {
         let fallback_executor = ModelFallbackExecutor::new(
             provider_router.clone(),
             &config.providers,
-            usage_tracker,
-            budget_checker,
+            usage_tracker.clone(),
+            budget_checker.clone(),
         );
 
         let task_repo = TaskRepository::new(db.clone(), events.clone(), redactor.clone());
@@ -267,6 +271,37 @@ impl AppState {
             config.runtime.clone(),
         );
 
+        let orchestrator = OrchestratorService::new(
+            runtime.clone(),
+            audit.clone(),
+            usage_tracker,
+            budget_checker.clone(),
+        );
+        register_multi_agent_tools(&tools_registry, orchestrator.downgrade());
+
+        let automation = AutomationService::new(
+            db.clone(),
+            agents.clone(),
+            runtime.clone(),
+            budget_checker,
+            secrets.clone(),
+            audit.clone(),
+            events.clone(),
+            config.automation.clone(),
+        );
+        let reconciled_jobs = automation
+            .start_background_workers(
+                &events,
+                Duration::from_millis(config.automation.scheduler_poll_interval_ms),
+            )
+            .await?;
+        if reconciled_jobs > 0 {
+            tracing::info!(
+                reconciled_jobs = reconciled_jobs,
+                "F7 startup reconciliation updated persisted scheduled jobs"
+            );
+        }
+
         Ok(Arc::new(Self {
             config,
             started_at: Instant::now(),
@@ -294,6 +329,8 @@ impl AppState {
             provider_router,
             fallback_executor,
             runtime,
+            orchestrator,
+            automation,
             idempotency: IdempotencyCache::default(),
         }))
     }
@@ -302,8 +339,9 @@ impl AppState {
         api::build_router(self.clone())
     }
 
-    /// Gracefully terminate all active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`).
+    /// Gracefully terminate automation workers, active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`, `F1`–`F7`).
     pub async fn shutdown_tools(&self) {
+        self.automation.shutdown();
         self.mcp_manager.shutdown_all().await;
         let _ = self.browser_manager.close_all().await;
         let _ = self.process_manager.kill_all().await;

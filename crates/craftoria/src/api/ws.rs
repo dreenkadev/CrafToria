@@ -293,9 +293,19 @@ fn domain_event_matches_topics(ev: &EventEnvelope, topics: &HashSet<String>) -> 
     }
     if (ev.event_type.starts_with("task.")
         || ev.event_type.starts_with("tool.")
-        || ev.event_type.starts_with("agent."))
-        && topics.contains("tasks")
+        || ev.event_type.starts_with("agent.")
+        || ev.event_type.starts_with("subagent.")
+        || ev.event_type.starts_with("job.")
+        || ev.event_type.starts_with("scheduler.")
+        || ev.event_type.starts_with("heartbeat."))
+        && (topics.contains("tasks") || topics.contains("automation"))
     {
+        return true;
+    }
+    if ev.event_type.starts_with("subagent.") && topics.contains("subagents") {
+        return true;
+    }
+    if ev.event_type.starts_with("agent.") && topics.contains("agents") {
         return true;
     }
     if (ev.event_type.starts_with("approval.") || ev.event_type.starts_with("notification."))

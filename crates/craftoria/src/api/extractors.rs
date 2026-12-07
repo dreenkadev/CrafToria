@@ -12,6 +12,7 @@ use serde::Serialize;
 use crate::AppState;
 use crate::core::error::CraftoriaError;
 use crate::core::ids::{new_id, now_utc_iso};
+use crate::security::audit::AuditEntry;
 use crate::security::auth::AuthPrincipal;
 
 #[derive(Debug, Clone)]
@@ -167,6 +168,43 @@ pub fn api_err(state: &AppState, err: CraftoriaError, request_id: &str) -> Respo
     let (status, mut body) = err.to_error_response(request_id);
     body.error.message = state.redactor.redact_str(&body.error.message);
     (status, Json(body)).into_response()
+}
+
+/// Shared `I9` authorization scope check on the authenticated principal, recording an
+/// audit entry on denial (`I7`).
+pub async fn require_scope(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    scope: &str,
+    target: &str,
+    ctx: &RequestContext,
+) -> std::result::Result<(), Response> {
+    if principal.has_scope(scope) {
+        return Ok(());
+    }
+    let _ = state
+        .audit
+        .record(AuditEntry {
+            actor_type: "user".to_string(),
+            actor_id: Some(principal.user_id.clone()),
+            action: "api.scope_denied".to_string(),
+            target_resource: target.to_string(),
+            outcome: "deny".to_string(),
+            metadata: serde_json::json!({
+                "required_scope": scope,
+                "request_id": ctx.request_id,
+            }),
+            correlation_id: Some(ctx.correlation_id.clone()),
+        })
+        .await;
+    Err(api_err(
+        state,
+        CraftoriaError::forbidden(
+            "INSUFFICIENT_SCOPE",
+            format!("caller lacks required scope '{scope}'"),
+        ),
+        &ctx.request_id,
+    ))
 }
 
 /// Bounded in-memory `Idempotency-Key` response cache for mutating POST endpoints.

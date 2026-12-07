@@ -1,17 +1,22 @@
 use std::sync::Arc;
 
 use serde::Deserialize;
+use sqlx::Row;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
 use crate::agent::context::{ContextAssemblyInput, ContextManager};
-use crate::agent::domain::{AgentRepository, ExecutionPlan, PlanStepStatus, TaskRecord};
+use crate::agent::domain::{
+    AgentRecord, AgentRepository, AgentRoleRecord, ExecutionPlan, PlanStepStatus, TaskRecord,
+};
 use crate::agent::history::{AppendMessageInput, ConversationHistoryService};
 use crate::agent::runtime::planner::PlannerService;
 use crate::agent::runtime::steering::{ActiveTaskRegistry, SteerAction, SteeringSignal};
 use crate::agent::runtime::streaming::StreamCoordinator;
-use crate::agent::runtime::task_repo::{CreateTaskRowInput, TaskRepository};
+use crate::agent::runtime::task_repo::{
+    CreateTaskRowInput, TaskCheckpoint, TaskOrigin, TaskRepository,
+};
 use crate::agent::session::SessionService;
 use crate::contracts::WorkspacePort;
 use crate::core::config::RuntimeConfig;
@@ -25,7 +30,9 @@ use crate::providers::{
 };
 use crate::security::approvals::ApprovalService;
 use crate::security::path_guard::canonicalize_in_workspace;
-use crate::security::permissions::PermissionEvaluator;
+use crate::security::permissions::{
+    PermissionEvaluator, PermissionProfileRecord, intersect_profiles, restrict_profile_to_tools,
+};
 use crate::security::redaction::SecretRedactor;
 use crate::tools::{ToolContext, ToolControlSignal, ToolExecutor, ToolRegistry};
 
@@ -87,6 +94,7 @@ pub struct AgentRuntimeEngine {
     redactor: SecretRedactor,
     runtime_cfg: RuntimeConfig,
     concurrency_sem: Arc<Semaphore>,
+    subagent_sem: Arc<Semaphore>,
 }
 
 impl AgentRuntimeEngine {
@@ -110,6 +118,12 @@ impl AgentRuntimeEngine {
         runtime_cfg: RuntimeConfig,
     ) -> Self {
         let concurrency_sem = Arc::new(Semaphore::new(runtime_cfg.max_concurrent_tasks));
+        let subagent_cap = runtime_cfg
+            .max_concurrent_subagents
+            .max(1)
+            .saturating_mul(runtime_cfg.max_concurrent_tasks.max(1))
+            .max(runtime_cfg.max_delegation_depth as usize + 1);
+        let subagent_sem = Arc::new(Semaphore::new(subagent_cap));
         Self {
             agents,
             sessions,
@@ -128,6 +142,7 @@ impl AgentRuntimeEngine {
             redactor,
             runtime_cfg,
             concurrency_sem,
+            subagent_sem,
         }
     }
 
@@ -139,8 +154,58 @@ impl AgentRuntimeEngine {
         &self.steering
     }
 
+    pub fn agents(&self) -> &AgentRepository {
+        &self.agents
+    }
+
+    pub fn sessions(&self) -> &SessionService {
+        &self.sessions
+    }
+
+    pub fn history(&self) -> &ConversationHistoryService {
+        &self.history
+    }
+
+    pub fn permissions(&self) -> &PermissionEvaluator {
+        &self.permissions
+    }
+
+    pub fn tools_registry(&self) -> &ToolRegistry {
+        &self.tools_registry
+    }
+
+    pub fn tool_executor(&self) -> &ToolExecutor {
+        &self.tool_executor
+    }
+
+    pub fn workspaces(&self) -> &Arc<dyn WorkspacePort> {
+        &self.workspaces
+    }
+
+    pub fn events(&self) -> &EventBus {
+        &self.events
+    }
+
+    pub fn redactor(&self) -> &SecretRedactor {
+        &self.redactor
+    }
+
+    pub fn runtime_cfg(&self) -> &RuntimeConfig {
+        &self.runtime_cfg
+    }
+
     /// Submit a standalone or session-backed task and execute it asynchronously in Tokio (`202 Accepted`).
     pub async fn submit_task(&self, input: SubmitTaskInput) -> Result<TaskRecord> {
+        self.submit_task_with_origin(input, TaskOrigin::default())
+            .await
+    }
+
+    /// Submit a task carrying automation/hook origin metadata (`F1`, `F4`, `F5`, `F6`).
+    pub async fn submit_task_with_origin(
+        &self,
+        input: SubmitTaskInput,
+        origin: TaskOrigin,
+    ) -> Result<TaskRecord> {
         if input.prompt.trim().is_empty() && input.attachments.is_empty() {
             return Err(CraftoriaError::validation(
                 "EMPTY_PROMPT",
@@ -204,16 +269,19 @@ impl AgentRuntimeEngine {
 
         let task = self
             .tasks
-            .create_task(CreateTaskRowInput {
-                session_id: input.session_id.clone(),
-                agent_id: input.agent_id.clone(),
-                workspace_id: effective_ws_id.clone(),
-                goal_id: input.goal_id.clone(),
-                parent_task_id: None,
-                correlation_id: input.correlation_id.clone(),
-                prompt: input.prompt.clone(),
-                initial_plan: input.initial_plan.clone(),
-            })
+            .create_task_with_origin(
+                CreateTaskRowInput {
+                    session_id: input.session_id.clone(),
+                    agent_id: input.agent_id.clone(),
+                    workspace_id: effective_ws_id.clone(),
+                    goal_id: input.goal_id.clone(),
+                    parent_task_id: None,
+                    correlation_id: input.correlation_id.clone(),
+                    prompt: input.prompt.clone(),
+                    initial_plan: input.initial_plan.clone(),
+                },
+                origin,
+            )
             .await?;
 
         self.spawn_worker(
@@ -224,10 +292,34 @@ impl AgentRuntimeEngine {
             input.attachments,
             input.max_iterations,
             input.is_subagent,
+            Vec::new(),
         )
         .await;
 
         Ok(task)
+    }
+
+    /// Launch an already-persisted `TaskRecord` (e.g., created atomically by `SchedulerService`, `F7`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn spawn_existing_task(
+        &self,
+        task_id: String,
+        explicit_model_id: Option<String>,
+        planning_mode: PlanningMode,
+        file_refs: Vec<String>,
+        max_iterations: Option<u32>,
+    ) {
+        self.spawn_worker(
+            task_id,
+            explicit_model_id,
+            planning_mode,
+            file_refs,
+            Vec::new(),
+            max_iterations,
+            false,
+            Vec::new(),
+        )
+        .await;
     }
 
     /// Submit a chat message to a session: persists `messages` (`A10`) and launches an `A1` task.
@@ -339,9 +431,24 @@ impl AgentRuntimeEngine {
 
         if let Some(handle) = self.steering.get_by_task(task_id).await {
             let _ = handle.steer_tx.send(SteeringSignal::Pause).await;
+            let descendants = self.collect_descendant_task_ids(task_id).await?;
+            for desc_id in descendants {
+                if let Some(sub_handle) = self.steering.get_by_task(&desc_id).await {
+                    let _ = sub_handle.steer_tx.send(SteeringSignal::Pause).await;
+                }
+            }
+            for _ in 0..50 {
+                if let Some(latest) = self.tasks.get_task(task_id).await?
+                    && latest.status != TaskStatus::Running
+                {
+                    return Ok(latest);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
             Ok(self.tasks.get_task(task_id).await?.unwrap_or(task))
         } else {
-            self.tasks
+            let paused = self
+                .tasks
                 .transition_status(
                     task_id,
                     TaskStatus::Paused,
@@ -352,7 +459,16 @@ impl AgentRuntimeEngine {
                     None,
                     None,
                 )
-                .await
+                .await?;
+            let _ = self
+                .agents
+                .set_status_with_correlation(
+                    &task.agent_id,
+                    AgentStatus::Paused,
+                    Some(correlation_id),
+                )
+                .await;
+            Ok(paused)
         }
     }
 
@@ -373,13 +489,37 @@ impl AgentRuntimeEngine {
             ));
         }
 
+        // E9 / K6 guard: never resume an orphaned subagent whose parent is already failed/cancelled.
+        if let Some(ref pid) = task.parent_task_id
+            && let Some(parent) = self.tasks.get_task(pid).await?
+            && matches!(parent.status, TaskStatus::Cancelled | TaskStatus::Failed)
+        {
+            let _ = self.cancel_task(task_id, correlation_id).await;
+            return Err(CraftoriaError::conflict(
+                "PARENT_TASK_TERMINAL",
+                format!(
+                    "cannot resume subagent task '{task_id}' because parent task '{pid}' is {}",
+                    parent.status.as_str()
+                ),
+            ));
+        }
+
+        let ckpt = self
+            .tasks
+            .load_checkpoint(task_id)
+            .await?
+            .unwrap_or_default();
+
         let updated = self
             .tasks
             .transition_status(
                 task_id,
                 TaskStatus::Running,
                 "task.resumed",
-                serde_json::json!({ "resumed_from_iteration": task.iteration_count }),
+                serde_json::json!({
+                    "resumed_from_iteration": task.iteration_count,
+                    "restored_messages": ckpt.in_loop_messages.len(),
+                }),
                 correlation_id,
                 None,
                 None,
@@ -387,16 +527,29 @@ impl AgentRuntimeEngine {
             )
             .await?;
 
-        self.spawn_worker(
-            task.id,
-            None,
-            PlanningMode::Skip,
-            Vec::new(),
-            Vec::new(),
-            None,
-            false,
-        )
-        .await;
+        if task.parent_task_id.is_some() {
+            self.spawn_subagent_worker(
+                task.id,
+                ckpt.explicit_model_id,
+                PlanningMode::Skip,
+                ckpt.file_refs,
+                Vec::new(),
+                ckpt.max_iterations,
+            )
+            .await;
+        } else {
+            self.spawn_worker(
+                task.id,
+                ckpt.explicit_model_id,
+                PlanningMode::Skip,
+                ckpt.file_refs,
+                Vec::new(),
+                ckpt.max_iterations,
+                ckpt.is_subagent,
+                ckpt.in_loop_messages,
+            )
+            .await;
+        }
 
         Ok(updated)
     }
@@ -415,6 +568,11 @@ impl AgentRuntimeEngine {
             ));
         }
 
+        let ckpt = self
+            .tasks
+            .load_checkpoint(task_id)
+            .await?
+            .unwrap_or_default();
         self.tasks.clear_error_for_retry(task_id).await?;
         let updated = self
             .tasks
@@ -430,16 +588,29 @@ impl AgentRuntimeEngine {
             )
             .await?;
 
-        self.spawn_worker(
-            task.id,
-            None,
-            PlanningMode::Auto,
-            Vec::new(),
-            Vec::new(),
-            None,
-            false,
-        )
-        .await;
+        if task.parent_task_id.is_some() {
+            self.spawn_subagent_worker(
+                task.id,
+                ckpt.explicit_model_id,
+                PlanningMode::Auto,
+                ckpt.file_refs,
+                Vec::new(),
+                ckpt.max_iterations,
+            )
+            .await;
+        } else {
+            self.spawn_worker(
+                task.id,
+                ckpt.explicit_model_id,
+                PlanningMode::Auto,
+                ckpt.file_refs,
+                Vec::new(),
+                ckpt.max_iterations,
+                ckpt.is_subagent,
+                ckpt.in_loop_messages,
+            )
+            .await;
+        }
 
         Ok(updated)
     }
@@ -461,6 +632,46 @@ impl AgentRuntimeEngine {
             ));
         }
 
+        // E9 cascading cancellation: cancel deepest descendants first, then parent.
+        let descendants = self.collect_descendant_task_ids(task_id).await?;
+        for desc_id in descendants {
+            if let Some(handle) = self.steering.get_by_task(&desc_id).await {
+                handle.cancel_token.cancel();
+            }
+            self.tool_executor.cleanup_for_task(&desc_id).await;
+            self.context.unload_task_skills(&desc_id).await;
+            let _ = self.db_cancel_approvals(&desc_id).await;
+
+            if let Some(desc_task) = self.tasks.get_task(&desc_id).await? {
+                if !desc_task.status.is_terminal() {
+                    let _ = self
+                        .tasks
+                        .transition_status(
+                            &desc_id,
+                            TaskStatus::Cancelled,
+                            "task.cancelled",
+                            serde_json::json!({
+                                "reason": "parent_cancelled",
+                                "parent_task_id": task_id,
+                            }),
+                            correlation_id,
+                            None,
+                            None,
+                            None,
+                        )
+                        .await;
+                }
+                let _ = self
+                    .agents
+                    .set_status_with_correlation(
+                        &desc_task.agent_id,
+                        AgentStatus::Idle,
+                        Some(correlation_id),
+                    )
+                    .await;
+            }
+        }
+
         if let Some(handle) = self.steering.get_by_task(task_id).await {
             handle.cancel_token.cancel();
         }
@@ -470,25 +681,106 @@ impl AgentRuntimeEngine {
         // Cancel pending approvals in SQLite cleanly.
         self.db_cancel_approvals(task_id).await?;
 
-        let cancelled = self
+        let cancelled = match self.tasks.get_task(task_id).await? {
+            Some(cur) if cur.status == TaskStatus::Cancelled => cur,
+            _ => {
+                self.tasks
+                    .transition_status(
+                        task_id,
+                        TaskStatus::Cancelled,
+                        "task.cancelled",
+                        serde_json::json!({ "reason": "user_cancelled" }),
+                        correlation_id,
+                        None,
+                        None,
+                        None,
+                    )
+                    .await?
+            }
+        };
+
+        let _ = self
+            .agents
+            .set_status_with_correlation(&task.agent_id, AgentStatus::Idle, Some(correlation_id))
+            .await;
+        Ok(cancelled)
+    }
+
+    /// Explicitly fail an active task/subagent and release all handles/child processes (`E7`, `AC-E7-001`).
+    pub async fn fail_task_external(
+        &self,
+        task_id: &str,
+        code: &str,
+        message: &str,
+        correlation_id: &str,
+    ) -> Result<TaskRecord> {
+        let task = self
+            .tasks
+            .get_task(task_id)
+            .await?
+            .ok_or_else(|| CraftoriaError::not_found("TASK_NOT_FOUND", "task not found"))?;
+
+        if task.status == TaskStatus::Failed {
+            return Ok(task);
+        }
+        if task.status.is_terminal() {
+            return Err(CraftoriaError::conflict(
+                "INVALID_STATE_TRANSITION",
+                format!("task is already terminal ({})", task.status.as_str()),
+            ));
+        }
+
+        if let Some(handle) = self.steering.get_by_task(task_id).await {
+            handle.cancel_token.cancel();
+        }
+        self.tool_executor.cleanup_for_task(task_id).await;
+        self.context.unload_task_skills(task_id).await;
+        let _ = self.db_cancel_approvals(task_id).await;
+
+        let scrubbed = self.redactor.redact_str(message);
+        let err_json = serde_json::json!({
+            "code": code,
+            "message": scrubbed,
+        });
+        let failed = self
             .tasks
             .transition_status(
                 task_id,
-                TaskStatus::Cancelled,
-                "task.cancelled",
-                serde_json::json!({ "reason": "user_cancelled" }),
+                TaskStatus::Failed,
+                "task.failed",
+                err_json.clone(),
                 correlation_id,
                 None,
                 None,
-                None,
+                Some(&err_json),
             )
             .await?;
 
         let _ = self
             .agents
-            .set_status(&task.agent_id, AgentStatus::Idle)
+            .set_status_with_correlation(&task.agent_id, AgentStatus::Failed, Some(correlation_id))
             .await;
-        Ok(cancelled)
+        Ok(failed)
+    }
+
+    async fn collect_descendant_task_ids(&self, root_task_id: &str) -> Result<Vec<String>> {
+        let rows = sqlx::query(
+            r#"
+            WITH RECURSIVE desc_tasks(id, depth) AS (
+                SELECT id, 1 FROM tasks WHERE parent_task_id = ?
+                UNION ALL
+                SELECT t.id, d.depth + 1
+                FROM tasks t
+                INNER JOIN desc_tasks d ON t.parent_task_id = d.id
+            )
+            SELECT id FROM desc_tasks ORDER BY depth DESC
+            "#,
+        )
+        .bind(root_task_id)
+        .fetch_all(self.tasks.db().read_pool())
+        .await?;
+
+        Ok(rows.into_iter().map(|r| r.get("id")).collect())
     }
 
     async fn db_cancel_approvals(&self, task_id: &str) -> Result<()> {
@@ -585,6 +877,7 @@ impl AgentRuntimeEngine {
         attachments: Vec<MediaAttachment>,
         max_iterations: Option<u32>,
         is_subagent: bool,
+        initial_in_loop_messages: Vec<ProviderMessage>,
     ) {
         let engine = self.clone();
         tokio::spawn(async move {
@@ -601,12 +894,70 @@ impl AgentRuntimeEngine {
                     attachments,
                     max_iterations,
                     is_subagent,
+                    initial_in_loop_messages,
                 )
                 .await
             {
                 error!(task_id = %task_id, error = %err, "agent runtime loop terminated with error");
             }
             drop(permit);
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn run_subagent_inline(
+        &self,
+        task_id: String,
+        explicit_model_id: Option<String>,
+        planning_mode: PlanningMode,
+        file_refs: Vec<String>,
+        attachments: Vec<MediaAttachment>,
+        max_iterations: Option<u32>,
+    ) {
+        let permit = match self.subagent_sem.clone().acquire_owned().await {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        if let Err(err) = self
+            .run_task_loop(
+                &task_id,
+                explicit_model_id,
+                planning_mode,
+                file_refs,
+                attachments,
+                max_iterations,
+                true,
+                Vec::new(),
+            )
+            .await
+        {
+            error!(task_id = %task_id, error = %err, "subagent runtime loop terminated with error");
+        }
+        drop(permit);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn spawn_subagent_worker(
+        &self,
+        task_id: String,
+        explicit_model_id: Option<String>,
+        planning_mode: PlanningMode,
+        file_refs: Vec<String>,
+        attachments: Vec<MediaAttachment>,
+        max_iterations: Option<u32>,
+    ) {
+        let engine = self.clone();
+        tokio::spawn(async move {
+            engine
+                .run_subagent_inline(
+                    task_id,
+                    explicit_model_id,
+                    planning_mode,
+                    file_refs,
+                    attachments,
+                    max_iterations,
+                )
+                .await;
         });
     }
 
@@ -620,6 +971,7 @@ impl AgentRuntimeEngine {
         attachments: Vec<MediaAttachment>,
         max_iterations_override: Option<u32>,
         is_subagent: bool,
+        initial_in_loop_messages: Vec<ProviderMessage>,
     ) -> Result<()> {
         let mut task = match self.tasks.get_task(task_id).await? {
             Some(t) => t,
@@ -640,6 +992,7 @@ impl AgentRuntimeEngine {
                 attachments,
                 max_iterations_override,
                 is_subagent,
+                initial_in_loop_messages,
                 cancel.clone(),
                 &mut steer_rx,
             )
@@ -647,9 +1000,22 @@ impl AgentRuntimeEngine {
 
         self.steering.unregister(&task.id).await;
         self.context.unload_task_skills(&task.id).await;
+        let final_agent_status = match self.tasks.get_task(&task.id).await.ok().flatten() {
+            Some(latest) => match latest.status {
+                TaskStatus::Paused => AgentStatus::Paused,
+                TaskStatus::WaitingForInput | TaskStatus::AwaitingApproval => AgentStatus::Waiting,
+                TaskStatus::Failed => AgentStatus::Failed,
+                _ => AgentStatus::Idle,
+            },
+            None => AgentStatus::Idle,
+        };
         let _ = self
             .agents
-            .set_status(&task.agent_id, AgentStatus::Idle)
+            .set_status_with_correlation(
+                &task.agent_id,
+                final_agent_status,
+                Some(&task.correlation_id),
+            )
             .await;
         res
     }
@@ -664,6 +1030,7 @@ impl AgentRuntimeEngine {
         attachments: Vec<MediaAttachment>,
         max_iterations_override: Option<u32>,
         is_subagent: bool,
+        initial_in_loop_messages: Vec<ProviderMessage>,
         cancel: CancellationToken,
         steer_rx: &mut tokio::sync::mpsc::Receiver<SteeringSignal>,
     ) -> Result<()> {
@@ -698,7 +1065,11 @@ impl AgentRuntimeEngine {
 
         let _ = self
             .agents
-            .set_status(&agent.id, AgentStatus::Running)
+            .set_status_with_correlation(
+                &agent.id,
+                AgentStatus::Running,
+                Some(&task.correlation_id),
+            )
             .await;
 
         // 1. PLANNING phase (`A2`)
@@ -772,22 +1143,38 @@ impl AgentRuntimeEngine {
                 .await?;
         }
 
-        let mut in_loop_messages: Vec<ProviderMessage> = Vec::new();
+        let mut in_loop_messages: Vec<ProviderMessage> = initial_in_loop_messages;
         let has_vision = attachments.iter().any(|a| a.attachment_type == "image");
         let has_audio = attachments.iter().any(|a| a.attachment_type == "audio");
 
         loop {
-            // Drain pending steering signals at turn boundary (`M4`).
+            // Drain pending steering signals at turn boundary (`M4`, `F9`).
             while let Ok(sig) = steer_rx.try_recv() {
                 match sig {
                     SteeringSignal::Pause => {
+                        let _ = self
+                            .tasks
+                            .save_checkpoint(
+                                &task.id,
+                                &TaskCheckpoint {
+                                    in_loop_messages: in_loop_messages.clone(),
+                                    explicit_model_id: explicit_model_id.clone(),
+                                    file_refs: file_refs.clone(),
+                                    max_iterations: max_iterations_override,
+                                    is_subagent,
+                                },
+                            )
+                            .await;
                         let _ = self
                             .tasks
                             .transition_status(
                                 &task.id,
                                 TaskStatus::Paused,
                                 "task.paused",
-                                serde_json::json!({ "reason": "steering_pause" }),
+                                serde_json::json!({
+                                    "reason": "steering_pause",
+                                    "checkpoint_messages": in_loop_messages.len(),
+                                }),
                                 &task.correlation_id,
                                 None,
                                 None,
@@ -829,14 +1216,11 @@ impl AgentRuntimeEngine {
                 return Ok(());
             }
 
-            // Permitted tool schemas (`D10`, `D9`, `M7`)
-            let profile = self
-                .permissions
-                .load_profile(&agent.permission_profile_id)
-                .await?;
+            // Permitted tool schemas (`D10`, `D9`, `M7`, `E1`, `E4`)
+            let effective_profile = self.resolve_effective_profile(task, &agent, &role).await?;
             let tool_schemas = self
                 .tools_registry
-                .schemas_for_profile(profile.as_ref())
+                .schemas_for_profile(effective_profile.as_ref())
                 .await?;
 
             let req_caps = RequiredCapabilities {
@@ -959,7 +1343,7 @@ impl AgentRuntimeEngine {
                     }
                     Err(CraftoriaError::Internal("interrupted by steering".into()))
                 }
-                res = self.providers.execute_with_fallback(
+                res = self.providers.execute_with_fallback_cancellable(
                     Some(&task.id),
                     task.session_id.as_deref(),
                     Some(&agent.id),
@@ -971,6 +1355,7 @@ impl AgentRuntimeEngine {
                     &req_caps,
                     chat_req,
                     Some(stream_tx),
+                    Some(cancel.clone()),
                 ) => res,
             };
 
@@ -978,11 +1363,27 @@ impl AgentRuntimeEngine {
                 stream_handle.abort();
                 let _ = self
                     .tasks
+                    .save_checkpoint(
+                        &task.id,
+                        &TaskCheckpoint {
+                            in_loop_messages: in_loop_messages.clone(),
+                            explicit_model_id: explicit_model_id.clone(),
+                            file_refs: file_refs.clone(),
+                            max_iterations: max_iterations_override,
+                            is_subagent,
+                        },
+                    )
+                    .await;
+                let _ = self
+                    .tasks
                     .transition_status(
                         &task.id,
                         TaskStatus::Paused,
                         "task.paused",
-                        serde_json::json!({ "reason": "steering_pause" }),
+                        serde_json::json!({
+                            "reason": "steering_pause",
+                            "checkpoint_messages": in_loop_messages.len(),
+                        }),
                         &task.correlation_id,
                         None,
                         None,
@@ -1040,6 +1441,19 @@ impl AgentRuntimeEngine {
                     ) {
                         let _ = self
                             .tasks
+                            .save_checkpoint(
+                                &task.id,
+                                &TaskCheckpoint {
+                                    in_loop_messages: in_loop_messages.clone(),
+                                    explicit_model_id: explicit_model_id.clone(),
+                                    file_refs: file_refs.clone(),
+                                    max_iterations: max_iterations_override,
+                                    is_subagent,
+                                },
+                            )
+                            .await;
+                        let _ = self
+                            .tasks
                             .transition_status(
                                 &task.id,
                                 TaskStatus::Paused,
@@ -1059,7 +1473,23 @@ impl AgentRuntimeEngine {
                 }
             };
 
-            // Persist A7 fallback switch events (`FR-A7-002`).
+            // Persist F8 retry attempts & A7 fallback switch events (`FR-A7-002`, `FR-F8-002`).
+            for attempt in routed.attempts.iter().filter(|a| !a.succeeded) {
+                let _ = self
+                    .tasks
+                    .append_event(
+                        &task.id,
+                        "retry.attempted",
+                        serde_json::json!({
+                            "provider_id": attempt.provider_id,
+                            "model_id": attempt.model_id,
+                            "attempt": attempt.attempt,
+                            "error": attempt.error,
+                        }),
+                        &task.correlation_id,
+                    )
+                    .await;
+            }
             for sw in &routed.fallback_switches {
                 let _ = self
                     .tasks
@@ -1130,6 +1560,7 @@ impl AgentRuntimeEngine {
                     )
                     .await?;
 
+                self.tool_executor.cleanup_for_task(&task.id).await;
                 info!(task_id = %task.id, iterations = iteration, "task completed cleanly");
                 return Ok(());
             }
@@ -1160,12 +1591,12 @@ impl AgentRuntimeEngine {
 
                 let outcome = self
                     .tool_executor
-                    .execute(
+                    .execute_with_profile(
                         &tool_ctx,
                         &tc.id,
                         &tc.name,
                         tc.arguments.clone(),
-                        &agent.permission_profile_id,
+                        effective_profile.as_ref(),
                         cancel.clone(),
                     )
                     .await?;
@@ -1208,6 +1639,14 @@ impl AgentRuntimeEngine {
                                     None,
                                 )
                                 .await?;
+                            let _ = self
+                                .agents
+                                .set_status_with_correlation(
+                                    &agent.id,
+                                    AgentStatus::Waiting,
+                                    Some(&task.correlation_id),
+                                )
+                                .await;
 
                             self.events.publish(EventEnvelope::new(
                                 "notification.created",
@@ -1263,6 +1702,14 @@ impl AgentRuntimeEngine {
                                     None,
                                 )
                                 .await?;
+                            let _ = self
+                                .agents
+                                .set_status_with_correlation(
+                                    &agent.id,
+                                    AgentStatus::Running,
+                                    Some(&task.correlation_id),
+                                )
+                                .await;
 
                             final_tool_output = serde_json::json!({
                                 "status": "clarification_answered",
@@ -1304,7 +1751,124 @@ impl AgentRuntimeEngine {
                     attachments: Vec::new(),
                 });
             }
+
+            // Persist durable checkpoint after completed tool steps (`F9`, `K6`).
+            let _ = self
+                .tasks
+                .save_checkpoint(
+                    &task.id,
+                    &TaskCheckpoint {
+                        in_loop_messages: in_loop_messages.clone(),
+                        explicit_model_id: explicit_model_id.clone(),
+                        file_refs: file_refs.clone(),
+                        max_iterations: max_iterations_override,
+                        is_subagent,
+                    },
+                )
+                .await;
         }
+    }
+
+    pub(crate) async fn resolve_effective_profile_for_task(
+        &self,
+        task_id: &str,
+    ) -> Result<Option<PermissionProfileRecord>> {
+        let Some(task) = self.tasks.get_task(task_id).await? else {
+            return Ok(None);
+        };
+        let Some(agent) = self.agents.get_agent(&task.agent_id).await? else {
+            return Ok(None);
+        };
+        let Some(role) = self.agents.get_role(&agent.role_id).await? else {
+            return Ok(None);
+        };
+        self.resolve_effective_profile(&task, &agent, &role).await
+    }
+
+    async fn resolve_effective_profile(
+        &self,
+        task: &TaskRecord,
+        agent: &AgentRecord,
+        role: &AgentRoleRecord,
+    ) -> Result<Option<PermissionProfileRecord>> {
+        let mut profiles = Vec::new();
+        let mut role_tool_sets: Vec<Vec<String>> = Vec::new();
+        let mut any_explicit_ro = agent
+            .config_json
+            .get("explicit_read_only")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+
+        if let Some(allowed) = &role.allowed_tools {
+            role_tool_sets.push(allowed.clone());
+        }
+
+        let Some(own_prof) = self
+            .permissions
+            .load_profile(&agent.permission_profile_id)
+            .await?
+        else {
+            return Ok(None);
+        };
+        profiles.push(own_prof);
+
+        // Walk ancestor tasks (`E1`: child_profile <= parent_profile across entire lineage).
+        let mut cur_parent_id = task.parent_task_id.clone();
+        let mut hops = 0usize;
+        while let Some(pid) = cur_parent_id {
+            hops += 1;
+            if hops > 16 {
+                return Ok(None);
+            }
+            let Some(parent_task) = self.tasks.get_task(&pid).await? else {
+                return Ok(None);
+            };
+            let Some(parent_agent) = self.agents.get_agent(&parent_task.agent_id).await? else {
+                return Ok(None);
+            };
+            if parent_agent
+                .config_json
+                .get("explicit_read_only")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
+                any_explicit_ro = true;
+            }
+            if let Some(parent_role) = self.agents.get_role(&parent_agent.role_id).await?
+                && let Some(allowed) = parent_role.allowed_tools
+            {
+                role_tool_sets.push(allowed);
+            }
+            let Some(parent_prof) = self
+                .permissions
+                .load_profile(&parent_agent.permission_profile_id)
+                .await?
+            else {
+                return Ok(None);
+            };
+            profiles.push(parent_prof);
+            cur_parent_id = parent_task.parent_task_id;
+        }
+
+        let refs: Vec<&PermissionProfileRecord> = profiles.iter().collect();
+        let mut effective = intersect_profiles(&refs, None);
+        if let Some(ref mut prof) = effective {
+            for tool_set in role_tool_sets {
+                *prof = restrict_profile_to_tools(prof.clone(), &tool_set);
+            }
+            if any_explicit_ro {
+                let ro_tools: Vec<String> = self
+                    .tools_registry
+                    .list_all(Some(true))
+                    .await?
+                    .into_iter()
+                    .filter(|t| t.is_read_only)
+                    .map(|t| t.name)
+                    .collect();
+                *prof = restrict_profile_to_tools(prof.clone(), &ro_tools);
+            }
+        }
+        Ok(effective)
     }
 
     async fn fail_task(
@@ -1314,6 +1878,9 @@ impl AgentRuntimeEngine {
         code: &str,
         message: &str,
     ) -> Result<()> {
+        self.tool_executor.cleanup_for_task(task_id).await;
+        self.context.unload_task_skills(task_id).await;
+        let _ = self.db_cancel_approvals(task_id).await;
         let scrubbed = self.redactor.redact_str(message);
         let err_json = serde_json::json!({
             "code": code,
@@ -1340,6 +1907,11 @@ impl AgentRuntimeEngine {
         self.tool_executor.cleanup_for_task(&task.id).await;
         self.context.unload_task_skills(&task.id).await;
         let _ = self.db_cancel_approvals(&task.id).await;
+        if let Ok(Some(cur)) = self.tasks.get_task(&task.id).await
+            && cur.status.is_terminal()
+        {
+            return;
+        }
         let _ = self
             .tasks
             .transition_status(

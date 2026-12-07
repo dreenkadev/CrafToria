@@ -355,6 +355,127 @@ impl AgentStatus {
             _ => None,
         }
     }
+
+    pub fn can_transition_to(&self, next: Self) -> bool {
+        use AgentStatus::*;
+        if *self == next {
+            return true;
+        }
+        matches!(
+            (*self, next),
+            (Idle, Running)
+                | (Idle, Disabled)
+                | (Running, Idle)
+                | (Running, Paused)
+                | (Running, Waiting)
+                | (Running, Failed)
+                | (Running, Disabled)
+                | (Paused, Running)
+                | (Paused, Idle)
+                | (Paused, Failed)
+                | (Paused, Disabled)
+                | (Waiting, Running)
+                | (Waiting, Paused)
+                | (Waiting, Idle)
+                | (Waiting, Failed)
+                | (Waiting, Disabled)
+                | (Failed, Idle)
+                | (Failed, Running)
+                | (Failed, Disabled)
+                | (Disabled, Idle)
+        )
+    }
+}
+
+/// Authoritative 8-state lifecycle for `subagent_runs.status` (`E7`, `CRAFTORIA-DATABASE-SCHEMA.md` L718).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SubagentRunStatus {
+    Created,
+    Running,
+    Paused,
+    WaitingForInput,
+    AwaitingApproval,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl SubagentRunStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Created => "CREATED",
+            Self::Running => "RUNNING",
+            Self::Paused => "PAUSED",
+            Self::WaitingForInput => "WAITING_FOR_INPUT",
+            Self::AwaitingApproval => "AWAITING_APPROVAL",
+            Self::Completed => "COMPLETED",
+            Self::Failed => "FAILED",
+            Self::Cancelled => "CANCELLED",
+        }
+    }
+
+    pub fn from_db(s: &str) -> Option<Self> {
+        match s {
+            "CREATED" => Some(Self::Created),
+            "RUNNING" => Some(Self::Running),
+            "PAUSED" => Some(Self::Paused),
+            "WAITING_FOR_INPUT" => Some(Self::WaitingForInput),
+            "AWAITING_APPROVAL" => Some(Self::AwaitingApproval),
+            "COMPLETED" => Some(Self::Completed),
+            "FAILED" => Some(Self::Failed),
+            "CANCELLED" => Some(Self::Cancelled),
+            _ => None,
+        }
+    }
+
+    pub fn is_terminal(&self) -> bool {
+        matches!(self, Self::Completed | Self::Failed | Self::Cancelled)
+    }
+
+    pub fn from_task_status(task_status: TaskStatus) -> Self {
+        match task_status {
+            TaskStatus::Created | TaskStatus::Planning => Self::Created,
+            TaskStatus::AwaitingApproval => Self::AwaitingApproval,
+            TaskStatus::Running => Self::Running,
+            TaskStatus::Paused => Self::Paused,
+            TaskStatus::WaitingForInput => Self::WaitingForInput,
+            TaskStatus::Completed => Self::Completed,
+            TaskStatus::Failed => Self::Failed,
+            TaskStatus::Cancelled => Self::Cancelled,
+        }
+    }
+
+    pub fn can_transition_to(&self, next: Self) -> bool {
+        use SubagentRunStatus::*;
+        if *self == next {
+            return true;
+        }
+        matches!(
+            (*self, next),
+            (Created, Running)
+                | (Created, Paused)
+                | (Created, Failed)
+                | (Created, Cancelled)
+                | (Running, Paused)
+                | (Running, WaitingForInput)
+                | (Running, AwaitingApproval)
+                | (Running, Completed)
+                | (Running, Failed)
+                | (Running, Cancelled)
+                | (Paused, Running)
+                | (Paused, Failed)
+                | (Paused, Cancelled)
+                | (WaitingForInput, Running)
+                | (WaitingForInput, Paused)
+                | (WaitingForInput, Failed)
+                | (WaitingForInput, Cancelled)
+                | (AwaitingApproval, Running)
+                | (AwaitingApproval, Failed)
+                | (AwaitingApproval, Cancelled)
+                | (Failed, Created)
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -397,5 +518,37 @@ mod tests {
         assert!(!TaskStatus::Cancelled.can_transition_to(TaskStatus::Running));
         assert!(TaskStatus::Failed.can_transition_to(TaskStatus::Planning));
         assert!(!TaskStatus::Created.can_transition_to(TaskStatus::Completed));
+    }
+
+    #[test]
+    fn subagent_and_agent_state_machines_enforce_valid_transitions() {
+        assert!(SubagentRunStatus::Created.can_transition_to(SubagentRunStatus::Running));
+        assert!(SubagentRunStatus::Running.can_transition_to(SubagentRunStatus::Paused));
+        assert!(SubagentRunStatus::Running.can_transition_to(SubagentRunStatus::AwaitingApproval));
+        assert!(SubagentRunStatus::Running.can_transition_to(SubagentRunStatus::WaitingForInput));
+        assert!(SubagentRunStatus::Running.can_transition_to(SubagentRunStatus::Completed));
+        assert!(SubagentRunStatus::Running.can_transition_to(SubagentRunStatus::Failed));
+        assert!(SubagentRunStatus::Running.can_transition_to(SubagentRunStatus::Cancelled));
+
+        assert!(!SubagentRunStatus::Completed.can_transition_to(SubagentRunStatus::Running));
+        assert!(!SubagentRunStatus::Failed.can_transition_to(SubagentRunStatus::Running));
+        assert!(!SubagentRunStatus::Cancelled.can_transition_to(SubagentRunStatus::Paused));
+        assert!(SubagentRunStatus::Completed.is_terminal());
+        assert!(SubagentRunStatus::Failed.is_terminal());
+        assert!(SubagentRunStatus::Cancelled.is_terminal());
+        assert!(!SubagentRunStatus::Running.is_terminal());
+
+        assert_eq!(
+            SubagentRunStatus::from_task_status(TaskStatus::Planning),
+            SubagentRunStatus::Created
+        );
+        assert_eq!(
+            SubagentRunStatus::from_task_status(TaskStatus::Completed),
+            SubagentRunStatus::Completed
+        );
+
+        assert!(AgentStatus::Idle.can_transition_to(AgentStatus::Running));
+        assert!(AgentStatus::Running.can_transition_to(AgentStatus::Idle));
+        assert!(!AgentStatus::Disabled.can_transition_to(AgentStatus::Running));
     }
 }

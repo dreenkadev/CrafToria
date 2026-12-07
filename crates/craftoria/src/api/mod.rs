@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod approvals;
+pub mod automation;
 pub mod extractors;
 pub mod health;
 pub mod memory;
@@ -83,7 +84,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         // Health & System (`K8`)
         .route("/health", get(health::health_liveness))
         .route("/api/v1/system/status", get(health::system_status))
-        // Agents (`E5`)
+        // Agents & Roles (`E4`, `E5`)
         .route(
             "/api/v1/agents",
             get(agents::list_agents).post(agents::create_agent),
@@ -93,6 +94,16 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(agents::get_agent)
                 .patch(agents::update_agent)
                 .delete(agents::delete_agent),
+        )
+        .route(
+            "/api/v1/agent-roles",
+            get(agents::list_agent_roles).post(agents::create_agent_role),
+        )
+        .route(
+            "/api/v1/agent-roles/{id}",
+            get(agents::get_agent_role)
+                .patch(agents::update_agent_role)
+                .delete(agents::delete_agent_role),
         )
         // Sessions & Conversation History (`A9`, `A10`, `M3`, `M4`)
         .route(
@@ -110,7 +121,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(sessions::list_messages).post(sessions::post_message),
         )
         .route("/api/v1/sessions/{id}/steer", post(sessions::steer_session))
-        // Tasks & Events (`A1`, `A2`, `F9`, `K7`, `M4`)
+        // Tasks & Events (`A1`, `A2`, `E1`, `E6`, `E8`, `E9`, `F9`, `K7`, `M4`)
         .route(
             "/api/v1/tasks",
             get(tasks::list_tasks).post(tasks::create_task),
@@ -121,6 +132,20 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/tasks/{id}/resume", post(tasks::resume_task))
         .route("/api/v1/tasks/{id}/retry", post(tasks::retry_task))
         .route("/api/v1/tasks/{id}/events", get(tasks::list_task_events))
+        .route("/api/v1/tasks/{id}/subagents", get(tasks::list_subagents))
+        .route("/api/v1/tasks/{id}/delegate", post(tasks::delegate_task))
+        .route(
+            "/api/v1/tasks/{id}/subagents/aggregate",
+            post(tasks::aggregate_task_subagents),
+        )
+        .route(
+            "/api/v1/tasks/{id}/subagents/{run_id}/message",
+            post(tasks::send_subagent_message),
+        )
+        .route(
+            "/api/v1/tasks/{id}/messages",
+            get(tasks::list_task_agent_messages),
+        )
         // Memory System (`B1`–`B6`, Group G)
         .route(
             "/api/v1/memories",
@@ -181,6 +206,33 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(approvals::list_permission_profiles).post(approvals::create_permission_profile),
         )
         .route("/api/v1/audit-logs", get(approvals::list_audit_logs))
+        // Automation, Scheduling, Event Hooks & Webhooks (`F1`–`F9`, Groups J, P, U)
+        .route(
+            "/api/v1/jobs",
+            get(automation::list_jobs).post(automation::create_job),
+        )
+        .route(
+            "/api/v1/jobs/{id}",
+            patch(automation::update_job).delete(automation::delete_job),
+        )
+        .route("/api/v1/jobs/{id}/trigger", post(automation::trigger_job))
+        .route(
+            "/api/v1/hooks",
+            get(automation::list_hooks).post(automation::create_hook),
+        )
+        .route(
+            "/api/v1/hooks/{id}",
+            patch(automation::update_hook).delete(automation::delete_hook),
+        )
+        .route(
+            "/api/v1/webhooks",
+            get(automation::list_webhooks).post(automation::create_webhook),
+        )
+        .route(
+            "/api/v1/webhooks/{id}",
+            patch(automation::update_webhook).delete(automation::delete_webhook),
+        )
+        .route("/webhooks/{route_token}", post(automation::webhook_ingress))
         // WebSocket Gateway (`H4`, `A8`)
         .route("/api/v1/ws", get(ws::ws_upgrade))
         // OpenAI-Compatible API (`L3`, `A8`)

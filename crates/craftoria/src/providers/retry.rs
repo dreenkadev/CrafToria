@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use tokio_util::sync::CancellationToken;
+
 use crate::core::config::ProvidersConfig;
 
 /// Bounded exponential backoff retry policy (`F8`).
@@ -8,6 +10,7 @@ pub struct RetryPolicy {
     pub max_retries: u32,
     pub base_delay: Duration,
     pub max_delay: Duration,
+    pub jitter_ratio: f64,
 }
 
 impl From<&ProvidersConfig> for RetryPolicy {
@@ -16,6 +19,7 @@ impl From<&ProvidersConfig> for RetryPolicy {
             max_retries: cfg.max_retries,
             base_delay: Duration::from_millis(cfg.retry_base_delay_ms),
             max_delay: Duration::from_millis(cfg.retry_max_delay_ms),
+            jitter_ratio: 0.0,
         }
     }
 }
@@ -30,7 +34,35 @@ impl RetryPolicy {
         let requested_ms = retry_after_ms
             .unwrap_or(0)
             .min(self.max_delay.as_millis() as u64);
-        Duration::from_millis(capped_ms.max(requested_ms))
+        let base_ms = capped_ms.max(requested_ms);
+        if self.jitter_ratio <= 0.0 || base_ms == 0 {
+            return Duration::from_millis(base_ms);
+        }
+        let sample = rand::random::<f64>();
+        let factor = 1.0 + ((sample * 2.0 - 1.0) * self.jitter_ratio.clamp(0.0, 1.0));
+        let jittered = ((base_ms as f64) * factor).round().max(1.0) as u64;
+        Duration::from_millis(jittered.min((self.max_delay.as_millis() as u64).max(base_ms)))
+    }
+
+    pub async fn sleep_backoff(
+        &self,
+        attempt_idx: u32,
+        retry_after_ms: Option<u64>,
+        cancel: Option<&CancellationToken>,
+    ) -> bool {
+        let delay = self.delay_for_attempt(attempt_idx, retry_after_ms);
+        if delay.is_zero() {
+            return true;
+        }
+        if let Some(tok) = cancel {
+            tokio::select! {
+                _ = tok.cancelled() => false,
+                _ = tokio::time::sleep(delay) => true,
+            }
+        } else {
+            tokio::time::sleep(delay).await;
+            true
+        }
     }
 }
 
@@ -44,6 +76,7 @@ mod tests {
             max_retries: 3,
             base_delay: Duration::from_millis(100),
             max_delay: Duration::from_millis(500),
+            jitter_ratio: 0.0,
         };
         assert_eq!(
             policy.delay_for_attempt(0, None),
