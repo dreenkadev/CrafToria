@@ -124,16 +124,19 @@ fn header_str(headers: &HeaderMap, name: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// Extract normalized client address for rate-limiting / audit without requiring `ConnectInfo`.
-pub fn client_key_from_headers(headers: &HeaderMap) -> String {
-    if let Some(xff) = header_str(headers, "x-forwarded-for")
-        && let Some(first) = xff.split(',').next().map(str::trim)
-        && !first.is_empty()
-    {
-        return first.chars().take(64).collect();
-    }
-    if let Some(real_ip) = header_str(headers, "x-real-ip") {
-        return real_ip.chars().take(64).collect();
+/// Extract normalized client address for rate-limiting / audit (`F-14`).
+/// Only trusts `X-Forwarded-For` / `X-Real-IP` when `trusted_proxies` is explicitly configured.
+pub fn client_key_from_headers(headers: &HeaderMap, trusted_proxies: &[String]) -> String {
+    if !trusted_proxies.is_empty() {
+        if let Some(xff) = header_str(headers, "x-forwarded-for")
+            && let Some(first) = xff.split(',').next().map(str::trim)
+            && !first.is_empty()
+        {
+            return first.chars().take(64).collect();
+        }
+        if let Some(real_ip) = header_str(headers, "x-real-ip") {
+            return real_ip.chars().take(64).collect();
+        }
     }
     "local".to_string()
 }
@@ -142,8 +145,10 @@ pub fn user_agent_from_headers(headers: &HeaderMap) -> Option<String> {
     header_str(headers, "user-agent")
 }
 
-pub fn is_https_headers(headers: &HeaderMap) -> bool {
-    header_str(headers, "x-forwarded-proto").is_some_and(|p| p.eq_ignore_ascii_case("https"))
+/// Only trust `X-Forwarded-Proto: https` when `trusted_proxies` is explicitly configured (`F-35`).
+pub fn is_https_headers(headers: &HeaderMap, trusted_proxies: &[String]) -> bool {
+    !trusted_proxies.is_empty()
+        && header_str(headers, "x-forwarded-proto").is_some_and(|p| p.eq_ignore_ascii_case("https"))
 }
 
 /// JSON body extractor that converts malformed JSON/UTF-8 into Craftoria's `ErrorResponse` (`400 INVALID_JSON`).
@@ -232,6 +237,7 @@ pub fn ok_paged_json<T: Serialize>(
 pub fn api_err(state: &AppState, err: CraftoriaError, request_id: &str) -> Response {
     let (status, mut body) = err.to_error_response(request_id);
     body.error.message = state.redactor.redact_str(&body.error.message);
+    body.error.details = state.redactor.redact_json(&body.error.details);
     (status, Json(body)).into_response()
 }
 

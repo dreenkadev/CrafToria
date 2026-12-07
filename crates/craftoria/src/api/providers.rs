@@ -43,6 +43,18 @@ pub async fn create_provider(
     if let Err(resp) = require_scope(&state, &user, "providers:write", "providers", &ctx).await {
         return resp;
     }
+    if (body.secret_ref_id.is_some() || body.secret_ref_name.is_some())
+        && let Err(resp) = require_scope(
+            &state,
+            &user,
+            "secrets:read",
+            "providers:secret_binding",
+            &ctx,
+        )
+        .await
+    {
+        return resp;
+    }
     match state
         .providers_registry
         .create_provider_linked(body.base, body.secret_ref_id, body.secret_ref_name)

@@ -65,7 +65,10 @@ pub fn canonicalize_in_workspace(
             && let Ok(target) = std::fs::read_link(&joined)
         {
             if target.is_absolute() {
-                if !target.starts_with(&canonical_root) {
+                let normalized = lexically_normalize(&target);
+                if !normalized.starts_with(&canonical_root)
+                    || is_protected_path(&normalized, &canonical_root)
+                {
                     return Err(CraftoriaError::forbidden(
                         "WORKSPACE_BOUNDARY_VIOLATION",
                         format!("dangling symlink '{requested_rel}' targets outside workspace"),
@@ -75,7 +78,9 @@ pub fn canonicalize_in_workspace(
                 && let Ok(canon_parent) = std::fs::canonicalize(parent)
             {
                 let normalized = lexically_normalize(&canon_parent.join(&target));
-                if !normalized.starts_with(&canonical_root) {
+                if !normalized.starts_with(&canonical_root)
+                    || is_protected_path(&normalized, &canonical_root)
+                {
                     return Err(CraftoriaError::forbidden(
                         "WORKSPACE_BOUNDARY_VIOLATION",
                         format!("dangling symlink '{requested_rel}' escapes workspace"),
@@ -140,7 +145,10 @@ fn resolve_via_nearest_existing_ancestor(
         {
             if let Ok(target) = std::fs::read_link(&current) {
                 if target.is_absolute() {
-                    if !target.starts_with(canonical_root) {
+                    let normalized = lexically_normalize(&target);
+                    if !normalized.starts_with(canonical_root)
+                        || is_protected_path(&normalized, canonical_root)
+                    {
                         return Err(CraftoriaError::forbidden(
                             "WORKSPACE_BOUNDARY_VIOLATION",
                             format!(
@@ -152,7 +160,9 @@ fn resolve_via_nearest_existing_ancestor(
                     && let Ok(canon_parent) = std::fs::canonicalize(parent)
                 {
                     let normalized = lexically_normalize(&canon_parent.join(&target));
-                    if !normalized.starts_with(canonical_root) {
+                    if !normalized.starts_with(canonical_root)
+                        || is_protected_path(&normalized, canonical_root)
+                    {
                         return Err(CraftoriaError::forbidden(
                             "WORKSPACE_BOUNDARY_VIOLATION",
                             format!("dangling symlink in path '{requested_rel}' escapes workspace"),
@@ -210,7 +220,7 @@ fn resolve_via_nearest_existing_ancestor(
     Ok(rebuilt)
 }
 
-fn is_protected_path(resolved: &Path, canonical_root: &Path) -> bool {
+pub fn is_protected_path(resolved: &Path, canonical_root: &Path) -> bool {
     let rel = resolved.strip_prefix(canonical_root).unwrap_or(resolved);
     for comp in rel.components() {
         if let Component::Normal(s) = comp {

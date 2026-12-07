@@ -294,6 +294,19 @@ pub async fn update_skill(
     {
         return resp;
     }
+    if (body.approval_status == Some(crate::skills::SkillApprovalStatus::Approved)
+        || body.confirm_permissions)
+        && let Err(resp) = require_scope(
+            &state,
+            &principal,
+            "approvals:decide",
+            &format!("skill:{id}:approve"),
+            &ctx,
+        )
+        .await
+    {
+        return resp;
+    }
 
     match state
         .skills
@@ -333,7 +346,6 @@ pub async fn validate_skill(
     {
         return resp;
     }
-
     match state
         .skills
         .revalidate_skill(&principal.user_id, &id, &ctx.correlation_id)
@@ -380,7 +392,6 @@ pub async fn delete_skill(
     {
         return resp;
     }
-
     match state
         .skills
         .delete_skill(&principal.user_id, &id, &ctx.correlation_id)

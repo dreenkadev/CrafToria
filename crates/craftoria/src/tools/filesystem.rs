@@ -225,7 +225,10 @@ impl ToolHandler for ListDirTool {
                 }
                 let entry_path = entry.path();
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if is_protected_db_file(&name) || name.starts_with(".craftoria_tmp_") {
+                if is_protected_db_file(&name)
+                    || name.starts_with(".craftoria_tmp_")
+                    || crate::security::path_guard::is_protected_path(&entry_path, &canonical_root)
+                {
                     continue;
                 }
 
@@ -610,6 +613,7 @@ impl ToolHandler for SearchFilesTool {
                     if is_skipped_search_dir(fname)
                         || is_protected_db_file(fname)
                         || fname.starts_with(".craftoria_tmp_")
+                        || crate::security::path_guard::is_protected_path(&child, &canonical_root)
                     {
                         continue;
                     }

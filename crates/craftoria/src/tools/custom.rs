@@ -388,13 +388,23 @@ async fn send_guarded_custom_http(
 ) -> Result<crate::tools::ssrf::GuardedHttpResponse> {
     let mut current_url = raw_url.to_string();
     let mut cur_method = method;
+    let initial_origin = url::Url::parse(raw_url)
+        .ok()
+        .and_then(|u| crate::tools::ssrf::url_origin_key(&u));
 
     for hop in 0..=ssrf.max_redirects {
         let pinned = ssrf.validate_and_resolve_url(&current_url).await?;
         let client = ssrf.build_pinned_client(&pinned, timeout)?;
+        let same_origin = initial_origin.is_some()
+            && initial_origin == crate::tools::ssrf::url_origin_key(&pinned.url);
+        let hop_headers = if same_origin {
+            headers.clone()
+        } else {
+            crate::tools::ssrf::strip_sensitive_headers(&headers)
+        };
         let mut req = client
             .request(cur_method.clone(), pinned.url.clone())
-            .headers(headers.clone());
+            .headers(hop_headers);
         if matches!(
             cur_method,
             Method::POST | Method::PUT | Method::PATCH | Method::DELETE
@@ -459,25 +469,38 @@ async fn send_guarded_custom_http(
             .and_then(|v| v.to_str().ok())
             .unwrap_or("application/octet-stream")
             .to_string();
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| CraftoriaError::ProviderUnavailable {
-                code: "NETWORK_ERROR",
-                message: format!("failed reading custom HTTP response: {e}"),
-                retryable: true,
-            })?;
-        if bytes.len() > max_bytes {
+        let mut resp = resp;
+        if let Some(len) = resp.content_length()
+            && len as usize > max_bytes
+        {
             return Err(CraftoriaError::bad_request(
                 "RESPONSE_TOO_LARGE",
                 format!("custom HTTP response exceeded {max_bytes} byte cap"),
             ));
         }
+        let mut bytes = Vec::with_capacity(max_bytes.min(64 * 1024));
+        while let Some(chunk) =
+            resp.chunk()
+                .await
+                .map_err(|e| CraftoriaError::ProviderUnavailable {
+                    code: "NETWORK_ERROR",
+                    message: format!("failed reading custom HTTP response: {e}"),
+                    retryable: true,
+                })?
+        {
+            if bytes.len().saturating_add(chunk.len()) > max_bytes {
+                return Err(CraftoriaError::bad_request(
+                    "RESPONSE_TOO_LARGE",
+                    format!("custom HTTP response exceeded {max_bytes} byte cap"),
+                ));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
         return Ok(crate::tools::ssrf::GuardedHttpResponse {
             final_url: pinned.url.to_string(),
             status: status.as_u16(),
             content_type,
-            body: bytes.to_vec(),
+            body: bytes,
         });
     }
 

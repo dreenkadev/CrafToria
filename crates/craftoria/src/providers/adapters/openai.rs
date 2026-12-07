@@ -18,14 +18,14 @@ use crate::providers::types::{
 };
 
 pub struct OpenAiCompatibleAdapter {
-    client: reqwest::Client,
+    _client: reqwest::Client,
     provider_type: ProviderType,
 }
 
 impl OpenAiCompatibleAdapter {
     pub fn new(client: reqwest::Client, provider_type: ProviderType) -> Self {
         Self {
-            client,
+            _client: client,
             provider_type,
         }
     }
@@ -165,10 +165,11 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
             ));
         }
         let endpoint = format!("{base}/chat/completions");
-        verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
+        let client =
+            verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints)
+                .await?;
 
-        let builder = self
-            .client
+        let builder = client
             .post(&endpoint)
             .timeout(ctx.timeout)
             .json(&self.build_request_body(&req));
@@ -203,10 +204,11 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
             ));
         }
         let endpoint = format!("{base}/chat/completions");
-        verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
+        let client =
+            verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints)
+                .await?;
 
-        let builder = self
-            .client
+        let builder = client
             .post(&endpoint)
             .timeout(ctx.timeout)
             .json(&self.build_request_body(&req));
@@ -363,10 +365,12 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
             ));
         }
         let endpoint = format!("{base}/models");
-        verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
+        let client =
+            verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints)
+                .await?;
 
         let started = Instant::now();
-        let builder = self.client.get(&endpoint).timeout(ctx.timeout);
+        let builder = client.get(&endpoint).timeout(ctx.timeout);
         let resp = ctx
             .apply_auth_and_headers(builder)
             .send()
@@ -388,7 +392,9 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
     ) -> Result<ImageGenerationResponse, ProviderError> {
         let base = require_base_url(ctx)?;
         let endpoint = format!("{base}/images/generations");
-        verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
+        let client =
+            verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints)
+                .await?;
 
         let mut payload = serde_json::json!({
             "model": req.model_name,
@@ -403,11 +409,7 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
             payload["style"] = serde_json::json!(style);
         }
 
-        let builder = self
-            .client
-            .post(&endpoint)
-            .timeout(ctx.timeout)
-            .json(&payload);
+        let builder = client.post(&endpoint).timeout(ctx.timeout).json(&payload);
         let resp = ctx
             .apply_auth_and_headers(builder)
             .send()
@@ -440,10 +442,10 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
                 message: format!("invalid base64 image payload from provider: {e}"),
             })?
         } else if let Some(img_url) = first.url {
-            verify_outbound_target(&img_url, self.provider_type, ctx.allow_private_endpoints)
-                .await?;
-            let img_resp = self
-                .client
+            let img_client =
+                verify_outbound_target(&img_url, self.provider_type, ctx.allow_private_endpoints)
+                    .await?;
+            let img_resp = img_client
                 .get(&img_url)
                 .timeout(ctx.timeout)
                 .send()
@@ -489,7 +491,9 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
     ) -> Result<AudioTranscriptionResponse, ProviderError> {
         let base = require_base_url(ctx)?;
         let endpoint = format!("{base}/audio/transcriptions");
-        verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
+        let client =
+            verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints)
+                .await?;
 
         let mut fields: Vec<(&str, &str)> = vec![("model", req.model_name.as_str())];
         if let Some(lang) = req.language.as_deref().filter(|s| !s.trim().is_empty()) {
@@ -503,8 +507,7 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
             ("file", &req.filename, &req.mime_type, &req.audio_bytes),
         );
 
-        let builder = self
-            .client
+        let builder = client
             .post(&endpoint)
             .timeout(ctx.timeout)
             .header("content-type", content_type)
@@ -548,7 +551,9 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
     ) -> Result<SpeechSynthesisResponse, ProviderError> {
         let base = require_base_url(ctx)?;
         let endpoint = format!("{base}/audio/speech");
-        verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
+        let client =
+            verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints)
+                .await?;
 
         let payload = serde_json::json!({
             "model": req.model_name,
@@ -556,11 +561,7 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
             "voice": req.voice,
             "response_format": req.format,
         });
-        let builder = self
-            .client
-            .post(&endpoint)
-            .timeout(ctx.timeout)
-            .json(&payload);
+        let builder = client.post(&endpoint).timeout(ctx.timeout).json(&payload);
         let resp = ctx
             .apply_auth_and_headers(builder)
             .send()

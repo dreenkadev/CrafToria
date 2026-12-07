@@ -375,7 +375,8 @@ impl ChannelAdapter for DiscordAdapter {
             ctx.header("x-signature-ed25519"),
             ctx.header("x-signature-timestamp"),
         ) {
-            verify_discord_ed25519(pk_hex, ts, &ctx.body, sig_hex)
+            is_discord_timestamp_fresh(ts, 300)
+                && verify_discord_ed25519(pk_hex, ts, &ctx.body, sig_hex)
         } else if let (Some(sec), Some(sig)) = (
             webhook_secret.filter(|s| !s.is_empty()),
             ctx.header("x-craftoria-signature")
@@ -510,6 +511,16 @@ impl ChannelAdapter for DiscordAdapter {
             }),
         }
     }
+}
+
+pub fn is_discord_timestamp_fresh(timestamp: &str, max_skew_secs: u64) -> bool {
+    let Ok(epoch) = timestamp.trim().parse::<i64>() else {
+        return false;
+    };
+    let Some(ts) = chrono::DateTime::from_timestamp(epoch, 0) else {
+        return false;
+    };
+    (chrono::Utc::now() - ts).num_seconds().unsigned_abs() <= max_skew_secs
 }
 
 pub fn verify_discord_ed25519(

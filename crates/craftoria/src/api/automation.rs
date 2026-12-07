@@ -181,6 +181,29 @@ pub async fn create_hook(
     if let Err(resp) = require_scope(&state, &principal, "automation:write", "hooks", &ctx).await {
         return resp;
     }
+    match body.action_type {
+        crate::automation::models::HookActionType::AgentTask => {
+            if let Err(resp) =
+                require_scope(&state, &principal, "tasks:write", "hooks:agent_task", &ctx).await
+            {
+                return resp;
+            }
+        }
+        crate::automation::models::HookActionType::Workflow => {
+            if let Err(resp) = require_scope(
+                &state,
+                &principal,
+                "workflows:write",
+                "hooks:workflow",
+                &ctx,
+            )
+            .await
+            {
+                return resp;
+            }
+        }
+        crate::automation::models::HookActionType::Notification => {}
+    }
     match state
         .automation
         .hooks
@@ -269,6 +292,34 @@ pub async fn create_webhook(
         require_scope(&state, &principal, "integrations:write", "webhooks", &ctx).await
     {
         return resp;
+    }
+    match body.target_type {
+        crate::automation::models::WebhookTargetType::AgentTask => {
+            if let Err(resp) = require_scope(
+                &state,
+                &principal,
+                "tasks:write",
+                "webhooks:agent_task",
+                &ctx,
+            )
+            .await
+            {
+                return resp;
+            }
+        }
+        crate::automation::models::WebhookTargetType::Workflow => {
+            if let Err(resp) = require_scope(
+                &state,
+                &principal,
+                "workflows:write",
+                "webhooks:workflow",
+                &ctx,
+            )
+            .await
+            {
+                return resp;
+            }
+        }
     }
     match state
         .automation

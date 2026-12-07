@@ -628,10 +628,39 @@ pub fn compute_hmac_signature(secret: &str, payload: &[u8]) -> String {
     format!("sha256={}", hex::encode(mac.finalize().into_bytes()))
 }
 
+/// Compute replay-resistant timestamp-bound HMAC-SHA256 (`v1=<hex>` over `"{timestamp}.{payload}"`, `F-27`).
+pub fn compute_timestamped_hmac_signature(secret: &str, timestamp: &str, payload: &[u8]) -> String {
+    let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts any key size");
+    mac.update(timestamp.as_bytes());
+    mac.update(b".");
+    mac.update(payload);
+    format!("v1={}", hex::encode(mac.finalize().into_bytes()))
+}
+
 fn verify_webhook_auth(headers: &HeaderMap, raw_body: &[u8], secret: &str) -> bool {
     if let Some(sig) = header_str(headers, "x-craftoria-signature")
         .or_else(|| header_str(headers, "x-hub-signature-256"))
     {
+        // Preferred replay-resistant `v1=` signature binds `x-craftoria-timestamp` + body (`F-27`).
+        if let Some(v1_hex) = sig.strip_prefix("v1=") {
+            let Some(ts_raw) = header_str(headers, "x-craftoria-timestamp")
+                .or_else(|| header_str(headers, "x-webhook-timestamp"))
+            else {
+                return false;
+            };
+            if let Ok(sig_bytes) = hex::decode(v1_hex.trim())
+                && let Ok(mut mac) = HmacSha256::new_from_slice(secret.as_bytes())
+            {
+                mac.update(ts_raw.as_bytes());
+                mac.update(b".");
+                mac.update(raw_body);
+                if mac.verify_slice(&sig_bytes).is_ok() {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         let hex_part = sig.strip_prefix("sha256=").unwrap_or(&sig);
         if let Ok(sig_bytes) = hex::decode(hex_part.trim())
             && let Ok(mut mac) = HmacSha256::new_from_slice(secret.as_bytes())

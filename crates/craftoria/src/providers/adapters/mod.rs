@@ -225,12 +225,13 @@ pub(crate) fn default_base_url(provider_type: ProviderType) -> &'static str {
     }
 }
 
-/// Post-DNS SSRF validation before dispatching outbound provider HTTP requests (`I10`).
+/// Post-DNS SSRF validation + IP-pinned `reqwest::Client` builder before dispatching
+/// outbound provider HTTP requests (`I10`, `F-10`).
 pub(crate) async fn verify_outbound_target(
     raw_url: &str,
     provider_type: ProviderType,
     allow_private_endpoints: bool,
-) -> Result<(), ProviderError> {
+) -> Result<reqwest::Client, ProviderError> {
     let parsed = url::Url::parse(raw_url)
         .map_err(|e| ProviderError::InvalidRequest(format!("invalid provider URL: {e}")))?;
 
@@ -241,75 +242,65 @@ pub(crate) async fn verify_outbound_target(
         )));
     }
 
-    let host = parsed
+    let raw_host = parsed
         .host_str()
         .ok_or_else(|| ProviderError::InvalidRequest("provider URL missing host".into()))?;
+    let host = raw_host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(raw_host);
     let port = parsed.port_or_known_default().unwrap_or(443);
 
-    if allow_private_endpoints || provider_type == ProviderType::Ollama {
-        // Still block link-local cloud metadata IP 169.254.0.0/16 even in local mode.
-        if let Ok(ip) = host.parse::<std::net::IpAddr>()
-            && is_link_local(ip)
-        {
-            return Err(ProviderError::InvalidRequest(format!(
-                "blocked link-local/metadata IP '{ip}'"
-            )));
-        }
-        return Ok(());
-    }
+    // Always resolve DNS (even for Ollama or allow_private_endpoints) so hostnames resolving
+    // to cloud metadata (169.254.0.0/16, fe80::/10, fd00:ec2::254) or private networks are caught.
+    let mut resolved_addrs: Vec<std::net::SocketAddr> =
+        if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+            vec![std::net::SocketAddr::new(ip, port)]
+        } else {
+            tokio::net::lookup_host((host, port))
+                .await
+                .map_err(|e| ProviderError::TransportError(format!("DNS lookup failed: {e}")))?
+                .collect()
+        };
 
-    let addrs = tokio::net::lookup_host((host, port))
-        .await
-        .map_err(|e| ProviderError::TransportError(format!("DNS lookup failed: {e}")))?;
-
-    let mut found_any = false;
-    for addr in addrs {
-        found_any = true;
-        if is_blocked_ip(addr.ip()) {
-            return Err(ProviderError::InvalidRequest(format!(
-                "resolved IP '{}' is blocked by SSRF policy",
-                addr.ip()
-            )));
-        }
-    }
-
-    if !found_any {
+    if resolved_addrs.is_empty() {
         return Err(ProviderError::TransportError(
             "DNS lookup returned zero addresses".into(),
         ));
     }
-    Ok(())
-}
 
-fn is_link_local(ip: std::net::IpAddr) -> bool {
-    match ip {
-        std::net::IpAddr::V4(v4) => v4.is_link_local(),
-        std::net::IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return mapped.is_link_local();
+    for addr in &resolved_addrs {
+        let ip = addr.ip();
+        if crate::tools::ssrf::is_link_local_or_metadata(ip) {
+            return Err(ProviderError::InvalidRequest(format!(
+                "blocked link-local/metadata IP '{ip}'"
+            )));
+        }
+        if allow_private_endpoints {
+            continue;
+        }
+        if provider_type == ProviderType::Ollama {
+            // Without allow_private_endpoints, Ollama is restricted to loopback or public IPs (never RFC1918).
+            if !ip.is_loopback() && crate::tools::ssrf::is_blocked_ip(ip) {
+                return Err(ProviderError::InvalidRequest(format!(
+                    "resolved IP '{ip}' is blocked by SSRF policy"
+                )));
             }
-            (v6.segments()[0] & 0xffc0) == 0xfe80
+        } else if crate::tools::ssrf::is_blocked_ip(ip) {
+            return Err(ProviderError::InvalidRequest(format!(
+                "resolved IP '{ip}' is blocked by SSRF policy"
+            )));
         }
     }
-}
 
-fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
-    match ip {
-        std::net::IpAddr::V4(v4) => {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64)
-        }
-        std::net::IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return is_blocked_ip(std::net::IpAddr::V4(mapped));
-            }
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || (v6.segments()[0] & 0xfe00) == 0xfc00
-                || (v6.segments()[0] & 0xffc0) == 0xfe80
-        }
+    resolved_addrs.truncate(1);
+    let mut builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+    if host.parse::<std::net::IpAddr>().is_err()
+        && let Some(&first) = resolved_addrs.first()
+    {
+        builder = builder.resolve_to_addrs(host, &[first]);
     }
+    builder
+        .build()
+        .map_err(|e| ProviderError::TransportError(format!("failed to build HTTP client: {e}")))
 }

@@ -17,12 +17,12 @@ use crate::providers::types::{
 };
 
 pub struct OllamaAdapter {
-    client: reqwest::Client,
+    _client: reqwest::Client,
 }
 
 impl OllamaAdapter {
     pub fn new(client: reqwest::Client) -> Self {
-        Self { client }
+        Self { _client: client }
     }
 
     fn build_body(&self, req: &NormalizedChatRequest) -> serde_json::Value {
@@ -115,11 +115,11 @@ impl ProviderAdapter for OllamaAdapter {
         req.stream = false;
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/api/chat");
-        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
-            .await?;
+        let client =
+            verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
+                .await?;
 
-        let resp = self
-            .client
+        let resp = client
             .post(&endpoint)
             .timeout(ctx.timeout)
             .json(&self.build_body(&req))
@@ -152,11 +152,11 @@ impl ProviderAdapter for OllamaAdapter {
         req.stream = true;
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/api/chat");
-        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
-            .await?;
+        let client =
+            verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
+                .await?;
 
-        let resp = self
-            .client
+        let resp = client
             .post(&endpoint)
             .timeout(ctx.timeout)
             .json(&self.build_body(&req))
@@ -244,12 +244,12 @@ impl ProviderAdapter for OllamaAdapter {
     async fn health_check(&self, ctx: &AdapterCallContext) -> Result<u64, ProviderError> {
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/api/tags");
-        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
-            .await?;
+        let client =
+            verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
+                .await?;
 
         let started = Instant::now();
-        let resp = self
-            .client
+        let resp = client
             .get(&endpoint)
             .timeout(ctx.timeout)
             .send()

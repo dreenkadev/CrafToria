@@ -835,8 +835,14 @@ impl SkillService {
                 None => Vec::new(),
             };
             let new_meta = build_metadata_json(&parsed, &report, &resources);
+            let elevated = detect_permission_elevation(&existing.metadata_json, &parsed);
+            let next_approval = if elevated {
+                SkillApprovalStatus::Pending
+            } else {
+                existing.approval_status
+            };
             let keep_enabled =
-                existing.enabled && existing.approval_status == SkillApprovalStatus::Approved;
+                !elevated && existing.enabled && next_approval == SkillApprovalStatus::Approved;
             self.repo
                 .update_content_in_tx(
                     &mut tx,
@@ -846,10 +852,12 @@ impl SkillService {
                     &new_meta,
                     SkillValidationStatus::Valid,
                     errs_val.as_ref(),
-                    existing.approval_status,
+                    next_approval,
                     keep_enabled,
                 )
                 .await?;
+            // Always evict cached instructions so revalidated on-disk edits take effect immediately.
+            self.loader.evict_skill_globally(&existing.id).await;
         } else {
             self.repo
                 .update_validation_in_tx(

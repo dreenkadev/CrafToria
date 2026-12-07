@@ -14,6 +14,7 @@ struct BucketState {
 struct FailureState {
     consecutive_failures: u32,
     locked_until: Option<Instant>,
+    last_seen: Instant,
 }
 
 /// Shared gateway rate-limiter & login brute-force backoff tracker (`H3`, `I8`).
@@ -31,7 +32,16 @@ impl GatewayRateLimiter {
 
         let mut guard = self.buckets.lock().await;
         if guard.len() >= 4096 && !guard.contains_key(key) {
-            guard.clear();
+            // Evict stale/refilled buckets first instead of wiping active throttles (`F-14`).
+            guard.retain(|_, b| now.duration_since(b.last_refill) < Duration::from_secs(300));
+            if guard.len() >= 4096
+                && let Some(oldest_key) = guard
+                    .iter()
+                    .min_by_key(|(_, b)| b.last_refill)
+                    .map(|(k, _)| k.clone())
+            {
+                guard.remove(&oldest_key);
+            }
         }
         let entry = guard.entry(key.to_string()).or_insert(BucketState {
             tokens: cap,
@@ -73,12 +83,33 @@ impl GatewayRateLimiter {
         let now = Instant::now();
         let mut guard = self.auth_failures.lock().await;
         if guard.len() >= 2048 && !guard.contains_key(key) {
-            guard.clear();
+            // Never wipe active lockouts (`F-14`): evict only unlocked/stale entries first.
+            guard.retain(|_, st| {
+                st.locked_until.is_some_and(|u| u > now)
+                    || now.duration_since(st.last_seen) < Duration::from_secs(600)
+            });
+            if guard.len() >= 2048
+                && let Some(evict_key) = guard
+                    .iter()
+                    .filter(|(_, st)| st.locked_until.is_none_or(|u| u <= now))
+                    .min_by_key(|(_, st)| st.last_seen)
+                    .map(|(k, _)| k.clone())
+                    .or_else(|| {
+                        guard
+                            .iter()
+                            .min_by_key(|(_, st)| st.last_seen)
+                            .map(|(k, _)| k.clone())
+                    })
+            {
+                guard.remove(&evict_key);
+            }
         }
         let entry = guard.entry(key.to_string()).or_insert(FailureState {
             consecutive_failures: 0,
             locked_until: None,
+            last_seen: now,
         });
+        entry.last_seen = now;
         entry.consecutive_failures = entry.consecutive_failures.saturating_add(1);
         if entry.consecutive_failures >= burst_threshold.max(3) {
             let exp = (entry.consecutive_failures - burst_threshold.max(3)).min(6);
@@ -89,5 +120,15 @@ impl GatewayRateLimiter {
 
     pub async fn clear_login_failures(&self, key: &str) {
         self.auth_failures.lock().await.remove(key);
+    }
+
+    /// Clear all IP and per-user login lockouts for a username after admin password recovery.
+    pub async fn clear_login_failures_for_user(&self, username: &str) {
+        let suffix = format!(":{}", username.trim().to_ascii_lowercase());
+        self.auth_failures
+            .lock()
+            .await
+            .retain(|k, _| !k.ends_with(&suffix));
+        self.buckets.lock().await.remove("login_ip:local");
     }
 }

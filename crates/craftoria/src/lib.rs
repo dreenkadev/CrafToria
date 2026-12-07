@@ -163,8 +163,10 @@ impl AppState {
             }
         };
         let audit = AuditLogger::new(db.clone(), redactor.clone());
-        let auth = AuthService::new(db.clone(), audit.clone()).with_events(events.clone());
         let rate_limiter = GatewayRateLimiter::default();
+        let auth = AuthService::new(db.clone(), audit.clone())
+            .with_events(events.clone())
+            .with_rate_limiter(rate_limiter.clone());
         let permissions = PermissionEvaluator::new(db.clone());
         let approvals =
             ApprovalService::new(db.clone(), events.clone(), audit.clone(), redactor.clone())

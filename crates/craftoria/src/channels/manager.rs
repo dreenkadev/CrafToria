@@ -982,25 +982,47 @@ impl ChannelManager {
 
         match cmd.as_str() {
             "/sessions" => {
-                let (items, _) = self.sessions.list(None, None, None, 10).await?;
-                if items.is_empty() {
-                    return Ok(Some("No sessions found.".to_string()));
+                // Scope `/sessions` strictly to sessions associated with this channel connection (`F-16`).
+                let mut allowed_ids: Vec<String> = sqlx::query_scalar(
+                    r#"
+                    SELECT DISTINCT t.session_id
+                    FROM channel_task_routes r
+                    JOIN tasks t ON t.id = r.task_id
+                    WHERE r.channel_connection_id = ? AND t.session_id IS NOT NULL
+                    ORDER BY r.created_at DESC
+                    LIMIT 10
+                    "#,
+                )
+                .bind(&conn.id)
+                .fetch_all(self.db.read_pool())
+                .await
+                .unwrap_or_default();
+                if let Some(ref cur_sid) = conn.session_id
+                    && !allowed_ids.contains(cur_sid)
+                {
+                    allowed_ids.insert(0, cur_sid.clone());
                 }
-                let lines: Vec<String> = items
-                    .into_iter()
-                    .map(|s| {
+                if allowed_ids.is_empty() {
+                    return Ok(Some("No sessions found for this channel.".to_string()));
+                }
+                let mut lines = Vec::new();
+                for sid in allowed_ids {
+                    if let Ok(s) = self.sessions.get(&sid).await {
                         let marker = if conn.session_id.as_deref() == Some(s.id.as_str()) {
                             "*"
                         } else {
                             "-"
                         };
-                        format!(
+                        lines.push(format!(
                             "{marker} {} ({})",
                             s.id,
                             s.title.as_deref().unwrap_or("Untitled")
-                        )
-                    })
-                    .collect();
+                        ));
+                    }
+                }
+                if lines.is_empty() {
+                    return Ok(Some("No sessions found for this channel.".to_string()));
+                }
                 Ok(Some(format!("Sessions:\n{}", lines.join("\n"))))
             }
             "/session" => {
@@ -1008,6 +1030,26 @@ impl ChannelManager {
                     return Ok(Some(format!(
                         "Active session: {}",
                         conn.session_id.as_deref().unwrap_or("(none)")
+                    )));
+                }
+                let is_bound_to_channel = conn.session_id.as_deref() == Some(rest)
+                    || sqlx::query_scalar::<_, i64>(
+                        r#"
+                        SELECT COUNT(*)
+                        FROM channel_task_routes r
+                        JOIN tasks t ON t.id = r.task_id
+                        WHERE r.channel_connection_id = ? AND t.session_id = ?
+                        "#,
+                    )
+                    .bind(&conn.id)
+                    .bind(rest)
+                    .fetch_one(self.db.read_pool())
+                    .await
+                    .unwrap_or(0)
+                        > 0;
+                if !is_bound_to_channel {
+                    return Ok(Some(format!(
+                        "Session '{rest}' is not authorized for this channel."
                     )));
                 }
                 if self.sessions.get(rest).await.is_err() {
@@ -1091,6 +1133,46 @@ impl ChannelManager {
                 } else {
                     ApprovalDecision::Denied
                 };
+                // Enforce channel ownership of the approval's originating task/session (`F-16`).
+                let approval_task_id: Option<String> =
+                    sqlx::query_scalar("SELECT task_id FROM approvals WHERE id = ?")
+                        .bind(apr_id)
+                        .fetch_optional(self.db.read_pool())
+                        .await
+                        .ok()
+                        .flatten();
+                let authorized_for_channel = if let Some(ref tid) = approval_task_id {
+                    let via_route = sqlx::query_scalar::<_, i64>(
+                        "SELECT COUNT(*) FROM channel_task_routes WHERE channel_connection_id = ? AND task_id = ?",
+                    )
+                    .bind(&conn.id)
+                    .bind(tid)
+                    .fetch_one(self.db.read_pool())
+                    .await
+                    .unwrap_or(0)
+                        > 0;
+                    let via_session = if let Some(ref sid) = conn.session_id {
+                        sqlx::query_scalar::<_, i64>(
+                            "SELECT COUNT(*) FROM tasks WHERE id = ? AND session_id = ?",
+                        )
+                        .bind(tid)
+                        .bind(sid)
+                        .fetch_one(self.db.read_pool())
+                        .await
+                        .unwrap_or(0)
+                            > 0
+                    } else {
+                        false
+                    };
+                    via_route || via_session
+                } else {
+                    false
+                };
+                if !authorized_for_channel {
+                    return Ok(Some(format!(
+                        "Approval '{apr_id}' is not associated with this channel."
+                    )));
+                }
                 match self
                     .approvals
                     .decide(

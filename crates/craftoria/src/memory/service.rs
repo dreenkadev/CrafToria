@@ -487,7 +487,16 @@ impl MemoryRuntimePort for MemoryService {
         };
 
         let new_tags = match input.tags {
-            Some(ref tags) => Some(normalize_tags(tags)?),
+            Some(ref tags) => {
+                let normalized = normalize_tags(tags)?;
+                let mut scrubbed_tags = Vec::with_capacity(normalized.len());
+                for tag in normalized {
+                    let (clean, _) =
+                        apply_secret_policy(&self.redactor, &tag, input.secret_policy)?;
+                    scrubbed_tags.push(clean);
+                }
+                Some(scrubbed_tags)
+            }
             None => None,
         };
 

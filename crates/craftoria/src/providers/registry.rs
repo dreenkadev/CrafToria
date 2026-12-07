@@ -216,12 +216,17 @@ impl ProviderRegistry {
             None => existing.base_url.clone(),
         };
 
+        let origin_changed = url_origin_tuple(existing.base_url.as_deref())
+            != url_origin_tuple(new_base_url.as_deref());
         let new_secret_ref = if let Some(key) = &input.api_key {
             let sec = self
                 .secrets
                 .put_secret(&format!("provider:{}", existing.name), key)
                 .await?;
             Some(sec.id)
+        } else if origin_changed {
+            // Security (`F-04`): prevent exfiltrating an existing provider secret by redirecting `base_url`.
+            None
         } else {
             existing.secret_ref_id.clone()
         };
@@ -714,8 +719,9 @@ pub fn validate_provider_url(
         ));
     };
 
-    // Always block link-local / cloud metadata addresses (169.254.0.0/16, fe80::/10).
-    if let Ok(ip) = host.parse::<IpAddr>() {
+    // Always block link-local / cloud metadata addresses (169.254.0.0/16, fe80::/10, fd00:ec2::254).
+    let unbracketed_host = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = unbracketed_host.parse::<IpAddr>() {
         if is_metadata_or_link_local(ip) {
             return Err(CraftoriaError::forbidden(
                 "SSRF_BLOCKED",
@@ -730,7 +736,7 @@ pub fn validate_provider_url(
                 format!("private/loopback provider endpoint '{ip}' is blocked"),
             ));
         }
-    } else if host.eq_ignore_ascii_case("localhost")
+    } else if unbracketed_host.eq_ignore_ascii_case("localhost")
         && !allow_private_endpoints
         && provider_type != ProviderType::Ollama
     {
@@ -741,6 +747,17 @@ pub fn validate_provider_url(
     }
 
     Ok(())
+}
+
+fn url_origin_tuple(raw: Option<&str>) -> Option<(String, String, u16)> {
+    let raw = raw?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let parsed = url::Url::parse(raw).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let port = parsed.port_or_known_default().unwrap_or(0);
+    Some((parsed.scheme().to_ascii_lowercase(), host, port))
 }
 
 fn is_metadata_or_link_local(ip: IpAddr) -> bool {

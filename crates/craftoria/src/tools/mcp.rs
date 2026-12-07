@@ -1362,11 +1362,20 @@ async fn connect_sse_transport(
         })?
         .map_err(|_| disconnected_err("MCP SSE task exited unexpectedly"))??;
 
-    // SSRF-check the SSE-advertised message POST URL too (`SECURITY-ARCHITECTURE` §21.2).
-    let _ = ssrf
+    // SSRF-check & enforce strict same-origin on the SSE-advertised message POST URL (`F-13`, `SECURITY-ARCHITECTURE` §21.2).
+    let post_pinned = ssrf
         .validate_and_resolve_url(&post_url)
         .await
         .inspect_err(|_| sse_task.abort())?;
+    let sse_origin = crate::tools::ssrf::url_origin_key(&pinned.url);
+    let post_origin = crate::tools::ssrf::url_origin_key(&post_pinned.url);
+    if sse_origin.is_none() || sse_origin != post_origin {
+        sse_task.abort();
+        return Err(CraftoriaError::forbidden(
+            "MCP_SSE_CROSS_ORIGIN_ENDPOINT",
+            "MCP SSE endpoint URL must match the SSE server origin",
+        ));
+    }
 
     Ok(Arc::new(SseTransportState {
         post_url,

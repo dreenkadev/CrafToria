@@ -121,6 +121,7 @@ pub struct AuthService {
     db: Database,
     audit: AuditLogger,
     events: Option<EventBus>,
+    rate_limiter: Option<crate::api::rate_limit::GatewayRateLimiter>,
     revocations_tx: broadcast::Sender<AuthRevocationEvent>,
 }
 
@@ -131,12 +132,21 @@ impl AuthService {
             db,
             audit,
             events: None,
+            rate_limiter: None,
             revocations_tx,
         }
     }
 
     pub fn with_events(mut self, events: EventBus) -> Self {
         self.events = Some(events);
+        self
+    }
+
+    pub fn with_rate_limiter(
+        mut self,
+        rate_limiter: crate::api::rate_limit::GatewayRateLimiter,
+    ) -> Self {
+        self.rate_limiter = Some(rate_limiter);
         self
     }
 
@@ -941,6 +951,16 @@ impl AuthService {
             .bind(&user_id)
             .execute(&mut *tx)
             .await?;
+        }
+        // Also revoke any legacy direct `devices.token_hash` rows on password reset (`F-34`).
+        sqlx::query("UPDATE devices SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ?")
+            .bind(&now)
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await?;
+
+        if let Some(ref limiter) = self.rate_limiter {
+            limiter.clear_login_failures_for_user(uname).await;
         }
 
         self.audit

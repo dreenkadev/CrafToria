@@ -105,12 +105,7 @@ impl PluginService {
         correlation_id: &str,
     ) -> Result<PluginRecord> {
         let name = input.manifest.name.trim().to_string();
-        if name.is_empty() {
-            return Err(CraftoriaError::validation(
-                "INVALID_PLUGIN_NAME",
-                "plugin name cannot be empty",
-            ));
-        }
+        validate_plugin_slug(&name)?;
 
         // Reject collision with non-removed plugin of same name.
         if let Some(existing) = self.get_plugin_by_name(&name).await? {
@@ -132,20 +127,41 @@ impl PluginService {
             tx.commit().await?;
         }
 
-        let install_path = self.plugins_dir.join(&name);
+        tokio::fs::create_dir_all(&self.plugins_dir)
+            .await
+            .map_err(|e| CraftoriaError::Internal(format!("create plugins root dir: {e}")))?;
+        let canon_plugins_dir = std::fs::canonicalize(&self.plugins_dir)
+            .map_err(|e| CraftoriaError::Internal(format!("canonicalize plugins dir: {e}")))?;
+        let install_path = canon_plugins_dir.join(&name);
+        if install_path.parent() != Some(canon_plugins_dir.as_path()) {
+            return Err(CraftoriaError::forbidden(
+                "PLUGIN_PATH_ESCAPE",
+                "plugin install path escaped managed plugins directory",
+            ));
+        }
         tokio::fs::create_dir_all(&install_path)
             .await
             .map_err(|e| CraftoriaError::Internal(format!("create plugin dir: {e}")))?;
+        let canon_install_path = std::fs::canonicalize(&install_path)
+            .map_err(|e| CraftoriaError::Internal(format!("canonicalize plugin dir: {e}")))?;
+        if canon_install_path == canon_plugins_dir
+            || !canon_install_path.starts_with(&canon_plugins_dir)
+        {
+            return Err(CraftoriaError::forbidden(
+                "PLUGIN_PATH_ESCAPE",
+                "plugin install directory resolved outside managed plugins root",
+            ));
+        }
 
         if let Some(src) = &input.source_dir
             && src.is_dir()
         {
-            copy_dir_non_symlinks(src, &install_path)?;
+            copy_dir_non_symlinks(src, &canon_install_path)?;
         }
 
         let manifest_str = serde_json::to_string_pretty(&input.manifest)
             .map_err(|e| CraftoriaError::Internal(format!("serialize manifest: {e}")))?;
-        tokio::fs::write(install_path.join("manifest.json"), &manifest_str)
+        tokio::fs::write(canon_install_path.join("manifest.json"), &manifest_str)
             .await
             .map_err(|e| CraftoriaError::Internal(format!("write manifest.json: {e}")))?;
 
@@ -162,7 +178,7 @@ impl PluginService {
             .map_err(|e| CraftoriaError::Internal(format!("serialize sandbox policy: {e}")))?;
         let manifest_json_str = serde_json::to_string(&input.manifest)
             .map_err(|e| CraftoriaError::Internal(format!("serialize manifest json: {e}")))?;
-        let install_dir_str = install_path.to_string_lossy().into_owned();
+        let install_dir_str = canon_install_path.to_string_lossy().into_owned();
 
         let mut tx = self.db.begin_write().await?;
         let db_res: Result<()> = async {
@@ -777,7 +793,37 @@ impl PluginService {
             ));
         }
 
-        let report = validate_plugin_manifest(&new_manifest, BUILTIN_TOOL_NAMES);
+        let mut report = validate_plugin_manifest(&new_manifest, BUILTIN_TOOL_NAMES);
+        match &new_manifest.runtime {
+            PluginRuntimeSpec::SubprocessRpc { .. } if !self.config.allow_subprocess_plugins => {
+                report.valid = false;
+                report.findings.push(crate::sdk::SdkValidationFinding {
+                    severity: crate::sdk::SdkFindingSeverity::Error,
+                    code: "SUBPROCESS_PLUGINS_DISABLED".to_string(),
+                    message: "plugins.allow_subprocess_plugins is disabled in configuration"
+                        .to_string(),
+                });
+            }
+            PluginRuntimeSpec::Http { base_url, .. } => {
+                if !self.config.allow_http_plugins {
+                    report.valid = false;
+                    report.findings.push(crate::sdk::SdkValidationFinding {
+                        severity: crate::sdk::SdkFindingSeverity::Error,
+                        code: "HTTP_PLUGINS_DISABLED".to_string(),
+                        message: "plugins.allow_http_plugins is disabled in configuration"
+                            .to_string(),
+                    });
+                } else if let Err(e) = self.ssrf.validate_and_resolve_url(base_url).await {
+                    report.valid = false;
+                    report.findings.push(crate::sdk::SdkValidationFinding {
+                        severity: crate::sdk::SdkFindingSeverity::Error,
+                        code: "PLUGIN_SSRF_BLOCKED".to_string(),
+                        message: format!("plugin HTTP base_url rejected by SSRF guard: {e}"),
+                    });
+                }
+            }
+            _ => {}
+        }
         if !report.valid {
             return Err(CraftoriaError::validation(
                 "INVALID_PLUGIN_MANIFEST",
@@ -790,21 +836,32 @@ impl PluginService {
             .normalized_permissions
             .iter()
             .any(|p| !old_approved.contains(p));
+        let runtime_changed = serde_json::to_value(&new_manifest.runtime).ok()
+            != serde_json::to_value(&plugin.manifest.runtime).ok();
+        let policy_widened = input
+            .sandbox_policy
+            .as_ref()
+            .is_some_and(|pol| sandbox_policy_widens(&plugin.sandbox_policy, pol));
 
-        let next_approval = if perms_increased {
+        let requires_reapproval = perms_increased || runtime_changed || policy_widened;
+        let next_approval = if requires_reapproval {
             PluginApprovalStatus::Pending
         } else {
             plugin.approval_status
         };
-        let next_approved_perms = if perms_increased {
+        let next_approved_perms = if requires_reapproval {
             Vec::new()
         } else {
             plugin.approved_permissions.clone()
         };
 
-        let mut next_policy = input
-            .sandbox_policy
-            .unwrap_or_else(|| report.derived_sandbox_policy.clone());
+        let mut next_policy = if requires_reapproval {
+            report.derived_sandbox_policy.clone()
+        } else {
+            input
+                .sandbox_policy
+                .unwrap_or_else(|| report.derived_sandbox_policy.clone())
+        };
         next_policy.timeout_secs = next_policy
             .timeout_secs
             .min(self.config.default_timeout_secs.max(1));
@@ -922,11 +979,13 @@ impl PluginService {
             .await?;
         tx.commit().await?;
 
-        if let Some(dir) = &plugin.install_dir {
-            let p = Path::new(dir);
-            if p.exists() && p.starts_with(&self.plugins_dir) {
-                let _ = tokio::fs::remove_dir_all(p).await;
-            }
+        if let Some(dir) = &plugin.install_dir
+            && let Ok(canon_root) = std::fs::canonicalize(&self.plugins_dir)
+            && let Ok(canon_dir) = std::fs::canonicalize(dir)
+            && canon_dir != canon_root
+            && canon_dir.starts_with(&canon_root)
+        {
+            let _ = tokio::fs::remove_dir_all(&canon_dir).await;
         }
 
         self.events.publish(EventEnvelope::new(
@@ -1317,4 +1376,47 @@ fn copy_dir_non_symlinks(src: &Path, dst: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn validate_plugin_slug(name: &str) -> Result<()> {
+    if name.is_empty() || name.len() > 64 {
+        return Err(CraftoriaError::validation(
+            "INVALID_PLUGIN_NAME",
+            "plugin name must be 1..=64 ASCII characters",
+        ));
+    }
+    let bytes = name.as_bytes();
+    if !bytes[0].is_ascii_lowercase() && !bytes[0].is_ascii_digit() {
+        return Err(CraftoriaError::validation(
+            "INVALID_PLUGIN_NAME",
+            "plugin name must start with a lowercase letter or digit",
+        ));
+    }
+    if !bytes
+        .iter()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
+    {
+        return Err(CraftoriaError::validation(
+            "INVALID_PLUGIN_NAME",
+            "plugin name may only contain lowercase letters, digits, '-' and '_'",
+        ));
+    }
+    Ok(())
+}
+
+fn sandbox_policy_widens(old: &SandboxPolicy, new: &SandboxPolicy) -> bool {
+    if (!old.allow_fs_read && new.allow_fs_read)
+        || (!old.allow_fs_write && new.allow_fs_write)
+        || (!old.allow_network && new.allow_network)
+        || (!old.allow_process && new.allow_process)
+        || (old.workspace_only && !new.workspace_only)
+        || new.timeout_secs > old.timeout_secs
+        || new.max_output_bytes > old.max_output_bytes
+    {
+        return true;
+    }
+    let old_secrets: BTreeSet<&String> = old.approved_secret_refs.iter().collect();
+    new.approved_secret_refs
+        .iter()
+        .any(|s| !old_secrets.contains(s))
 }

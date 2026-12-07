@@ -505,13 +505,24 @@ impl NotificationService {
                 // Avoid infinite loop if emitted by `notify-svc` itself without channel alert yet:
                 // Only forward `task_repo` / `automation` persisted notifications (`task` / `budget` / `system`).
                 if ev.producer == "agent-runtime" {
-                    // `ClarifyRequested` from `engine.rs` historically emitted an unpersisted WS event;
-                    // persist the `input` notification row cleanly once here if needed (`FR-H8-001`).
                     let task_id = ev
                         .payload
                         .get("task_id")
                         .and_then(|v| v.as_str())
                         .map(str::to_string);
+                    // Avoid duplicate `input` row if `engine.rs` already persisted it synchronously (`F-17`).
+                    if let Some(ref tid) = task_id {
+                        let existing_cnt: i64 = sqlx::query_scalar(
+                            "SELECT COUNT(*) FROM notifications WHERE category = 'input' AND target_ref = ? AND read_at IS NULL",
+                        )
+                        .bind(tid)
+                        .fetch_one(self.db.read_pool())
+                        .await
+                        .unwrap_or(0);
+                        if existing_cnt > 0 {
+                            return;
+                        }
+                    }
                     let question = ev
                         .payload
                         .get("question")

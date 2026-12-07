@@ -2155,7 +2155,7 @@ impl AgentRuntimeEngine {
                                 serde_json::json!({
                                     "category": "input",
                                     "task_id": task.id,
-                                    "question": question,
+                                    "question": scrubbed_q,
                                 }),
                             ));
 
