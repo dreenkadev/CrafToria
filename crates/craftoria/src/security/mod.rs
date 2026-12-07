@@ -12,7 +12,10 @@ pub use approvals::{
     PendingApprovalRequest,
 };
 pub use audit::{AuditEntry, AuditLogger};
-pub use auth::{AuthPrincipal, AuthService};
+pub use auth::{
+    AuthPrincipal, AuthRevocationEvent, AuthService, DeviceRecord, IssueDeviceInput,
+    IssuedDeviceSession, LoginInput, PairingCodeIssued,
+};
 pub use caller::{ActorIdentity, CallerContext};
 pub use path_guard::canonicalize_in_workspace;
 pub use permissions::{

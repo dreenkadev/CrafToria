@@ -1,16 +1,21 @@
 pub mod agents;
 pub mod approvals;
 pub mod artifacts;
+pub mod auth;
 pub mod automation;
+pub mod channels;
 pub mod extractors;
 pub mod health;
 pub mod memory;
+pub mod notifications;
 pub mod openai_compat;
 pub mod providers;
+pub mod rate_limit;
 pub mod sessions;
 pub mod skills;
 pub mod tasks;
 pub mod tools;
+pub mod web_static;
 pub mod workspaces;
 pub mod ws;
 
@@ -18,14 +23,17 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{HeaderValue, Request, Response, StatusCode};
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE};
+use axum::http::{HeaderName, HeaderValue, Method, Request, Response, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::IntoResponse;
 use axum::routing::{get, patch, post};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 
 use crate::AppState;
-use crate::api::extractors::{AuthUser, RequestContext};
+use crate::api::extractors::{AuthUser, RequestContext, api_err, client_key_from_headers};
+use crate::core::error::CraftoriaError;
 use crate::security::CallerContext;
 
 pub use memory::{
@@ -79,13 +87,83 @@ pub fn build_router(state: Arc<AppState>) -> Router {
     let cors = if allowed_origins.is_empty() {
         CorsLayer::new()
     } else {
-        CorsLayer::new().allow_origin(AllowOrigin::list(allowed_origins))
+        CorsLayer::new()
+            .allow_origin(AllowOrigin::list(allowed_origins))
+            .allow_methods([
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::PATCH,
+                Method::DELETE,
+                Method::OPTIONS,
+            ])
+            .allow_headers([
+                AUTHORIZATION,
+                CONTENT_TYPE,
+                COOKIE,
+                HeaderName::from_static("x-request-id"),
+                HeaderName::from_static("x-correlation-id"),
+                HeaderName::from_static("idempotency-key"),
+            ])
+            .allow_credentials(true)
     };
 
     Router::new()
         // Health & System (`K8`)
         .route("/health", get(health::health_liveness))
         .route("/api/v1/system/status", get(health::system_status))
+        // Authentication & Device Management (`H10`, `I8`, Group U)
+        .route("/api/v1/auth/status", get(auth::auth_status))
+        .route("/api/v1/auth/login", post(auth::login))
+        .route("/api/v1/auth/logout", post(auth::logout))
+        .route("/api/v1/auth/me", get(auth::auth_me))
+        .route(
+            "/api/v1/devices",
+            get(auth::list_devices).post(auth::create_device),
+        )
+        .route(
+            "/api/v1/devices/pairing-codes",
+            post(auth::create_pairing_code),
+        )
+        .route("/api/v1/devices/pair", post(auth::redeem_pairing_code))
+        .route("/api/v1/devices/{id}/revoke", post(auth::revoke_device))
+        // External Channels & Notifications (`H5`–`H9`, Group P)
+        .route(
+            "/api/v1/channels",
+            get(channels::list_channels).post(channels::create_channel),
+        )
+        .route(
+            "/api/v1/channels/{id}",
+            get(channels::get_channel)
+                .patch(channels::update_channel)
+                .delete(channels::delete_channel),
+        )
+        .route("/api/v1/channels/{id}/test", post(channels::test_channel))
+        .route(
+            "/api/v1/channels/{id}/send",
+            post(channels::send_channel_message),
+        )
+        .route(
+            "/webhooks/channels/{channel_type}/{id}",
+            get(channels::channel_webhook_ingress).post(channels::channel_webhook_ingress),
+        )
+        .route(
+            "/api/v1/notifications",
+            get(notifications::list_notifications),
+        )
+        .route(
+            "/api/v1/notifications/read-all",
+            post(notifications::mark_all_notifications_read),
+        )
+        .route(
+            "/api/v1/notifications/{id}/read",
+            post(notifications::mark_notification_read),
+        )
+        .route(
+            "/api/v1/notifications/preferences",
+            get(notifications::get_notification_preferences)
+                .put(notifications::update_notification_preferences),
+        )
         // Agents & Roles (`E4`, `E5`)
         .route(
             "/api/v1/agents",
@@ -308,10 +386,72 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/v1/chat/completions",
             post(openai_compat::chat_completions),
         )
+        // Web UI SPA & Static Asset Fallback (`H1`, `H3`)
+        .fallback(web_static::serve_web_spa)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            gateway_security_and_rate_limit,
+        ))
         .layer(DefaultBodyLimit::max(body_limit))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+async fn gateway_security_and_rate_limit(
+    State(state): State<Arc<AppState>>,
+    req: axum::extract::Request,
+    next: Next,
+) -> Response<axum::body::Body> {
+    let path = req.uri().path().to_string();
+    let is_api_surface =
+        (path.starts_with("/api/") && path != "/api/v1/ws") || path.starts_with("/v1/");
+
+    if is_api_surface {
+        let client_key = format!("api:{}", client_key_from_headers(req.headers()));
+        let (allowed, wait_secs) = state
+            .rate_limiter
+            .allow(
+                &client_key,
+                state.config.server.api_rate_limit_per_min,
+                state.config.server.api_rate_limit_burst,
+            )
+            .await;
+        if !allowed {
+            let req_id = req
+                .headers()
+                .get("x-request-id")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("req_rate_limited");
+            let mut resp = api_err(
+                &state,
+                CraftoriaError::RateLimited("API gateway rate limit exceeded".into()),
+                req_id,
+            );
+            if let Ok(hv) = HeaderValue::from_str(&wait_secs.to_string()) {
+                resp.headers_mut().insert("retry-after", hv);
+            }
+            return resp;
+        }
+    }
+
+    let mut resp = next.run(req).await;
+    let headers = resp.headers_mut();
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    if !path.starts_with("/api/") && !path.starts_with("/v1/") {
+        headers.insert(
+            "content-security-policy",
+            HeaderValue::from_static(
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+            ),
+        );
+    }
+    resp
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 pub mod agent;
 pub mod api;
 pub mod automation;
+pub mod channels;
 pub mod contracts;
 pub mod core;
 pub mod events;
@@ -26,7 +27,9 @@ use crate::agent::runtime::{
 use crate::agent::session::{SessionRepository, SessionService};
 use crate::agent::{AgentRepository, OrchestratorService, register_multi_agent_tools};
 use crate::api::extractors::IdempotencyCache;
+use crate::api::rate_limit::GatewayRateLimiter;
 use crate::automation::AutomationService;
+use crate::channels::{ChannelManager, ChannelManagerDeps, NotificationService};
 use crate::contracts::{MemoryPort, SkillPort, SqliteWorkspacePort, WorkspacePort};
 use crate::core::{AppConfig, Result};
 use crate::events::EventBus;
@@ -84,7 +87,11 @@ pub struct AppState {
     pub runtime: AgentRuntimeEngine,
     pub orchestrator: OrchestratorService,
     pub automation: AutomationService,
+    pub notifications: NotificationService,
+    pub channels: ChannelManager,
+    pub rate_limiter: GatewayRateLimiter,
     pub idempotency: IdempotencyCache,
+    notifications_shutdown: tokio_util::sync::CancellationToken,
 }
 
 /// Optional external domain port overrides (allowing test doubles to be wired cleanly
@@ -107,7 +114,8 @@ impl AppState {
             .secrets
             .unwrap_or_else(|| Arc::new(InMemorySecretStore::new(db.clone(), redactor.clone())));
         let audit = AuditLogger::new(db.clone(), redactor.clone());
-        let auth = AuthService::new(db.clone(), audit.clone());
+        let auth = AuthService::new(db.clone(), audit.clone()).with_events(events.clone());
+        let rate_limiter = GatewayRateLimiter::default();
         let permissions = PermissionEvaluator::new(db.clone());
         let approvals =
             ApprovalService::new(db.clone(), events.clone(), audit.clone(), redactor.clone());
@@ -342,6 +350,25 @@ impl AppState {
             );
         }
 
+        let notifications_shutdown = tokio_util::sync::CancellationToken::new();
+        let notifications = NotificationService::new(db.clone(), events.clone(), redactor.clone());
+        notifications.spawn_event_bridge(notifications_shutdown.clone());
+
+        let channels = ChannelManager::new(ChannelManagerDeps {
+            db: db.clone(),
+            config: config.channels.clone(),
+            secrets: secrets.clone(),
+            redactor: redactor.clone(),
+            audit: audit.clone(),
+            events: events.clone(),
+            runtime: runtime.clone(),
+            sessions: sessions.clone(),
+            agents: agents.clone(),
+            approvals: approvals.clone(),
+            rate_limiter: rate_limiter.clone(),
+        });
+        channels.spawn_workers(&notifications);
+
         Ok(Arc::new(Self {
             config,
             started_at: Instant::now(),
@@ -376,7 +403,11 @@ impl AppState {
             runtime,
             orchestrator,
             automation,
+            notifications,
+            channels,
+            rate_limiter,
             idempotency: IdempotencyCache::default(),
+            notifications_shutdown,
         }))
     }
 
@@ -384,8 +415,10 @@ impl AppState {
         api::build_router(self.clone())
     }
 
-    /// Gracefully terminate automation workers, active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`, `F1`–`F7`).
+    /// Gracefully terminate channels, notifications, automation workers, active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`, `F1`–`F7`, `H5`–`H8`).
     pub async fn shutdown_tools(&self) {
+        self.channels.shutdown();
+        self.notifications_shutdown.cancel();
         self.automation.shutdown();
         self.mcp_manager.shutdown_all().await;
         let _ = self.browser_manager.close_all().await;

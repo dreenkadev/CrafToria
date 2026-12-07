@@ -22,6 +22,8 @@ pub struct AppConfig {
     pub automation: AutomationConfig,
     #[serde(default)]
     pub workspace: WorkspaceConfig,
+    #[serde(default)]
+    pub channels: ChannelsConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +68,39 @@ pub struct ServerConfig {
     pub require_auth: bool,
     pub allowed_origins: Vec<String>,
     pub max_request_body_bytes: usize,
+    #[serde(default)]
+    pub web_dir: Option<PathBuf>,
+    #[serde(default = "default_login_rate_limit_per_min")]
+    pub login_rate_limit_per_min: u32,
+    #[serde(default = "default_login_rate_limit_burst")]
+    pub login_rate_limit_burst: u32,
+    #[serde(default = "default_api_rate_limit_per_min")]
+    pub api_rate_limit_per_min: u32,
+    #[serde(default = "default_api_rate_limit_burst")]
+    pub api_rate_limit_burst: u32,
+    #[serde(default = "default_session_ttl_hours")]
+    pub session_ttl_hours: i64,
+    #[serde(default = "default_pairing_code_ttl_secs")]
+    pub pairing_code_ttl_secs: u64,
+}
+
+fn default_login_rate_limit_per_min() -> u32 {
+    12
+}
+fn default_login_rate_limit_burst() -> u32 {
+    6
+}
+fn default_api_rate_limit_per_min() -> u32 {
+    600
+}
+fn default_api_rate_limit_burst() -> u32 {
+    120
+}
+fn default_session_ttl_hours() -> i64 {
+    24 * 7
+}
+fn default_pairing_code_ttl_secs() -> u64 {
+    300
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,6 +248,39 @@ impl Default for WorkspaceConfig {
     }
 }
 
+/// Configuration for Category H (`H5`–`H9`: External Channels, Gateway Ingress & Polling).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChannelsConfig {
+    pub webhook_rate_limit_per_min: u32,
+    pub webhook_rate_limit_burst: u32,
+    pub max_webhook_payload_bytes: usize,
+    pub http_timeout_secs: u64,
+    pub polling_interval_ms: u64,
+    pub telegram_api_base_url: String,
+    pub discord_api_base_url: String,
+    pub discord_gateway_url: String,
+    pub whatsapp_api_base_url: String,
+    pub allow_private_endpoints: bool,
+}
+
+impl Default for ChannelsConfig {
+    fn default() -> Self {
+        Self {
+            webhook_rate_limit_per_min: 60,
+            webhook_rate_limit_burst: 15,
+            max_webhook_payload_bytes: 1024 * 1024,
+            http_timeout_secs: 20,
+            polling_interval_ms: 1500,
+            telegram_api_base_url: "https://api.telegram.org".to_string(),
+            discord_api_base_url: "https://discord.com/api/v10".to_string(),
+            discord_gateway_url: "wss://gateway.discord.gg/?v=10&encoding=json".to_string(),
+            whatsapp_api_base_url: "https://graph.facebook.com/v21.0".to_string(),
+            allow_private_endpoints: false,
+        }
+    }
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -228,6 +296,13 @@ impl Default for AppConfig {
                     "http://localhost:8420".to_string(),
                 ],
                 max_request_body_bytes: 2 * 1024 * 1024,
+                web_dir: None,
+                login_rate_limit_per_min: default_login_rate_limit_per_min(),
+                login_rate_limit_burst: default_login_rate_limit_burst(),
+                api_rate_limit_per_min: default_api_rate_limit_per_min(),
+                api_rate_limit_burst: default_api_rate_limit_burst(),
+                session_ttl_hours: default_session_ttl_hours(),
+                pairing_code_ttl_secs: default_pairing_code_ttl_secs(),
             },
             database: DatabaseConfig {
                 path: PathBuf::from("data/craftoria.db"),
@@ -248,6 +323,7 @@ impl Default for AppConfig {
             skills: SkillsConfig::default(),
             automation: AutomationConfig::default(),
             workspace: WorkspaceConfig::default(),
+            channels: ChannelsConfig::default(),
         }
     }
 }
@@ -423,7 +499,58 @@ impl AppConfig {
                 "workspace.git_timeout_secs must be >= 1".into(),
             ));
         }
+        if self.server.login_rate_limit_per_min == 0 || self.server.login_rate_limit_burst == 0 {
+            return Err(CraftoriaError::Config(
+                "server.login_rate_limit_per_min and login_rate_limit_burst must be >= 1".into(),
+            ));
+        }
+        if self.server.api_rate_limit_per_min == 0 || self.server.api_rate_limit_burst == 0 {
+            return Err(CraftoriaError::Config(
+                "server.api_rate_limit_per_min and api_rate_limit_burst must be >= 1".into(),
+            ));
+        }
+        if self.server.session_ttl_hours <= 0 {
+            return Err(CraftoriaError::Config(
+                "server.session_ttl_hours must be >= 1".into(),
+            ));
+        }
+        if self.server.pairing_code_ttl_secs == 0 {
+            return Err(CraftoriaError::Config(
+                "server.pairing_code_ttl_secs must be >= 1".into(),
+            ));
+        }
+        if self.channels.webhook_rate_limit_per_min == 0
+            || self.channels.webhook_rate_limit_burst == 0
+        {
+            return Err(CraftoriaError::Config(
+                "channels.webhook_rate_limit_per_min and webhook_rate_limit_burst must be >= 1"
+                    .into(),
+            ));
+        }
+        if self.channels.max_webhook_payload_bytes < 256 {
+            return Err(CraftoriaError::Config(
+                "channels.max_webhook_payload_bytes must be >= 256".into(),
+            ));
+        }
+        if self.channels.http_timeout_secs == 0 || self.channels.polling_interval_ms == 0 {
+            return Err(CraftoriaError::Config(
+                "channels.http_timeout_secs and polling_interval_ms must be >= 1".into(),
+            ));
+        }
         Ok(())
+    }
+
+    /// Resolve optional Web UI static directory (`H1`) if configured or present on disk.
+    pub fn effective_web_dir(&self) -> Option<PathBuf> {
+        if let Some(dir) = &self.server.web_dir {
+            return Some(dir.clone());
+        }
+        let default = PathBuf::from("apps/web/dist");
+        if default.is_dir() {
+            Some(default)
+        } else {
+            None
+        }
     }
 
     /// Resolve the managed filesystem root for `SKILL.md` directories (`C5`).

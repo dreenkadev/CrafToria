@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
 use crate::AppState;
-use crate::api::extractors::{AuthUser, RequestContext, ok_json};
+use crate::api::extractors::{AuthUser, RequestContext, ok_json, require_scope};
 
 /// `GET /health` — Unauthenticated liveness probe (`K8`, `AC-K8-001`).
 /// Returns `200 OK` when SQLite is responsive, even with zero AI providers configured.
@@ -34,9 +34,13 @@ pub async fn health_liveness(State(state): State<Arc<AppState>>) -> Response {
 /// `GET /api/v1/system/status` — Detailed authenticated subsystem health (`K4`, `K8`).
 pub async fn system_status(
     State(state): State<Arc<AppState>>,
-    AuthUser(_principal): AuthUser,
+    AuthUser(principal): AuthUser,
     ctx: RequestContext,
 ) -> Response {
+    if let Err(resp) = require_scope(&state, &principal, "system:read", "system:status", &ctx).await
+    {
+        return resp;
+    }
     let db_ok = state.db.ping().await.is_ok();
     let active_tasks = state.runtime.steering().active_count().await;
     let active_subagents: i64 = sqlx::query_scalar(
@@ -88,6 +92,28 @@ pub async fn system_status(
         .await
         .map(|v| v.len())
         .unwrap_or(0);
+    let channels = state
+        .channels
+        .list_channels()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| {
+            serde_json::json!({
+                "id": c.id,
+                "channel_type": c.channel_type,
+                "name": c.name,
+                "enabled": c.enabled,
+                "health_status": c.health_status,
+            })
+        })
+        .collect::<Vec<_>>();
+    let unread_notifications = state
+        .notifications
+        .list_notifications(true, None, None, None, 1)
+        .await
+        .map(|(_, _, cnt)| cnt)
+        .unwrap_or(0);
 
     ok_json(
         serde_json::json!({
@@ -102,6 +128,8 @@ pub async fn system_status(
             "active_scheduled_jobs": active_scheduled_jobs,
             "providers": providers,
             "mcp_servers": mcp_servers,
+            "channels": channels,
+            "unread_notifications": unread_notifications,
         }),
         ctx.request_id,
     )

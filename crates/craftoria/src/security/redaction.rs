@@ -185,6 +185,66 @@ pub trait SecretStore: Send + Sync {
     async fn resolve_secret(&self, secret_ref_id: &str) -> Result<String>;
 }
 
+/// Register an environment-variable secret reference in `secret_references` (`backend_type = 'env_ref'`) (`I4`).
+pub async fn register_env_ref_secret(
+    db: &Database,
+    redactor: &SecretRedactor,
+    name: &str,
+    env_var: &str,
+) -> Result<SecretReferenceRecord> {
+    let trimmed_env = env_var.trim();
+    if trimmed_env.is_empty()
+        || !trimmed_env
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(CraftoriaError::validation(
+            "INVALID_ENV_VAR",
+            "environment variable name must contain only ASCII letters, digits, or '_'",
+        ));
+    }
+    let id = format!("sec_{}", new_id());
+    let now = now_utc_iso();
+    let preview = format!("env:{trimmed_env}");
+    let mut tx = db.begin_write().await?;
+    sqlx::query(
+        r#"
+        INSERT INTO secret_references (id, name, backend_type, store_key, masked_preview, created_at, updated_at)
+        VALUES (?, ?, 'env_ref', ?, ?, ?, ?)
+        ON CONFLICT(name) DO UPDATE SET
+            backend_type = 'env_ref',
+            store_key = excluded.store_key,
+            masked_preview = excluded.masked_preview,
+            updated_at = excluded.updated_at
+        "#,
+    )
+    .bind(&id)
+    .bind(name)
+    .bind(trimmed_env)
+    .bind(&preview)
+    .bind(&now)
+    .bind(&now)
+    .execute(&mut *tx)
+    .await?;
+    let actual_id: (String,) = sqlx::query_as("SELECT id FROM secret_references WHERE name = ?")
+        .bind(name)
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.commit().await?;
+
+    if let Ok(val) = std::env::var(trimmed_env) {
+        redactor.register_secret(&val);
+    }
+
+    Ok(SecretReferenceRecord {
+        id: actual_id.0,
+        name: name.to_string(),
+        backend_type: "env_ref".to_string(),
+        store_key: trimmed_env.to_string(),
+        masked_preview: Some(preview),
+    })
+}
+
 /// SecretStore backed by `secret_references` metadata in SQLite, resolving `env_ref`
 /// variables at runtime and keeping runtime-registered secrets strictly in memory
 /// (outside SQLite, scrubbed by `SecretRedactor`).

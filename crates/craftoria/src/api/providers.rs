@@ -7,14 +7,17 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use crate::AppState;
-use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json};
+use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json, require_scope};
 use crate::providers::{CreateModelInput, CreateProviderInput, UpdateProviderInput};
 
 pub async fn list_providers(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
 ) -> Response {
+    if let Err(resp) = require_scope(&state, &user, "providers:read", "providers", &ctx).await {
+        return resp;
+    }
     match state.providers_registry.list_providers().await {
         Ok(items) => ok_json(items, ctx.request_id).into_response(),
         Err(e) => api_err(&state, e, &ctx.request_id),
@@ -23,10 +26,13 @@ pub async fn list_providers(
 
 pub async fn create_provider(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Json(body): Json<CreateProviderInput>,
 ) -> Response {
+    if let Err(resp) = require_scope(&state, &user, "providers:write", "providers", &ctx).await {
+        return resp;
+    }
     match state.providers_registry.create_provider(body).await {
         Ok(p) => (StatusCode::CREATED, ok_json(p, ctx.request_id)).into_response(),
         Err(e) => api_err(&state, e, &ctx.request_id),
@@ -35,11 +41,22 @@ pub async fn create_provider(
 
 pub async fn update_provider(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Path(id): Path<String>,
     Json(body): Json<UpdateProviderInput>,
 ) -> Response {
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "providers:write",
+        &format!("provider:{id}"),
+        &ctx,
+    )
+    .await
+    {
+        return resp;
+    }
     match state.providers_registry.update_provider(&id, body).await {
         Ok(p) => ok_json(p, ctx.request_id).into_response(),
         Err(e) => api_err(&state, e, &ctx.request_id),
@@ -48,10 +65,21 @@ pub async fn update_provider(
 
 pub async fn test_provider(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Path(id): Path<String>,
 ) -> Response {
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "providers:write",
+        &format!("provider:{id}:test"),
+        &ctx,
+    )
+    .await
+    {
+        return resp;
+    }
     match state.provider_router.test_provider_health(&id).await {
         Ok((health, latency_ms)) => ok_json(
             serde_json::json!({
@@ -75,10 +103,13 @@ pub struct ListModelsQuery {
 
 pub async fn list_models(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Query(q): Query<ListModelsQuery>,
 ) -> Response {
+    if let Err(resp) = require_scope(&state, &user, "providers:read", "models", &ctx).await {
+        return resp;
+    }
     match state
         .providers_registry
         .list_models(
@@ -95,10 +126,13 @@ pub async fn list_models(
 
 pub async fn register_model(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Json(body): Json<CreateModelInput>,
 ) -> Response {
+    if let Err(resp) = require_scope(&state, &user, "providers:write", "models", &ctx).await {
+        return resp;
+    }
     match state.providers_registry.register_model(body).await {
         Ok(model) => (StatusCode::CREATED, ok_json(model, ctx.request_id)).into_response(),
         Err(e) => api_err(&state, e, &ctx.request_id),

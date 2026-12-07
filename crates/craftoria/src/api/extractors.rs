@@ -124,6 +124,71 @@ fn header_str(headers: &HeaderMap, name: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// Extract normalized client address for rate-limiting / audit without requiring `ConnectInfo`.
+pub fn client_key_from_headers(headers: &HeaderMap) -> String {
+    if let Some(xff) = header_str(headers, "x-forwarded-for")
+        && let Some(first) = xff.split(',').next().map(str::trim)
+        && !first.is_empty()
+    {
+        return first.chars().take(64).collect();
+    }
+    if let Some(real_ip) = header_str(headers, "x-real-ip") {
+        return real_ip.chars().take(64).collect();
+    }
+    "local".to_string()
+}
+
+pub fn user_agent_from_headers(headers: &HeaderMap) -> Option<String> {
+    header_str(headers, "user-agent")
+}
+
+pub fn is_https_headers(headers: &HeaderMap) -> bool {
+    header_str(headers, "x-forwarded-proto").is_some_and(|p| p.eq_ignore_ascii_case("https"))
+}
+
+/// JSON body extractor that converts malformed JSON/UTF-8 into Craftoria's `ErrorResponse` (`400 INVALID_JSON`).
+pub struct ApiJson<T>(pub T);
+
+impl<S, T> axum::extract::FromRequest<S> for ApiJson<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request(
+        req: axum::extract::Request,
+        state: &S,
+    ) -> std::result::Result<Self, Self::Rejection> {
+        let req_id = header_str(req.headers(), "x-request-id")
+            .unwrap_or_else(|| format!("req_{}", new_id()));
+        match axum::Json::<T>::from_request(req, state).await {
+            Ok(axum::Json(v)) => Ok(Self(v)),
+            Err(rejection) => {
+                let status = rejection.status();
+                let (code, err) = if status == StatusCode::PAYLOAD_TOO_LARGE {
+                    (
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        CraftoriaError::PayloadTooLarge(
+                            "request payload exceeds maximum limit".into(),
+                        ),
+                    )
+                } else {
+                    (
+                        StatusCode::BAD_REQUEST,
+                        CraftoriaError::bad_request(
+                            "INVALID_JSON",
+                            "malformed or invalid JSON request body",
+                        ),
+                    )
+                };
+                let (_st, body) = err.to_error_response(&req_id);
+                Err((code, Json(body)).into_response())
+            }
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct ApiMeta {
     pub request_id: String,

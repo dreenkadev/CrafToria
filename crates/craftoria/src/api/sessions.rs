@@ -9,7 +9,9 @@ use serde::Deserialize;
 use crate::AppState;
 use crate::agent::runtime::{PlanningMode, SteerAction, SubmitSessionMessageInput};
 use crate::agent::session::{CreateSessionInput, UpdateSessionInput};
-use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json, ok_paged_json};
+use crate::api::extractors::{
+    AuthUser, RequestContext, api_err, ok_json, ok_paged_json, require_scope,
+};
 use crate::contracts::format_file_reference_spec;
 use crate::core::error::CraftoriaError;
 use crate::core::types::SessionStatus;
@@ -25,10 +27,13 @@ pub struct ListSessionsQuery {
 
 pub async fn list_sessions(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Query(q): Query<ListSessionsQuery>,
 ) -> Response {
+    if let Err(resp) = require_scope(&state, &user, "sessions:read", "sessions", &ctx).await {
+        return resp;
+    }
     match state
         .sessions
         .list(
@@ -48,10 +53,13 @@ pub async fn list_sessions(
 
 pub async fn create_session(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Json(body): Json<CreateSessionInput>,
 ) -> Response {
+    if let Err(resp) = require_scope(&state, &user, "sessions:write", "sessions", &ctx).await {
+        return resp;
+    }
     match state.sessions.create(body, &ctx.correlation_id).await {
         Ok(session) => (StatusCode::CREATED, ok_json(session, ctx.request_id)).into_response(),
         Err(e) => api_err(&state, e, &ctx.request_id),
@@ -60,10 +68,21 @@ pub async fn create_session(
 
 pub async fn get_session(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Path(id): Path<String>,
 ) -> Response {
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "sessions:read",
+        &format!("session:{id}"),
+        &ctx,
+    )
+    .await
+    {
+        return resp;
+    }
     match state.sessions.get(&id).await {
         Ok(session) => ok_json(session, ctx.request_id).into_response(),
         Err(e) => api_err(&state, e, &ctx.request_id),
@@ -72,11 +91,22 @@ pub async fn get_session(
 
 pub async fn update_session(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Path(id): Path<String>,
     Json(body): Json<UpdateSessionInput>,
 ) -> Response {
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "sessions:write",
+        &format!("session:{id}"),
+        &ctx,
+    )
+    .await
+    {
+        return resp;
+    }
     match state.sessions.update(&id, body).await {
         Ok(session) => ok_json(session, ctx.request_id).into_response(),
         Err(e) => api_err(&state, e, &ctx.request_id),
@@ -85,10 +115,21 @@ pub async fn update_session(
 
 pub async fn delete_session(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Path(id): Path<String>,
 ) -> Response {
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "sessions:write",
+        &format!("session:{id}"),
+        &ctx,
+    )
+    .await
+    {
+        return resp;
+    }
     match state.sessions.delete(&id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => api_err(&state, e, &ctx.request_id),
@@ -103,11 +144,22 @@ pub struct ListMessagesQuery {
 
 pub async fn list_messages(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Path(id): Path<String>,
     Query(q): Query<ListMessagesQuery>,
 ) -> Response {
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "sessions:read",
+        &format!("session:{id}"),
+        &ctx,
+    )
+    .await
+    {
+        return resp;
+    }
     match state
         .history
         .list_messages(&id, q.cursor, q.limit.unwrap_or(50))
@@ -144,11 +196,22 @@ pub struct PostMessageBody {
 
 pub async fn post_message(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Path(id): Path<String>,
     Json(body): Json<PostMessageBody>,
 ) -> Response {
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "sessions:write",
+        &format!("session:{id}"),
+        &ctx,
+    )
+    .await
+    {
+        return resp;
+    }
     if let Some(idem_key) = &ctx.idempotency_key
         && let Some((status, cached)) = state.idempotency.get(&format!("msg:{id}"), idem_key)
     {
@@ -240,11 +303,22 @@ pub struct SteerBody {
 
 pub async fn steer_session(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Path(id): Path<String>,
     Json(body): Json<SteerBody>,
 ) -> Response {
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "sessions:write",
+        &format!("session:{id}"),
+        &ctx,
+    )
+    .await
+    {
+        return resp;
+    }
     match state
         .runtime
         .steer_session(&id, body.action, body.content, &ctx.correlation_id)

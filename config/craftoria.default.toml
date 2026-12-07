@@ -8,6 +8,12 @@ deployment_mode = "local"
 require_auth = true
 allowed_origins = ["http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:8420", "http://localhost:8420"]
 max_request_body_bytes = 2097152
+login_rate_limit_per_min = 12
+login_rate_limit_burst = 6
+api_rate_limit_per_min = 600
+api_rate_limit_burst = 120
+session_ttl_hours = 168
+pairing_code_ttl_secs = 300
 
 [database]
 path = "data/craftoria.db"
@@ -65,3 +71,15 @@ retry_max_attempts = 3
 retry_base_delay_ms = 250
 retry_max_delay_ms = 5000
 retry_jitter_ratio = 0.2
+
+[channels]
+webhook_rate_limit_per_min = 60
+webhook_rate_limit_burst = 15
+max_webhook_payload_bytes = 1048576
+http_timeout_secs = 20
+polling_interval_ms = 1500
+telegram_api_base_url = "https://api.telegram.org"
+discord_api_base_url = "https://discord.com/api/v10"
+discord_gateway_url = "wss://gateway.discord.gg/?v=10&encoding=json"
+whatsapp_api_base_url = "https://graph.facebook.com/v21.0"
+allow_private_endpoints = false

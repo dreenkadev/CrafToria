@@ -8,7 +8,7 @@ use serde::Deserialize;
 use sqlx::Row;
 
 use crate::AppState;
-use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json};
+use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json, require_scope};
 use crate::core::error::CraftoriaError;
 use crate::core::ids::{new_id, now_utc_iso};
 use crate::core::types::DefaultRiskPolicy;
@@ -24,10 +24,13 @@ pub struct ListApprovalsQuery {
 
 pub async fn list_approvals(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Query(q): Query<ListApprovalsQuery>,
 ) -> Response {
+    if let Err(resp) = require_scope(&state, &user, "approvals:read", "approvals", &ctx).await {
+        return resp;
+    }
     match state
         .approvals
         .list(q.status.as_deref(), q.task_id.as_deref())
@@ -51,6 +54,17 @@ pub async fn decide_approval(
     Path(id): Path<String>,
     Json(body): Json<DecideBody>,
 ) -> Response {
+    if let Err(resp) = require_scope(
+        &state,
+        &principal,
+        "approvals:decide",
+        &format!("approval:{id}"),
+        &ctx,
+    )
+    .await
+    {
+        return resp;
+    }
     match state
         .approvals
         .decide(
@@ -69,9 +83,20 @@ pub async fn decide_approval(
 
 pub async fn list_permission_profiles(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
 ) -> Response {
+    if let Err(resp) = require_scope(
+        &state,
+        &user,
+        "permissions:read",
+        "permission_profiles",
+        &ctx,
+    )
+    .await
+    {
+        return resp;
+    }
     let res = sqlx::query(
         "SELECT id, name, description, rules_json, default_risk_policy, is_builtin FROM permission_profiles ORDER BY is_builtin DESC, name ASC",
     )
@@ -117,6 +142,17 @@ pub async fn create_permission_profile(
     ctx: RequestContext,
     Json(body): Json<CreateProfileBody>,
 ) -> Response {
+    if let Err(resp) = require_scope(
+        &state,
+        &principal,
+        "permissions:write",
+        "permission_profiles",
+        &ctx,
+    )
+    .await
+    {
+        return resp;
+    }
     if body.name.trim().is_empty() {
         return api_err(
             &state,
@@ -222,10 +258,13 @@ pub struct AuditQuery {
 
 pub async fn list_audit_logs(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Query(q): Query<AuditQuery>,
 ) -> Response {
+    if let Err(resp) = require_scope(&state, &user, "audit:read", "audit_logs", &ctx).await {
+        return resp;
+    }
     let limit = q.limit.unwrap_or(50).clamp(1, 200) as i64;
     let res = sqlx::query(
         r#"

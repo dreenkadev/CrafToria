@@ -10,7 +10,7 @@ use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::AppState;
-use crate::api::extractors::{AuthUser, RequestContext, api_err};
+use crate::api::extractors::{AuthUser, RequestContext, api_err, require_scope};
 use crate::core::error::CraftoriaError;
 use crate::core::ids::new_id;
 use crate::core::types::MessageRole;
@@ -35,9 +35,12 @@ pub struct OpenAiChatCompletionReq {
 /// `GET /v1/models` — OpenAI-compatible model listing (`L3`).
 pub async fn list_openai_models(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
 ) -> Response {
+    if let Err(resp) = require_scope(&state, &user, "openai_api:use", "v1/models", &ctx).await {
+        return resp;
+    }
     match state.providers_registry.list_models(None, None, None).await {
         Ok(models) => {
             let data: Vec<serde_json::Value> = models
@@ -65,10 +68,15 @@ pub async fn list_openai_models(
 /// `POST /v1/chat/completions` — OpenAI-compatible completion & SSE streaming (`L3`, `A8`).
 pub async fn chat_completions(
     State(state): State<Arc<AppState>>,
-    AuthUser(_user): AuthUser,
+    AuthUser(user): AuthUser,
     ctx: RequestContext,
     Json(body): Json<OpenAiChatCompletionReq>,
 ) -> Response {
+    if let Err(resp) =
+        require_scope(&state, &user, "openai_api:use", "v1/chat/completions", &ctx).await
+    {
+        return resp;
+    }
     if body.messages.is_empty() {
         return api_err(
             &state,

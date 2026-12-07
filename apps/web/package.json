@@ -1,0 +1,27 @@
+{
+  "name": "craftoria-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173 --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --host 127.0.0.1",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "dompurify": "^3.5.1",
+    "pixi.js": "^8.23.0",
+    "svelte": "^5.60.2"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/dompurify": "^3.2.0",
+    "jsdom": "^26.1.0",
+    "svelte-check": "^4.7.9",
+    "typescript": "^5.8.0",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
