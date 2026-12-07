@@ -1,10 +1,11 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use serde::Deserialize;
 use sqlx::Row;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
-use tracing::{error, info, warn};
+use tracing::{Instrument, error, info, info_span, warn};
 
 use crate::agent::context::{ContextAssemblyInput, ContextManager};
 use crate::agent::domain::{
@@ -24,6 +25,10 @@ use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::new_id;
 use crate::core::types::{AgentStatus, MessageRole, SourceDomain, TaskStatus};
 use crate::events::{EventBus, EventEnvelope, StreamFrame};
+use crate::observability::{
+    ErrorTracker, RecordErrorInput, RecordSpanInput, RecoveryAction, TraceService, TraceSpanKind,
+    TraceSpanStatus, classify_error_code,
+};
 use crate::providers::{
     MediaAttachment, ModelFallbackExecutor, NormalizedChatRequest, ProviderMessage,
     RequiredCapabilities,
@@ -93,6 +98,10 @@ pub struct AgentRuntimeEngine {
     events: EventBus,
     redactor: SecretRedactor,
     runtime_cfg: RuntimeConfig,
+    multimodal: Option<crate::multimodal::MultimodalService>,
+    errors: Option<ErrorTracker>,
+    traces: Option<TraceService>,
+    self_learning: Option<crate::skills::SelfLearningEngine>,
     concurrency_sem: Arc<Semaphore>,
     subagent_sem: Arc<Semaphore>,
 }
@@ -141,9 +150,29 @@ impl AgentRuntimeEngine {
             events,
             redactor,
             runtime_cfg,
+            multimodal: None,
+            errors: None,
+            traces: None,
+            self_learning: None,
             concurrency_sem,
             subagent_sem,
         }
+    }
+
+    pub fn with_multimodal(mut self, multimodal: crate::multimodal::MultimodalService) -> Self {
+        self.multimodal = Some(multimodal);
+        self
+    }
+
+    pub fn with_observability(mut self, errors: ErrorTracker, traces: TraceService) -> Self {
+        self.errors = Some(errors);
+        self.traces = Some(traces);
+        self
+    }
+
+    pub fn with_self_learning(mut self, learning: crate::skills::SelfLearningEngine) -> Self {
+        self.self_learning = Some(learning);
+        self
     }
 
     pub fn tasks(&self) -> &TaskRepository {
@@ -348,6 +377,17 @@ impl AgentRuntimeEngine {
         &self,
         input: SubmitSessionMessageInput,
     ) -> Result<(String, TaskRecord)> {
+        self.submit_session_message_with_multimodal(input, None, None, None)
+            .await
+    }
+
+    pub async fn submit_session_message_with_multimodal(
+        &self,
+        input: SubmitSessionMessageInput,
+        task_prompt_override: Option<String>,
+        media_meta: Option<Vec<serde_json::Value>>,
+        user_metadata: Option<serde_json::Value>,
+    ) -> Result<(String, TaskRecord)> {
         let SubmitSessionMessageInput {
             session_id,
             content,
@@ -391,22 +431,83 @@ impl AgentRuntimeEngine {
             }
         }
 
-        if content.trim().is_empty() && attachments.is_empty() && file_refs.is_empty() {
+        let has_prompt_override = task_prompt_override.is_some();
+        let effective_prompt = task_prompt_override.unwrap_or_else(|| content.clone());
+        if content.trim().is_empty()
+            && effective_prompt.trim().is_empty()
+            && attachments.is_empty()
+            && file_refs.is_empty()
+            && media_meta.as_ref().is_none_or(|m| m.is_empty())
+        {
             return Err(CraftoriaError::validation(
                 "EMPTY_MESSAGE",
                 "message content or attachments cannot be empty",
             ));
         }
 
-        let att_json = if attachments.is_empty() && file_refs.is_empty() {
+        let att_json = if let Some(meta) = media_meta {
+            if meta.is_empty() && file_refs.is_empty() {
+                None
+            } else {
+                Some(serde_json::json!({
+                    "file_refs": file_refs,
+                    "file_refs_meta": parsed_file_refs,
+                    "media": meta,
+                }))
+            }
+        } else if attachments.is_empty() && file_refs.is_empty() {
             None
         } else {
+            // Avoid persisting multi-megabyte inline base64 blobs inside `messages.attachments_json` (`DATABASE-SCHEMA` §1345).
+            let compact_media: Vec<serde_json::Value> = attachments
+                .iter()
+                .map(|a| {
+                    let preview = if a.data_or_url.len() > 512 {
+                        format!("<inline_media:{} bytes>", a.data_or_url.len())
+                    } else {
+                        a.data_or_url.clone()
+                    };
+                    serde_json::json!({
+                        "attachment_type": a.attachment_type,
+                        "mime_type": a.mime_type,
+                        "data_or_url": preview,
+                    })
+                })
+                .collect();
             Some(serde_json::json!({
                 "file_refs": file_refs,
                 "file_refs_meta": parsed_file_refs,
-                "media": attachments,
+                "media": compact_media,
             }))
         };
+
+        if !has_prompt_override
+            && attachments.is_empty()
+            && file_refs.is_empty()
+            && self
+                .tasks
+                .get_latest_session_task_by_statuses(&session_id, &[TaskStatus::WaitingForInput])
+                .await?
+                .is_some()
+        {
+            let task = self
+                .steer_session(
+                    &session_id,
+                    SteerAction::Clarify,
+                    Some(content),
+                    &correlation_id,
+                )
+                .await?;
+            let msg_id = self
+                .history
+                .list_uncompacted(&session_id, None)
+                .await?
+                .into_iter()
+                .last()
+                .map(|m| m.id)
+                .unwrap_or_else(|| format!("msg_{}", new_id()));
+            return Ok((msg_id, task));
+        }
 
         let user_msg = self
             .history
@@ -415,9 +516,13 @@ impl AgentRuntimeEngine {
                 session_id: session_id.clone(),
                 task_id: None,
                 role: MessageRole::User,
-                content: content.clone(),
+                content: if content.trim().is_empty() {
+                    effective_prompt.clone()
+                } else {
+                    content
+                },
                 attachments_json: att_json,
-                metadata_json: None,
+                metadata_json: user_metadata,
                 correlation_id: correlation_id.clone(),
             })
             .await?;
@@ -428,7 +533,7 @@ impl AgentRuntimeEngine {
                 session_id: Some(session_id),
                 workspace_id: session.workspace_id,
                 goal_id: None,
-                prompt: content,
+                prompt: effective_prompt,
                 file_refs,
                 attachments,
                 explicit_model_id,
@@ -791,6 +896,15 @@ impl AgentRuntimeEngine {
             .agents
             .set_status_with_correlation(&task.agent_id, AgentStatus::Failed, Some(correlation_id))
             .await;
+        self.record_terminal_error(
+            task_id,
+            &task.agent_id,
+            task.session_id.as_deref(),
+            correlation_id,
+            code,
+            &scrubbed,
+        )
+        .await;
         Ok(failed)
     }
 
@@ -819,7 +933,7 @@ impl AgentRuntimeEngine {
         Ok(())
     }
 
-    /// Session steering (`M3` clarify, `M4` redirect / cancel).
+    /// Session steering (`M3` clarify including restart-safe resume, `M4` redirect / cancel).
     pub async fn steer_session(
         &self,
         session_id: &str,
@@ -828,74 +942,287 @@ impl AgentRuntimeEngine {
         correlation_id: &str,
     ) -> Result<TaskRecord> {
         let _ = self.sessions.get(session_id).await?;
-        let handle = self
-            .steering
-            .get_active_for_session(session_id)
-            .await
-            .ok_or_else(|| {
-                CraftoriaError::conflict(
+        if let Some(handle) = self.steering.get_active_for_session(session_id).await {
+            return match action {
+                SteerAction::Cancel => self.cancel_task(&handle.task_id, correlation_id).await,
+                SteerAction::Redirect => {
+                    let text = content.unwrap_or_default();
+                    if text.trim().is_empty() {
+                        return Err(CraftoriaError::validation(
+                            "EMPTY_STEERING_CONTENT",
+                            "redirect steering requires non-empty content",
+                        ));
+                    }
+                    let _ = self
+                        .history
+                        .append(AppendMessageInput {
+                            message_id: None,
+                            session_id: session_id.to_string(),
+                            task_id: Some(handle.task_id.clone()),
+                            role: MessageRole::User,
+                            content: text.clone(),
+                            attachments_json: None,
+                            metadata_json: Some(serde_json::json!({ "steering": "redirect" })),
+                            correlation_id: correlation_id.to_string(),
+                        })
+                        .await?;
+                    let _ = self
+                        .tasks
+                        .append_event(
+                            &handle.task_id,
+                            "task.steered",
+                            serde_json::json!({
+                                "steering": "redirect",
+                                "content": self.redactor.redact_str(&text),
+                            }),
+                            correlation_id,
+                        )
+                        .await;
+                    let _ = handle.steer_tx.send(SteeringSignal::Redirect(text)).await;
+                    self.tasks
+                        .get_task(&handle.task_id)
+                        .await?
+                        .ok_or_else(|| CraftoriaError::not_found("TASK_NOT_FOUND", "task missing"))
+                }
+                SteerAction::Clarify => {
+                    let text = content.unwrap_or_default();
+                    if text.trim().is_empty() {
+                        return Err(CraftoriaError::validation(
+                            "EMPTY_CLARIFICATION",
+                            "clarify reply cannot be empty",
+                        ));
+                    }
+                    let _ = self
+                        .history
+                        .append(AppendMessageInput {
+                            message_id: None,
+                            session_id: session_id.to_string(),
+                            task_id: Some(handle.task_id.clone()),
+                            role: MessageRole::User,
+                            content: text.clone(),
+                            attachments_json: None,
+                            metadata_json: Some(serde_json::json!({ "steering": "clarify" })),
+                            correlation_id: correlation_id.to_string(),
+                        })
+                        .await?;
+                    let _ = self
+                        .tasks
+                        .append_event(
+                            &handle.task_id,
+                            "task.clarified",
+                            serde_json::json!({
+                                "steering": "clarify",
+                                "content": self.redactor.redact_str(&text),
+                            }),
+                            correlation_id,
+                        )
+                        .await;
+                    let _ = handle.steer_tx.send(SteeringSignal::Clarify(text)).await;
+                    self.tasks
+                        .get_task(&handle.task_id)
+                        .await?
+                        .ok_or_else(|| CraftoriaError::not_found("TASK_NOT_FOUND", "task missing"))
+                }
+            };
+        }
+
+        // Durable fallback when task survived restart (`WAITING_FOR_INPUT`, `PAUSED`, or idempotent `CANCELLED`).
+        match action {
+            SteerAction::Cancel => {
+                if let Some(active_db) = self
+                    .tasks
+                    .get_latest_session_task_by_statuses(
+                        session_id,
+                        &[
+                            TaskStatus::Created,
+                            TaskStatus::Planning,
+                            TaskStatus::Running,
+                            TaskStatus::Paused,
+                            TaskStatus::AwaitingApproval,
+                            TaskStatus::WaitingForInput,
+                        ],
+                    )
+                    .await?
+                {
+                    return self.cancel_task(&active_db.id, correlation_id).await;
+                }
+                if let Some(cancelled) = self
+                    .tasks
+                    .get_latest_session_task_by_statuses(session_id, &[TaskStatus::Cancelled])
+                    .await?
+                {
+                    return Ok(cancelled);
+                }
+                Err(CraftoriaError::conflict(
                     "NO_ACTIVE_TASK",
                     format!("session '{session_id}' has no active task"),
-                )
-            })?;
-
-        match action {
-            SteerAction::Cancel => self.cancel_task(&handle.task_id, correlation_id).await,
-            SteerAction::Redirect => {
-                let text = content.unwrap_or_default();
-                if text.trim().is_empty() {
-                    return Err(CraftoriaError::validation(
-                        "EMPTY_STEERING_CONTENT",
-                        "redirect steering requires non-empty content",
-                    ));
-                }
-                let _ = self
-                    .history
-                    .append(AppendMessageInput {
-                        message_id: None,
-                        session_id: session_id.to_string(),
-                        task_id: Some(handle.task_id.clone()),
-                        role: MessageRole::User,
-                        content: text.clone(),
-                        attachments_json: None,
-                        metadata_json: Some(serde_json::json!({ "steering": "redirect" })),
-                        correlation_id: correlation_id.to_string(),
-                    })
-                    .await?;
-                let _ = handle.steer_tx.send(SteeringSignal::Redirect(text)).await;
-                self.tasks
-                    .get_task(&handle.task_id)
-                    .await?
-                    .ok_or_else(|| CraftoriaError::not_found("TASK_NOT_FOUND", "task missing"))
+                ))
             }
-            SteerAction::Clarify => {
+            SteerAction::Clarify | SteerAction::Redirect => {
                 let text = content.unwrap_or_default();
                 if text.trim().is_empty() {
                     return Err(CraftoriaError::validation(
                         "EMPTY_CLARIFICATION",
-                        "clarify reply cannot be empty",
+                        "steering/clarify reply cannot be empty",
                     ));
                 }
-                let _ = self
-                    .history
-                    .append(AppendMessageInput {
-                        message_id: None,
-                        session_id: session_id.to_string(),
-                        task_id: Some(handle.task_id.clone()),
-                        role: MessageRole::User,
-                        content: text.clone(),
-                        attachments_json: None,
-                        metadata_json: Some(serde_json::json!({ "steering": "clarify" })),
-                        correlation_id: correlation_id.to_string(),
-                    })
-                    .await?;
-                let _ = handle.steer_tx.send(SteeringSignal::Clarify(text)).await;
-                self.tasks
-                    .get_task(&handle.task_id)
+                if let Some(waiting) = self
+                    .tasks
+                    .get_latest_session_task_by_statuses(session_id, &[TaskStatus::WaitingForInput])
                     .await?
-                    .ok_or_else(|| CraftoriaError::not_found("TASK_NOT_FOUND", "task missing"))
+                {
+                    return self
+                        .resume_persisted_clarify(waiting, session_id, text, action, correlation_id)
+                        .await;
+                }
+                if action == SteerAction::Redirect
+                    && let Some(paused) = self
+                        .tasks
+                        .get_latest_session_task_by_statuses(session_id, &[TaskStatus::Paused])
+                        .await?
+                {
+                    let _ = self
+                        .history
+                        .append(AppendMessageInput {
+                            message_id: None,
+                            session_id: session_id.to_string(),
+                            task_id: Some(paused.id.clone()),
+                            role: MessageRole::User,
+                            content: text.clone(),
+                            attachments_json: None,
+                            metadata_json: Some(serde_json::json!({ "steering": "redirect" })),
+                            correlation_id: correlation_id.to_string(),
+                        })
+                        .await?;
+                    let mut ckpt = self
+                        .tasks
+                        .load_checkpoint(&paused.id)
+                        .await?
+                        .unwrap_or_default();
+                    ckpt.in_loop_messages.push(ProviderMessage {
+                        role: MessageRole::User,
+                        content: format!(
+                            "[LIVE STEERING INSTRUCTION] {}",
+                            self.redactor.redact_str(&text)
+                        ),
+                        tool_call_id: None,
+                        tool_calls: Vec::new(),
+                        attachments: Vec::new(),
+                    });
+                    self.tasks.save_checkpoint(&paused.id, &ckpt).await?;
+                    let _ = self
+                        .tasks
+                        .append_event(
+                            &paused.id,
+                            "task.steered",
+                            serde_json::json!({ "steering": "redirect", "resumed_from_pause": true }),
+                            correlation_id,
+                        )
+                        .await;
+                    return self.resume_task(&paused.id, correlation_id).await;
+                }
+                Err(CraftoriaError::conflict(
+                    "NO_ACTIVE_TASK",
+                    format!("session '{session_id}' has no active task"),
+                ))
             }
         }
+    }
+
+    async fn resume_persisted_clarify(
+        &self,
+        waiting: TaskRecord,
+        session_id: &str,
+        reply: String,
+        action: SteerAction,
+        correlation_id: &str,
+    ) -> Result<TaskRecord> {
+        let mode_label = match action {
+            SteerAction::Redirect => "redirect",
+            _ => "clarify",
+        };
+        let _ = self
+            .history
+            .append(AppendMessageInput {
+                message_id: None,
+                session_id: session_id.to_string(),
+                task_id: Some(waiting.id.clone()),
+                role: MessageRole::User,
+                content: reply.clone(),
+                attachments_json: None,
+                metadata_json: Some(serde_json::json!({ "steering": mode_label })),
+                correlation_id: correlation_id.to_string(),
+            })
+            .await?;
+
+        let mut ckpt = self
+            .tasks
+            .load_checkpoint(&waiting.id)
+            .await?
+            .unwrap_or_default();
+        let redacted_reply = self.redactor.redact_str(&reply);
+        let pending_tool_call_id = find_unanswered_ask_user_call_id(&ckpt.in_loop_messages);
+        if let Some(call_id) = pending_tool_call_id {
+            ckpt.in_loop_messages.push(ProviderMessage {
+                role: MessageRole::Tool,
+                content: serde_json::json!({
+                    "status": "clarification_answered",
+                    "user_reply": redacted_reply,
+                })
+                .to_string(),
+                tool_call_id: Some(call_id),
+                tool_calls: Vec::new(),
+                attachments: Vec::new(),
+            });
+        } else {
+            ckpt.in_loop_messages.push(ProviderMessage {
+                role: MessageRole::User,
+                content: format!("[USER CLARIFICATION REPLY] {redacted_reply}"),
+                tool_call_id: None,
+                tool_calls: Vec::new(),
+                attachments: Vec::new(),
+            });
+        }
+        self.tasks.save_checkpoint(&waiting.id, &ckpt).await?;
+
+        let updated = self
+            .tasks
+            .transition_status(
+                &waiting.id,
+                TaskStatus::Running,
+                "task.resumed",
+                serde_json::json!({
+                    "clarification_received": true,
+                    "persisted_recovery_resume": true,
+                }),
+                correlation_id,
+                None,
+                None,
+                None,
+            )
+            .await?;
+        let _ = self
+            .agents
+            .set_status_with_correlation(
+                &waiting.agent_id,
+                AgentStatus::Running,
+                Some(correlation_id),
+            )
+            .await;
+
+        self.spawn_worker(
+            waiting.id,
+            ckpt.explicit_model_id,
+            PlanningMode::Auto,
+            ckpt.file_refs,
+            Vec::new(),
+            ckpt.max_iterations,
+            ckpt.is_subagent,
+            ckpt.in_loop_messages,
+        )
+        .await;
+
+        Ok(updated)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1009,6 +1336,17 @@ impl AgentRuntimeEngine {
             None => return Ok(()),
         };
 
+        let span_started_at =
+            chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let span_timer = Instant::now();
+        let task_span = info_span!(
+            "agent.task",
+            task_id = %task.id,
+            agent_id = %task.agent_id,
+            correlation_id = %task.correlation_id,
+            is_subagent = is_subagent,
+        );
+
         let (cancel, mut steer_rx) = self
             .steering
             .register(task.id.clone(), task.session_id.clone())
@@ -1027,11 +1365,16 @@ impl AgentRuntimeEngine {
                 cancel.clone(),
                 &mut steer_rx,
             )
+            .instrument(task_span)
             .await;
+
+        let duration_ms = span_timer.elapsed().as_millis() as u64;
+        let span_ended_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
 
         self.steering.unregister(&task.id).await;
         self.context.unload_task_skills(&task.id).await;
-        let final_agent_status = match self.tasks.get_task(&task.id).await.ok().flatten() {
+        let latest_task = self.tasks.get_task(&task.id).await.ok().flatten();
+        let final_agent_status = match latest_task.as_ref() {
             Some(latest) => match latest.status {
                 TaskStatus::Paused => AgentStatus::Paused,
                 TaskStatus::WaitingForInput | TaskStatus::AwaitingApproval => AgentStatus::Waiting,
@@ -1040,6 +1383,42 @@ impl AgentRuntimeEngine {
             },
             None => AgentStatus::Idle,
         };
+        let span_status = match latest_task.as_ref().map(|t| t.status) {
+            Some(TaskStatus::Cancelled) => TraceSpanStatus::Cancelled,
+            Some(TaskStatus::Failed) => TraceSpanStatus::Error,
+            _ if res.is_err() => TraceSpanStatus::Error,
+            _ => TraceSpanStatus::Ok,
+        };
+        if let Some(ref traces) = self.traces {
+            let _ = traces
+                .record_span(RecordSpanInput {
+                    correlation_id: task.correlation_id.clone(),
+                    causation_id: task.causation_id.clone(),
+                    parent_span_id: None,
+                    task_id: Some(task.id.clone()),
+                    agent_id: Some(task.agent_id.clone()),
+                    span_name: if is_subagent {
+                        "subagent.run".to_string()
+                    } else {
+                        "agent.task_loop".to_string()
+                    },
+                    span_kind: if is_subagent {
+                        TraceSpanKind::SubagentDelegation
+                    } else {
+                        TraceSpanKind::Task
+                    },
+                    status: span_status,
+                    started_at: span_started_at,
+                    ended_at: span_ended_at,
+                    duration_ms,
+                    attributes_json: serde_json::json!({
+                        "session_id": task.session_id,
+                        "is_subagent": is_subagent,
+                        "final_status": latest_task.as_ref().map(|t| t.status.as_str()),
+                    }),
+                })
+                .await;
+        }
         let _ = self
             .agents
             .set_status_with_correlation(
@@ -1259,7 +1638,7 @@ impl AgentRuntimeEngine {
                 tools: !tool_schemas.is_empty(),
                 vision: has_vision,
                 audio: has_audio,
-                min_context_window: 0,
+                ..Default::default()
             };
 
             let candidates = match self
@@ -1275,10 +1654,15 @@ impl AgentRuntimeEngine {
             {
                 Ok(c) => c,
                 Err(err) => {
+                    let err_code = if err.error_code() == "CAPABILITY_MISMATCH" {
+                        "CAPABILITY_MISMATCH"
+                    } else {
+                        "PROVIDER_UNAVAILABLE"
+                    };
                     self.fail_task(
                         &task.id,
                         &task.correlation_id,
-                        "PROVIDER_UNAVAILABLE",
+                        err_code,
                         &err.client_message(),
                     )
                     .await?;
@@ -1553,8 +1937,45 @@ impl AgentRuntimeEngine {
                 }
 
                 let scrubbed_answer = self.redactor.redact_str(&routed.response.content);
+                let mut tts_artifact_id: Option<String> = None;
+                let mut assistant_attachments: Option<serde_json::Value> = None;
 
                 if let Some(session_id) = &task.session_id {
+                    // Optional `J6` speech synthesis when triggering user message requested `tts: true`.
+                    if let Some(mm) = &self.multimodal
+                        && !scrubbed_answer.trim().is_empty()
+                        && let Some((voice, format, tts_model_id)) =
+                            self.lookup_session_tts_request(session_id).await
+                        && let Some(tts_out) = mm
+                            .try_synthesize_speech_optional(
+                                crate::multimodal::SynthesizeSpeechInput {
+                                    text: scrubbed_answer.clone(),
+                                    voice,
+                                    format,
+                                    filename: None,
+                                    explicit_model_id: tts_model_id,
+                                    task_id: Some(task.id.clone()),
+                                    session_id: Some(session_id.clone()),
+                                    agent_id: Some(agent.id.clone()),
+                                    workspace_id: task.workspace_id.clone(),
+                                    title: Some("Assistant Reply Audio".to_string()),
+                                    correlation_id: task.correlation_id.clone(),
+                                },
+                            )
+                            .await
+                    {
+                        tts_artifact_id = Some(tts_out.artifact_id.clone());
+                        assistant_attachments = Some(serde_json::json!({
+                            "audio": {
+                                "artifact_id": tts_out.artifact_id,
+                                "mime_type": tts_out.mime_type,
+                                "format": tts_out.format,
+                                "download_url": tts_out.download_url,
+                                "size_bytes": tts_out.size_bytes,
+                            }
+                        }));
+                    }
+
                     self.history
                         .append(AppendMessageInput {
                             message_id: Some(stream_msg_id),
@@ -1562,16 +1983,32 @@ impl AgentRuntimeEngine {
                             task_id: Some(task.id.clone()),
                             role: MessageRole::Assistant,
                             content: scrubbed_answer.clone(),
-                            attachments_json: None,
+                            attachments_json: assistant_attachments,
                             metadata_json: Some(serde_json::json!({
                                 "provider_id": routed.provider_id,
                                 "model_id": routed.model_id,
                                 "input_tokens": routed.response.usage.input_tokens,
                                 "output_tokens": routed.response.usage.output_tokens,
+                                "tts_artifact_id": tts_artifact_id,
                             })),
                             correlation_id: task.correlation_id.clone(),
                         })
                         .await?;
+                }
+
+                self.tool_executor.cleanup_for_task(&task.id).await;
+                if !is_subagent && let Some(ref learner) = self.self_learning {
+                    if let Err(err) = learner
+                        .observe_completed_task(
+                            &task.id,
+                            &agent.id,
+                            &task.prompt_redacted,
+                            &task.correlation_id,
+                        )
+                        .await
+                    {
+                        warn!(task_id = %task.id, error = %err, "M1 self-learning observation skipped");
+                    }
                 }
 
                 *task = self
@@ -1583,6 +2020,7 @@ impl AgentRuntimeEngine {
                         serde_json::json!({
                             "iteration_count": iteration,
                             "model_id": routed.model_id,
+                            "tts_artifact_id": tts_artifact_id,
                         }),
                         &task.correlation_id,
                         None,
@@ -1591,7 +2029,6 @@ impl AgentRuntimeEngine {
                     )
                     .await?;
 
-                self.tool_executor.cleanup_for_task(&task.id).await;
                 info!(task_id = %task.id, iterations = iteration, "task completed cleanly");
                 return Ok(());
             }
@@ -1653,6 +2090,35 @@ impl AgentRuntimeEngine {
                             active_plan = Some(plan);
                         }
                         ToolControlSignal::ClarifyRequested { question, choices } => {
+                            let scrubbed_q = self.redactor.redact_str(&question);
+                            if let Ok(mut tx) = self.tasks.db().begin_write().await {
+                                let _ = sqlx::query(
+                                    "INSERT INTO notifications (id, category, severity, title, body, target_ref, created_at) VALUES (?, 'input', 'info', ?, ?, ?, ?)",
+                                )
+                                .bind(format!("ntf_{}", new_id()))
+                                .bind("Clarification requested")
+                                .bind(&scrubbed_q)
+                                .bind(&task.id)
+                                .bind(crate::core::ids::now_utc_iso())
+                                .execute(&mut *tx)
+                                .await;
+                                let _ = tx.commit().await;
+                            }
+
+                            let _ = self
+                                .tasks
+                                .save_checkpoint(
+                                    &task.id,
+                                    &TaskCheckpoint {
+                                        in_loop_messages: in_loop_messages.clone(),
+                                        explicit_model_id: explicit_model_id.clone(),
+                                        file_refs: file_refs.clone(),
+                                        max_iterations: max_iterations_override,
+                                        is_subagent,
+                                    },
+                                )
+                                .await;
+
                             *task = self
                                 .tasks
                                 .transition_status(
@@ -1661,7 +2127,7 @@ impl AgentRuntimeEngine {
                                     "task.progress_updated",
                                     serde_json::json!({
                                         "waiting_for_input": true,
-                                        "question": question,
+                                        "question": scrubbed_q,
                                         "choices": choices,
                                     }),
                                     &task.correlation_id,
@@ -1930,8 +2396,79 @@ impl AgentRuntimeEngine {
                 Some(&err_json),
             )
             .await?;
+        if let Ok(Some(t)) = self.tasks.get_task(task_id).await {
+            self.record_terminal_error(
+                task_id,
+                &t.agent_id,
+                t.session_id.as_deref(),
+                correlation_id,
+                code,
+                &scrubbed,
+            )
+            .await;
+        }
         warn!(task_id = %task_id, code = %code, "task marked FAILED");
         Ok(())
+    }
+
+    async fn record_terminal_error(
+        &self,
+        task_id: &str,
+        agent_id: &str,
+        session_id: Option<&str>,
+        correlation_id: &str,
+        code: &str,
+        message: &str,
+    ) {
+        if let Some(ref tracker) = self.errors {
+            let (category, subcategory, severity) = classify_error_code(code, message);
+            let _ = tracker
+                .record(RecordErrorInput {
+                    category,
+                    subcategory: subcategory.to_string(),
+                    error_code: code.to_string(),
+                    severity,
+                    message: message.to_string(),
+                    recovery_action: RecoveryAction::Failed,
+                    task_id: Some(task_id.to_string()),
+                    agent_id: Some(agent_id.to_string()),
+                    session_id: session_id.map(str::to_string),
+                    provider_id: None,
+                    model_id: None,
+                    tool_name: None,
+                    correlation_id: Some(correlation_id.to_string()),
+                    causation_id: None,
+                    context_json: serde_json::json!({ "terminal": true }),
+                })
+                .await;
+        }
+    }
+
+    async fn lookup_session_tts_request(
+        &self,
+        session_id: &str,
+    ) -> Option<(Option<String>, Option<String>, Option<String>)> {
+        let msgs = self.history.list_uncompacted(session_id, None).await.ok()?;
+        let user_msg = msgs
+            .into_iter()
+            .rev()
+            .find(|m| m.role == MessageRole::User)?;
+        let meta = user_msg.metadata_json?;
+        let tts = meta.get("tts")?;
+        if tts.get("enabled").and_then(|v| v.as_bool()) != Some(true) {
+            return None;
+        }
+        Some((
+            tts.get("voice")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            tts.get("format")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+            tts.get("model_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string),
+        ))
     }
 
     async fn cancel_in_loop(&self, task: &TaskRecord) {
@@ -1968,4 +2505,22 @@ async fn recv_loop_interrupt(
             other => return other,
         }
     }
+}
+
+fn find_unanswered_ask_user_call_id(messages: &[ProviderMessage]) -> Option<String> {
+    let answered_ids: std::collections::HashSet<&str> = messages
+        .iter()
+        .filter(|m| m.role == MessageRole::Tool)
+        .filter_map(|m| m.tool_call_id.as_deref())
+        .collect();
+    for msg in messages.iter().rev() {
+        if msg.role == MessageRole::Assistant {
+            for tc in msg.tool_calls.iter().rev() {
+                if tc.name == "ask_user" && !answered_ids.contains(tc.id.as_str()) {
+                    return Some(tc.id.clone());
+                }
+            }
+        }
+    }
+    None
 }

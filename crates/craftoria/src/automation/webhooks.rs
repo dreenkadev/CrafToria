@@ -14,13 +14,14 @@ use subtle::ConstantTimeEq;
 use tokio::sync::Mutex;
 use tracing::warn;
 
+use crate::agent::WorkflowService;
 use crate::agent::runtime::task_repo::CreateTaskRowInput;
 use crate::agent::runtime::{AgentRuntimeEngine, PlanningMode, TaskOrigin};
 use crate::automation::models::{
     CreateWebhookInput, UpdateWebhookInput, WebhookIngressOutcome, WebhookRecord, WebhookTargetType,
 };
 use crate::automation::repository::AutomationRepository;
-use crate::automation::scheduler::{extract_entry_workflow_step, hash_json};
+use crate::automation::scheduler::{extract_entry_step_id, extract_entry_workflow_step, hash_json};
 use crate::core::config::AutomationConfig;
 use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::{new_id, now_utc_iso, parse_utc_timestamp};
@@ -80,6 +81,7 @@ pub struct WebhookService {
     events: EventBus,
     config: AutomationConfig,
     limiter: WebhookRateLimiter,
+    workflows: Option<WorkflowService>,
 }
 
 impl WebhookService {
@@ -99,7 +101,13 @@ impl WebhookService {
             events,
             config,
             limiter: WebhookRateLimiter::default(),
+            workflows: None,
         }
+    }
+
+    pub fn with_workflows(mut self, workflows: WorkflowService) -> Self {
+        self.workflows = Some(workflows);
+        self
     }
 
     pub async fn create_webhook(
@@ -435,6 +443,7 @@ impl WebhookService {
             status: "CREATED".to_string(),
             deduplicated: false,
         };
+        let mut triggered_workflow: Option<(String, Value, Value, Option<(String, String)>)> = None;
         let mut spawn_task: Option<String> = None;
 
         match webhook.target_type {
@@ -520,15 +529,31 @@ impl WebhookService {
                             },
                             TaskOrigin {
                                 scheduled_job_id: None,
-                                workflow_run_id: Some(wfr_id),
+                                workflow_run_id: Some(wfr_id.clone()),
                                 causation_id: None,
                                 hook_depth: 0,
+                                batch_id: None,
                             },
                         )
                         .await?;
                     events_to_publish.push(task_evt);
                     outcome.task_id = Some(task.id.clone());
+                    let entry_step_id =
+                        extract_entry_step_id(&def).unwrap_or_else(|| "step_1".into());
+                    triggered_workflow = Some((
+                        wfr_id,
+                        def,
+                        serde_json::json!({ "webhook_id": webhook.id }),
+                        Some((entry_step_id, task.id.clone())),
+                    ));
                     spawn_task = Some(task.id);
+                } else {
+                    triggered_workflow = Some((
+                        wfr_id,
+                        def,
+                        serde_json::json!({ "webhook_id": webhook.id }),
+                        None,
+                    ));
                 }
             }
         }
@@ -576,6 +601,19 @@ impl WebhookService {
         if let Some(tid) = spawn_task {
             self.runtime
                 .spawn_existing_task(tid, None, PlanningMode::Auto, Vec::new(), None)
+                .await;
+        }
+        if let Some((wfr_id, wf_def, wf_inputs, entry_task)) = triggered_workflow
+            && let Some(ref wf_svc) = self.workflows
+        {
+            let _ = wf_svc
+                .spawn_existing_run_driver(
+                    wfr_id,
+                    wf_def,
+                    wf_inputs,
+                    entry_task,
+                    correlation_id.to_string(),
+                )
                 .await;
         }
 

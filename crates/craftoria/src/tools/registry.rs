@@ -42,6 +42,7 @@ pub const BUILTIN_TOOL_NAMES: &[&str] = &[
     "skill_load",
     "skill_unload",
     "skill_read_resource",
+    "propose_skill",
     "delegate_task",
     "delegate_parallel",
     "send_agent_message",
@@ -56,6 +57,11 @@ pub const BUILTIN_TOOL_NAMES: &[&str] = &[
     "git_reset",
     "patch_file",
     "save_artifact",
+    "analyze_image",
+    "generate_image",
+    "transcribe_audio",
+    "text_to_speech",
+    "process_document",
     "plugin_exec",
 ];
 

@@ -10,7 +10,7 @@ use sqlx::Row;
 use tokio::sync::broadcast;
 
 use crate::core::error::{CraftoriaError, Result};
-use crate::core::ids::{new_id, now_utc_iso};
+use crate::core::ids::{new_id, now_utc_iso, parse_utc_timestamp};
 use crate::core::types::SourceDomain;
 use crate::events::{EventBus, EventEnvelope};
 use crate::security::audit::{AuditEntry, AuditLogger};
@@ -37,6 +37,25 @@ pub struct AuthPrincipal {
 impl AuthPrincipal {
     pub fn has_scope(&self, required: &str) -> bool {
         self.scopes.iter().any(|s| s == "*" || s == required)
+    }
+
+    /// Enforce non-escalation (`I9`): callers cannot issue credentials with scopes they do not hold.
+    pub fn allows_requested_scopes(&self, requested: &[String]) -> bool {
+        if self.has_scope("*") {
+            return true;
+        }
+        let mut any = false;
+        for req in requested {
+            let trimmed = req.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            any = true;
+            if trimmed == "*" || !self.has_scope(trimmed) {
+                return false;
+            }
+        }
+        any
     }
 }
 
@@ -860,6 +879,99 @@ impl AuthService {
         Ok(())
     }
 
+    /// Host-local owner password recovery (`SECURITY-ARCHITECTURE` §10.2, `FR-I8-002`):
+    /// validates non-weak password, stores fresh Argon2id hash, revokes ALL active sessions,
+    /// closes active WebSockets via broadcast, and records an immutable `I7` audit log entry.
+    pub async fn reset_password(
+        &self,
+        username: &str,
+        new_password: &str,
+        correlation_id: &str,
+    ) -> Result<usize> {
+        let uname = username.trim();
+        if uname.is_empty() {
+            return Err(CraftoriaError::validation(
+                "INVALID_USERNAME",
+                "username cannot be empty",
+            ));
+        }
+        if new_password.trim().len() < 8 {
+            return Err(CraftoriaError::validation_field(
+                "WEAK_PASSWORD",
+                "password",
+                "password must be at least 8 non-whitespace characters",
+                "password does not meet minimum strength requirement",
+            ));
+        }
+
+        let new_hash = Self::hash_password(new_password)?;
+        let now = now_utc_iso();
+        let mut tx = self.db.begin_write().await?;
+
+        let user_id: String = sqlx::query_scalar("SELECT id FROM users WHERE username = ?")
+            .bind(uname)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| {
+                CraftoriaError::not_found(
+                    "USER_NOT_FOUND",
+                    format!("user '{uname}' does not exist"),
+                )
+            })?;
+
+        sqlx::query("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?")
+            .bind(&new_hash)
+            .bind(&now)
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await?;
+
+        let active_session_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM auth_sessions WHERE user_id = ? AND revoked_at IS NULL",
+        )
+        .bind(&user_id)
+        .fetch_all(&mut *tx)
+        .await?;
+
+        if !active_session_ids.is_empty() {
+            sqlx::query(
+                "UPDATE auth_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ?",
+            )
+            .bind(&now)
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        self.audit
+            .record_in_tx(
+                &mut tx,
+                AuditEntry {
+                    actor_type: "system".to_string(),
+                    actor_id: Some(user_id.clone()),
+                    action: "auth.password_reset".to_string(),
+                    target_resource: format!("user:{user_id}"),
+                    outcome: "allow".to_string(),
+                    metadata: serde_json::json!({
+                        "username": uname,
+                        "revoked_sessions": active_session_ids.len(),
+                    }),
+                    correlation_id: Some(correlation_id.to_string()),
+                },
+            )
+            .await?;
+
+        tx.commit().await?;
+
+        for sid in &active_session_ids {
+            let _ = self
+                .revocations_tx
+                .send(AuthRevocationEvent::Session(sid.clone()));
+        }
+
+        Ok(active_session_ids.len())
+    }
+
     pub async fn get_principal_details(
         &self,
         principal: &AuthPrincipal,
@@ -887,7 +999,6 @@ impl AuthService {
 
     pub async fn verify_bearer_token(&self, token: &str) -> Result<AuthPrincipal> {
         let token_hash = Self::hash_token(token);
-        let now = now_utc_iso();
 
         let row = sqlx::query(
             r#"
@@ -915,7 +1026,11 @@ impl AuthService {
             let session_scopes: String = row.get("session_scopes_json");
             let device_scopes: Option<String> = row.get("device_scopes_json");
 
-            if revoked.is_none() && dev_revoked.is_none() && is_active == 1 && expires_at > now {
+            let not_expired = parse_utc_timestamp(&expires_at)
+                .map(|exp| exp > chrono::Utc::now())
+                .unwrap_or(false);
+
+            if revoked.is_none() && dev_revoked.is_none() && is_active == 1 && not_expired {
                 // Fail closed if JSON is corrupted, and use device scopes if more restrictive.
                 let s_scopes = parse_scopes_fail_closed(&session_scopes);
                 let effective = match device_scopes {

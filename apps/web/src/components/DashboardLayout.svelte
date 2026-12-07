@@ -8,6 +8,7 @@
   import AutomationChannelsPanel from './panels/AutomationChannelsPanel.svelte';
   import SecurityDevicesPanel from './panels/SecurityDevicesPanel.svelte';
   import ObservabilityNotificationsPanel from './panels/ObservabilityNotificationsPanel.svelte';
+  import ObservabilityPanel from './panels/ObservabilityPanel.svelte';
   import SystemPanel from './panels/SystemPanel.svelte';
 
   let {
@@ -42,6 +43,7 @@
     { group: 'Capabilities & Integrations', label: 'Channels & Automation', path: '/dashboard/channels' },
     { group: 'Security & Governance', label: 'Approvals & Audit', path: '/dashboard/approvals' },
     { group: 'Security & Governance', label: 'Devices & Pairing', path: '/dashboard/devices' },
+    { group: 'Observability & System', label: 'Observability & Logs', path: '/dashboard/observability' },
     { group: 'Observability & System', label: 'Notifications', path: '/dashboard/notifications' },
     { group: 'Observability & System', label: 'System & Settings', path: '/dashboard/system' },
   ];
@@ -175,6 +177,10 @@
         <SecurityDevicesPanel initialTab="approvals" />
       {:else if routePath === '/dashboard/devices'}
         <SecurityDevicesPanel initialTab="devices" />
+      {:else if routePath === '/dashboard/observability'}
+        <ObservabilityPanel
+          initialTaskId={typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('task_id') || '' : ''}
+        />
       {:else if routePath === '/dashboard/notifications'}
         <ObservabilityNotificationsPanel onNavigate={go} />
       {:else if routePath === '/dashboard/system'}

@@ -188,6 +188,15 @@ impl Database {
         Ok(())
     }
 
+    /// Execute WAL-safe consistent snapshot via `VACUUM INTO` (`L4`, `M9`).
+    pub async fn vacuum_into(&self, dest: &Path) -> Result<()> {
+        let _guard = self.write_mutex.lock().await;
+        let escaped = dest.to_string_lossy().replace('\'', "''");
+        let sql = format!("VACUUM INTO '{escaped}'");
+        sqlx::query(&sql).execute(&self.write_pool).await?;
+        Ok(())
+    }
+
     /// Graceful shutdown: wait for active writers, truncate WAL, and close pools.
     pub async fn shutdown(&self) {
         let _guard = self.write_mutex.lock().await;

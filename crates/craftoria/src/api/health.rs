@@ -1,15 +1,17 @@
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
 
 use crate::AppState;
 use crate::api::extractors::{AuthUser, RequestContext, ok_json, require_scope};
 
 /// `GET /health` — Unauthenticated liveness probe (`K8`, `AC-K8-001`).
-/// Returns `200 OK` when SQLite is responsive, even with zero AI providers configured.
+/// Returns `200 OK` when SQLite is responsive, even with zero AI providers configured,
+/// and never exposes internal paths, provider URLs, or counts.
 pub async fn health_liveness(State(state): State<Arc<AppState>>) -> Response {
     match state.db.ping().await {
         Ok(()) => (
@@ -31,60 +33,48 @@ pub async fn health_liveness(State(state): State<Arc<AppState>>) -> Response {
     }
 }
 
-/// `GET /api/v1/system/status` — Detailed authenticated subsystem health (`K4`, `K8`).
+#[derive(Deserialize, Default)]
+pub struct SystemStatusQuery {
+    pub probe: Option<bool>,
+}
+
+/// `GET /api/v1/system/status` (and `/api/health/details`) — Detailed authenticated subsystem health (`K4`, `K8`).
 pub async fn system_status(
     State(state): State<Arc<AppState>>,
     AuthUser(principal): AuthUser,
     ctx: RequestContext,
+    Query(q): Query<SystemStatusQuery>,
 ) -> Response {
     if let Err(resp) = require_scope(&state, &principal, "system:read", "system:status", &ctx).await
     {
         return resp;
     }
-    let db_ok = state.db.ping().await.is_ok();
-    let active_tasks = state.runtime.steering().active_count().await;
-    let active_subagents: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM subagent_runs WHERE status IN ('CREATED', 'RUNNING', 'PAUSED', 'WAITING_FOR_INPUT', 'AWAITING_APPROVAL')",
-    )
-    .fetch_one(state.db.read_pool())
-    .await
-    .unwrap_or(0);
-    let providers = state
-        .providers_registry
-        .list_providers()
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .map(|p| {
-            serde_json::json!({
-                "id": p.id,
-                "name": p.name,
-                "provider_type": p.provider_type,
-                "health": p.health_status,
-                "enabled": p.enabled,
-            })
-        })
-        .collect::<Vec<_>>();
 
-    let mcp_servers = state
-        .mcp_manager
-        .list_servers()
+    let health = state
+        .monitor
+        .evaluate_health(
+            &state.db,
+            &state.providers_registry,
+            &state.provider_router,
+            &state.mcp_manager,
+            &state.channels,
+            &state.events,
+            q.probe.unwrap_or(false),
+        )
+        .await;
+
+    let metrics = state
+        .monitor
+        .collect_metrics(
+            &state.db,
+            state.runtime.steering(),
+            &state.process_manager,
+            &state.browser_manager,
+            &state.events,
+        )
         .await
-        .unwrap_or_default()
-        .into_iter()
-        .map(|m| {
-            serde_json::json!({
-                "id": m.id,
-                "name": m.name,
-                "transport_type": m.transport_type,
-                "trust_approved": m.trust_approved,
-                "health": m.health_status,
-                "enabled": m.enabled,
-            })
-        })
-        .collect::<Vec<_>>();
-    let active_processes = state.process_manager.active_count();
-    let active_browser_sessions = state.browser_manager.active_session_count().await;
+        .ok();
+
     let active_scheduled_jobs = state
         .automation
         .scheduler
@@ -92,22 +82,7 @@ pub async fn system_status(
         .await
         .map(|v| v.len())
         .unwrap_or(0);
-    let channels = state
-        .channels
-        .list_channels()
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .map(|c| {
-            serde_json::json!({
-                "id": c.id,
-                "channel_type": c.channel_type,
-                "name": c.name,
-                "enabled": c.enabled,
-                "health_status": c.health_status,
-            })
-        })
-        .collect::<Vec<_>>();
+
     let unread_notifications = state
         .notifications
         .list_notifications(true, None, None, None, 1)
@@ -118,17 +93,23 @@ pub async fn system_status(
     ok_json(
         serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"),
+            "overall_status": health.overall_status,
+            "degraded_components": health.degraded_components,
+            "checked_at": health.checked_at,
             "uptime_sec": state.started_at.elapsed().as_secs(),
-            "database": if db_ok { "healthy" } else { "unhealthy" },
+            "database": health.database,
             "write_queue_depth": state.db.write_queue_depth(),
-            "active_tasks": active_tasks,
-            "active_subagents": active_subagents,
-            "active_processes": active_processes,
-            "active_browser_sessions": active_browser_sessions,
+            "active_tasks": metrics.as_ref().map(|m| m.active_tasks).unwrap_or(0),
+            "active_subagents": metrics.as_ref().map(|m| m.active_subagents).unwrap_or(0),
+            "active_processes": metrics.as_ref().map(|m| m.active_processes).unwrap_or(0),
+            "active_browser_sessions": metrics.as_ref().map(|m| m.active_browser_sessions).unwrap_or(0),
+            "ws_clients": metrics.as_ref().map(|m| m.ws_clients).unwrap_or(0),
+            "process_memory_rss_bytes": metrics.as_ref().and_then(|m| m.process_memory_rss_bytes),
+            "recent_errors_1h": metrics.as_ref().map(|m| m.recent_errors_1h).unwrap_or(0),
             "active_scheduled_jobs": active_scheduled_jobs,
-            "providers": providers,
-            "mcp_servers": mcp_servers,
-            "channels": channels,
+            "providers": health.providers,
+            "mcp_servers": health.mcp_servers,
+            "channels": health.channels,
             "unread_notifications": unread_notifications,
         }),
         ctx.request_id,

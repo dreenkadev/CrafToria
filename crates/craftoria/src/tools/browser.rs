@@ -20,6 +20,7 @@ use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::{new_id, now_utc_iso};
 use crate::core::types::SourceDomain;
 use crate::events::envelope::EventEnvelope;
+use crate::security::prompt_guard::contains_suspicious_override;
 use crate::storage::insert_outbox_event;
 use crate::storage::sqlite::Database;
 use crate::tools::registry::{ToolContext, ToolHandler, ToolHandlerOutput};
@@ -690,12 +691,14 @@ impl BrowserManager {
                     }
                 };
 
+                let suspicious = contains_suspicious_override(&extracted);
                 Ok(serde_json::json!({
                     "session_id": session_id,
                     "url": current_url,
                     "title": title,
                     "selector": selector,
                     "untrusted_source": true,
+                    "suspicious_prompt_injection_detected": suspicious,
                     "content": extracted,
                 }))
             }
@@ -727,12 +730,14 @@ impl BrowserManager {
                     )
                     .await?
                 };
+                let suspicious = contains_suspicious_override(&content);
                 Ok(serde_json::json!({
                     "session_id": session_id,
                     "url": current_url,
                     "title": title,
                     "selector": selector,
                     "untrusted_source": true,
+                    "suspicious_prompt_injection_detected": suspicious,
                     "content": content,
                 }))
             }

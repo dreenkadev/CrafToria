@@ -13,8 +13,36 @@ use tokio::sync::mpsc;
 use crate::core::types::ProviderType;
 use crate::providers::capabilities::ProviderRecord;
 use crate::providers::types::{
-    NormalizedChatRequest, NormalizedChatResponse, ProviderError, StreamChunk,
+    AudioTranscriptionRequest, AudioTranscriptionResponse, ImageGenerationRequest,
+    ImageGenerationResponse, NormalizedChatRequest, NormalizedChatResponse, ProviderError,
+    SpeechSynthesisRequest, SpeechSynthesisResponse, StreamChunk,
 };
+
+/// Explicitly declared capabilities for a `ProviderAdapter` (`L2`, `FR-L2-001`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AdapterCapabilities {
+    pub streaming: bool,
+    pub tool_calling: bool,
+    pub vision: bool,
+    pub audio: bool,
+    pub image_gen: bool,
+    pub stt: bool,
+    pub tts: bool,
+}
+
+impl AdapterCapabilities {
+    pub const fn all() -> Self {
+        Self {
+            streaming: true,
+            tool_calling: true,
+            vision: true,
+            audio: true,
+            image_gen: true,
+            stt: true,
+            tts: true,
+        }
+    }
+}
 
 /// Resolved call context passed to a `ProviderAdapter` at invocation time (`I4`).
 #[derive(Debug, Clone)]
@@ -27,10 +55,53 @@ pub struct AdapterCallContext {
     pub allow_private_endpoints: bool,
 }
 
+impl AdapterCallContext {
+    /// Apply resolved in-memory `api_key` (`I4`) honoring optional custom `auth_header`/`auth_prefix`
+    /// and non-secret custom `headers` configured on custom providers (`FR-L2-002`).
+    pub fn apply_auth_and_headers(
+        &self,
+        mut builder: reqwest::RequestBuilder,
+    ) -> reqwest::RequestBuilder {
+        if let Some(hdrs) = self.config_json.get("headers").and_then(|v| v.as_object()) {
+            for (k, v) in hdrs {
+                if let Some(val_str) = v.as_str()
+                    && !k.eq_ignore_ascii_case("authorization")
+                    && !k.eq_ignore_ascii_case("x-api-key")
+                {
+                    builder = builder.header(k.as_str(), val_str);
+                }
+            }
+        }
+        if let Some(key) = &self.api_key {
+            let auth_header = self
+                .config_json
+                .get("auth_header")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("authorization");
+            let auth_prefix = self.config_json.get("auth_prefix").and_then(|v| v.as_str());
+            let header_val = match auth_prefix {
+                Some(p) => format!("{p}{key}"),
+                None if auth_header.eq_ignore_ascii_case("authorization") => {
+                    format!("Bearer {key}")
+                }
+                None => key.clone(),
+            };
+            builder = builder.header(auth_header, header_val);
+        }
+        builder
+    }
+}
+
 /// Uniform AI provider abstraction (`L2`, `CRAFTORIA-AGENT-RUNTIME-DESIGN` Section 9).
 #[async_trait]
 pub trait ProviderAdapter: Send + Sync {
     fn provider_type(&self) -> ProviderType;
+
+    fn declared_capabilities(&self) -> AdapterCapabilities {
+        AdapterCapabilities::all()
+    }
 
     async fn chat_completion(
         &self,
@@ -46,6 +117,39 @@ pub trait ProviderAdapter: Send + Sync {
     ) -> Result<NormalizedChatResponse, ProviderError>;
 
     async fn health_check(&self, ctx: &AdapterCallContext) -> Result<u64, ProviderError>;
+
+    async fn generate_image(
+        &self,
+        _ctx: &AdapterCallContext,
+        req: ImageGenerationRequest,
+    ) -> Result<ImageGenerationResponse, ProviderError> {
+        Err(ProviderError::CapabilityMismatch(format!(
+            "provider adapter does not support image generation for model '{}'",
+            req.model_name
+        )))
+    }
+
+    async fn transcribe_audio(
+        &self,
+        _ctx: &AdapterCallContext,
+        req: AudioTranscriptionRequest,
+    ) -> Result<AudioTranscriptionResponse, ProviderError> {
+        Err(ProviderError::CapabilityMismatch(format!(
+            "provider adapter does not support speech-to-text for model '{}'",
+            req.model_name
+        )))
+    }
+
+    async fn synthesize_speech(
+        &self,
+        _ctx: &AdapterCallContext,
+        req: SpeechSynthesisRequest,
+    ) -> Result<SpeechSynthesisResponse, ProviderError> {
+        Err(ProviderError::CapabilityMismatch(format!(
+            "provider adapter does not support text-to-speech for model '{}'",
+            req.model_name
+        )))
+    }
 }
 
 /// Maps `ProviderRecord`s to concrete HTTP adapters or registered test/custom overrides.

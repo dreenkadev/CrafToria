@@ -8,7 +8,9 @@ use tokio::sync::mpsc;
 use crate::core::ids::new_id;
 use crate::core::types::ProviderType;
 use crate::providers::adapters::openai::{map_http_error, map_reqwest_error};
-use crate::providers::adapters::{AdapterCallContext, ProviderAdapter, verify_outbound_target};
+use crate::providers::adapters::{
+    AdapterCallContext, AdapterCapabilities, ProviderAdapter, verify_outbound_target,
+};
 use crate::providers::types::{
     NormalizedChatRequest, NormalizedChatResponse, ProviderError, StreamChunk, TokenUsage,
     ToolCallRequest,
@@ -28,10 +30,34 @@ impl OllamaAdapter {
             .messages
             .iter()
             .map(|m| {
-                serde_json::json!({
+                let images: Vec<String> = m
+                    .attachments
+                    .iter()
+                    .filter(|a| a.attachment_type == "image")
+                    .filter_map(|a| {
+                        let trimmed = a.data_or_url.trim();
+                        if let Some((_, b64)) = trimmed.split_once(";base64,") {
+                            Some(b64.to_string())
+                        } else if !trimmed.starts_with("http://")
+                            && !trimmed.starts_with("https://")
+                            && !trimmed.is_empty()
+                        {
+                            Some(trimmed.to_string())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                let mut obj = serde_json::json!({
                     "role": m.role.as_str(),
                     "content": m.content
-                })
+                });
+                if !images.is_empty() {
+                    obj["images"] = serde_json::Value::Array(
+                        images.into_iter().map(serde_json::Value::String).collect(),
+                    );
+                }
+                obj
             })
             .collect();
 
@@ -67,6 +93,18 @@ impl OllamaAdapter {
 impl ProviderAdapter for OllamaAdapter {
     fn provider_type(&self) -> ProviderType {
         ProviderType::Ollama
+    }
+
+    fn declared_capabilities(&self) -> AdapterCapabilities {
+        AdapterCapabilities {
+            streaming: true,
+            tool_calling: true,
+            vision: true,
+            audio: false,
+            image_gen: false,
+            stt: false,
+            tts: false,
+        }
     }
 
     async fn chat_completion(

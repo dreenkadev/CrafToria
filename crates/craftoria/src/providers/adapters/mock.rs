@@ -6,10 +6,11 @@ use async_trait::async_trait;
 use tokio::sync::mpsc;
 
 use crate::core::types::ProviderType;
-use crate::providers::adapters::{AdapterCallContext, ProviderAdapter};
+use crate::providers::adapters::{AdapterCallContext, AdapterCapabilities, ProviderAdapter};
 use crate::providers::types::{
-    NormalizedChatRequest, NormalizedChatResponse, ProviderError, StreamChunk, TokenUsage,
-    ToolCallRequest,
+    AudioTranscriptionRequest, AudioTranscriptionResponse, ImageGenerationRequest,
+    ImageGenerationResponse, NormalizedChatRequest, NormalizedChatResponse, ProviderError,
+    SpeechSynthesisRequest, SpeechSynthesisResponse, StreamChunk, TokenUsage, ToolCallRequest,
 };
 
 #[derive(Debug, Clone)]
@@ -39,6 +40,12 @@ pub struct MockProviderAdapter {
     turns: Arc<Mutex<VecDeque<MockTurn>>>,
     recorded_requests: Arc<Mutex<Vec<NormalizedChatRequest>>>,
     health_result: Arc<Mutex<Result<u64, ProviderError>>>,
+    image_turns: Arc<Mutex<VecDeque<Result<ImageGenerationResponse, ProviderError>>>>,
+    stt_turns: Arc<Mutex<VecDeque<Result<AudioTranscriptionResponse, ProviderError>>>>,
+    tts_turns: Arc<Mutex<VecDeque<Result<SpeechSynthesisResponse, ProviderError>>>>,
+    recorded_image_requests: Arc<Mutex<Vec<ImageGenerationRequest>>>,
+    recorded_stt_requests: Arc<Mutex<Vec<AudioTranscriptionRequest>>>,
+    recorded_tts_requests: Arc<Mutex<Vec<SpeechSynthesisRequest>>>,
 }
 
 impl Default for MockProviderAdapter {
@@ -54,7 +61,55 @@ impl MockProviderAdapter {
             turns: Arc::new(Mutex::new(VecDeque::new())),
             recorded_requests: Arc::new(Mutex::new(Vec::new())),
             health_result: Arc::new(Mutex::new(Ok(1))),
+            image_turns: Arc::new(Mutex::new(VecDeque::new())),
+            stt_turns: Arc::new(Mutex::new(VecDeque::new())),
+            tts_turns: Arc::new(Mutex::new(VecDeque::new())),
+            recorded_image_requests: Arc::new(Mutex::new(Vec::new())),
+            recorded_stt_requests: Arc::new(Mutex::new(Vec::new())),
+            recorded_tts_requests: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    pub fn push_image_response(&self, resp: Result<ImageGenerationResponse, ProviderError>) {
+        self.image_turns
+            .lock()
+            .expect("mock img lock")
+            .push_back(resp);
+    }
+
+    pub fn push_stt_response(&self, resp: Result<AudioTranscriptionResponse, ProviderError>) {
+        self.stt_turns
+            .lock()
+            .expect("mock stt lock")
+            .push_back(resp);
+    }
+
+    pub fn push_tts_response(&self, resp: Result<SpeechSynthesisResponse, ProviderError>) {
+        self.tts_turns
+            .lock()
+            .expect("mock tts lock")
+            .push_back(resp);
+    }
+
+    pub fn recorded_image_requests(&self) -> Vec<ImageGenerationRequest> {
+        self.recorded_image_requests
+            .lock()
+            .expect("mock img rec")
+            .clone()
+    }
+
+    pub fn recorded_stt_requests(&self) -> Vec<AudioTranscriptionRequest> {
+        self.recorded_stt_requests
+            .lock()
+            .expect("mock stt rec")
+            .clone()
+    }
+
+    pub fn recorded_tts_requests(&self) -> Vec<SpeechSynthesisRequest> {
+        self.recorded_tts_requests
+            .lock()
+            .expect("mock tts rec")
+            .clone()
     }
 
     pub fn push_turn(&self, turn: MockTurn) {
@@ -97,6 +152,10 @@ impl MockProviderAdapter {
 impl ProviderAdapter for MockProviderAdapter {
     fn provider_type(&self) -> ProviderType {
         self.provider_type
+    }
+
+    fn declared_capabilities(&self) -> AdapterCapabilities {
+        AdapterCapabilities::all()
     }
 
     async fn chat_completion(
@@ -220,5 +279,65 @@ impl ProviderAdapter for MockProviderAdapter {
 
     async fn health_check(&self, _ctx: &AdapterCallContext) -> Result<u64, ProviderError> {
         self.health_result.lock().expect("mock health lock").clone()
+    }
+
+    async fn generate_image(
+        &self,
+        _ctx: &AdapterCallContext,
+        req: ImageGenerationRequest,
+    ) -> Result<ImageGenerationResponse, ProviderError> {
+        self.recorded_image_requests
+            .lock()
+            .expect("mock img rec")
+            .push(req);
+        self.image_turns
+            .lock()
+            .expect("mock img lock")
+            .pop_front()
+            .unwrap_or_else(|| {
+                Err(ProviderError::CapabilityMismatch(
+                    "no scripted image turn in mock".into(),
+                ))
+            })
+    }
+
+    async fn transcribe_audio(
+        &self,
+        _ctx: &AdapterCallContext,
+        req: AudioTranscriptionRequest,
+    ) -> Result<AudioTranscriptionResponse, ProviderError> {
+        self.recorded_stt_requests
+            .lock()
+            .expect("mock stt rec")
+            .push(req);
+        self.stt_turns
+            .lock()
+            .expect("mock stt lock")
+            .pop_front()
+            .unwrap_or_else(|| {
+                Err(ProviderError::CapabilityMismatch(
+                    "no scripted STT turn in mock".into(),
+                ))
+            })
+    }
+
+    async fn synthesize_speech(
+        &self,
+        _ctx: &AdapterCallContext,
+        req: SpeechSynthesisRequest,
+    ) -> Result<SpeechSynthesisResponse, ProviderError> {
+        self.recorded_tts_requests
+            .lock()
+            .expect("mock tts rec")
+            .push(req);
+        self.tts_turns
+            .lock()
+            .expect("mock tts lock")
+            .pop_front()
+            .unwrap_or_else(|| {
+                Err(ProviderError::CapabilityMismatch(
+                    "no scripted TTS turn in mock".into(),
+                ))
+            })
     }
 }

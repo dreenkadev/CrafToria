@@ -6,19 +6,37 @@ import type {
   ArtifactRecord,
   AuthPrincipalInfo,
   AuthStatus,
+  BackupRecordRow,
+  BatchRecord,
   ChannelConnectionRecord,
+  DataExportOutcome,
   DeviceRecord,
+  ErrorGroupSummary,
+  ErrorRecordView,
+  GoalRecord,
   IssuedDeviceSession,
   MessageRecord,
   ModelRecord,
   NotificationPreferences,
   NotificationRecord,
   PairingCodeIssued,
+  PluginRecord,
+  PortableBundle,
   ProviderRecord,
+  RuntimeMetricsSnapshot,
+  SdkContractsInfo,
   SessionRecord,
+  StructuredLogEntry,
+  SystemConfigSnapshot,
   SystemStatus,
   TaskEventRecord,
   TaskRecord,
+  TaskTraceReport,
+  ToolExecutionLogEntry,
+  TraceSummaryItem,
+  UsageReport,
+  WorkflowRecord,
+  WorkflowRunRecord,
   WorkspaceFileEntry,
   WorkspaceRecord,
 } from '../types/api';
@@ -147,7 +165,113 @@ export const api = {
   revokeDevice: (id: string) =>
     apiRequest<DeviceRecord>(`/api/v1/devices/${encodeURIComponent(id)}/revoke`, { method: 'POST' }),
 
-  systemStatus: () => apiRequest<SystemStatus>('/api/v1/system/status'),
+  systemStatus: (probe = false) =>
+    apiRequest<SystemStatus>(`/api/v1/system/status${probe ? '?probe=true' : ''}`),
+  systemConfig: () => apiRequest<SystemConfigSnapshot>('/api/v1/system/config'),
+  updateSystemConfig: (settings: Record<string, unknown>) =>
+    apiRequest<SystemConfigSnapshot>('/api/v1/system/config', {
+      method: 'PATCH',
+      body: { settings },
+    }),
+  sdkContracts: () => apiRequest<SdkContractsInfo>('/api/v1/sdk/contracts'),
+  exportBundle: (resources: string[] = []) =>
+    apiRequest<PortableBundle>('/api/v1/export', { method: 'POST', body: { resources } }),
+  importBundle: (payload: {
+    bundle: PortableBundle;
+    conflict_policy?: 'skip' | 'rename' | 'overwrite';
+    confirm_permissions?: boolean;
+  }) => apiRequest<Record<string, unknown>>('/api/v1/import', { method: 'POST', body: payload }),
+  createModel: (payload: {
+    provider_id: string;
+    model_name: string;
+    display_name?: string | null;
+    context_window: number;
+    supports_streaming?: boolean;
+    supports_tools?: boolean;
+    supports_vision?: boolean;
+    supports_audio?: boolean;
+    supports_image_generation?: boolean;
+    supports_stt?: boolean;
+    supports_tts?: boolean;
+    enabled?: boolean;
+  }) => apiRequest<ModelRecord>('/api/v1/models', { method: 'POST', body: payload }),
+  listPlugins: (state?: string) => {
+    const q = state ? `?state=${encodeURIComponent(state)}` : '';
+    return apiRequest<PluginRecord[]>(`/api/v1/plugins${q}`);
+  },
+  installPlugin: (manifest: Record<string, unknown>) =>
+    apiRequest<PluginRecord>('/api/v1/plugins', { method: 'POST', body: { manifest } }),
+  validatePlugin: (id: string) =>
+    apiRequest<{ plugin: PluginRecord; report: Record<string, unknown> }>(
+      `/api/v1/plugins/${encodeURIComponent(id)}/validate`,
+      { method: 'POST' },
+    ),
+  approvePlugin: (id: string, approved: boolean, note?: string) =>
+    apiRequest<PluginRecord>(`/api/v1/plugins/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+      body: { approved, note: note || null },
+    }),
+  activatePlugin: (id: string, confirm_permissions = false) =>
+    apiRequest<PluginRecord>(`/api/v1/plugins/${encodeURIComponent(id)}/activate`, {
+      method: 'POST',
+      body: { confirm_permissions },
+    }),
+  deactivatePlugin: (id: string) =>
+    apiRequest<PluginRecord>(`/api/v1/plugins/${encodeURIComponent(id)}/deactivate`, { method: 'POST' }),
+  deletePlugin: (id: string, purge = false) =>
+    apiRequest<Record<string, unknown>>(
+      `/api/v1/plugins/${encodeURIComponent(id)}${purge ? '?purge=true' : ''}`,
+      { method: 'DELETE' },
+    ),
+  runtimeMetrics: () => apiRequest<RuntimeMetricsSnapshot>('/api/v1/metrics'),
+  usageSummary: (params: { taskId?: string; agentId?: string; providerId?: string; from?: string; to?: string } = {}) => {
+    const q = new URLSearchParams();
+    if (params.taskId) q.set('task_id', params.taskId);
+    if (params.agentId) q.set('agent_id', params.agentId);
+    if (params.providerId) q.set('provider_id', params.providerId);
+    if (params.from) q.set('from', params.from);
+    if (params.to) q.set('to', params.to);
+    const qs = q.toString();
+    return apiRequest<UsageReport>(`/api/v1/usage${qs ? `?${qs}` : ''}`);
+  },
+  listLogs: (params: { level?: string; target?: string; taskId?: string; correlationId?: string; q?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.level) q.set('level', params.level);
+    if (params.target) q.set('target', params.target);
+    if (params.taskId) q.set('task_id', params.taskId);
+    if (params.correlationId) q.set('correlation_id', params.correlationId);
+    if (params.q) q.set('q', params.q);
+    q.set('limit', String(params.limit || 50));
+    return apiRequest<StructuredLogEntry[]>(`/api/v1/logs?${q}`);
+  },
+  listErrors: <T = ErrorRecordView[]>(params: { category?: string; taskId?: string; correlationId?: string; grouped?: boolean; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.category) q.set('category', params.category);
+    if (params.taskId) q.set('task_id', params.taskId);
+    if (params.correlationId) q.set('correlation_id', params.correlationId);
+    if (params.grouped) q.set('grouped', 'true');
+    q.set('limit', String(params.limit || 50));
+    return apiRequest<T>(`/api/v1/errors?${q}`);
+  },
+  listGroupedErrors: (params: { category?: string; taskId?: string; correlationId?: string; limit?: number } = {}) =>
+    api.listErrors<ErrorGroupSummary[]>({ ...params, grouped: true }),
+  listToolExecutions: (params: { taskId?: string; status?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.taskId) q.set('task_id', params.taskId);
+    if (params.status) q.set('status', params.status);
+    q.set('limit', String(params.limit || 50));
+    return apiRequest<ToolExecutionLogEntry[]>(`/api/v1/tool-executions?${q}`);
+  },
+  listTraces: (params: { taskId?: string; correlationId?: string; status?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.taskId) q.set('task_id', params.taskId);
+    if (params.correlationId) q.set('correlation_id', params.correlationId);
+    if (params.status) q.set('status', params.status);
+    q.set('limit', String(params.limit || 30));
+    return apiRequest<TraceSummaryItem[]>(`/api/v1/traces?${q}`);
+  },
+  taskTrace: (taskId: string) =>
+    apiRequest<TaskTraceReport>(`/api/v1/tasks/${encodeURIComponent(taskId)}/trace`),
 
   listAgents: () => apiRequest<AgentRecord[]>('/api/v1/agents'),
   updateAgent: (id: string, patch: Record<string, unknown>) =>
@@ -289,5 +413,92 @@ export const api = {
     apiRequest<NotificationPreferences>('/api/v1/notifications/preferences', {
       method: 'PUT',
       body: prefs,
+    }),
+
+  listLearningPatterns: () =>
+    apiRequest<Array<Record<string, unknown>>>('/api/v1/skills/learning-patterns'),
+
+  listGoals: (params?: { workspace_id?: string; status?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.workspace_id) q.set('workspace_id', params.workspace_id);
+    if (params?.status) q.set('status', params.status);
+    const qs = q.toString();
+    return apiRequest<GoalRecord[]>(qs ? `/api/v1/goals?${qs}` : '/api/v1/goals');
+  },
+  createGoal: (payload: {
+    title: string;
+    description?: string | null;
+    workspace_id?: string | null;
+    priority?: number;
+    tasks?: Array<{ agent_id: string; prompt: string; auto_dispatch?: boolean }>;
+  }) => apiRequest<GoalRecord>('/api/v1/goals', { method: 'POST', body: payload }),
+  updateGoal: (id: string, payload: Record<string, unknown>) =>
+    apiRequest<GoalRecord>(`/api/v1/goals/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload }),
+  deleteGoal: (id: string) =>
+    apiRequest<void>(`/api/v1/goals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  decomposeGoal: (id: string, tasks: Array<{ agent_id: string; prompt: string; auto_dispatch?: boolean }>) =>
+    apiRequest<TaskRecord[]>(`/api/v1/goals/${encodeURIComponent(id)}/decompose`, {
+      method: 'POST',
+      body: { tasks },
+    }),
+
+  listBatches: () => apiRequest<BatchRecord[]>('/api/v1/batches'),
+  createBatch: (payload: {
+    name?: string | null;
+    agent_id: string;
+    workspace_id?: string | null;
+    items: Array<string | { prompt: string; workspace_id?: string; goal_id?: string }>;
+    fail_fast?: boolean;
+    concurrency_limit?: number;
+    max_retries?: number;
+  }) => apiRequest<BatchRecord>('/api/v1/batches', { method: 'POST', body: payload }),
+  getBatch: (id: string) => apiRequest<BatchRecord>(`/api/v1/batches/${encodeURIComponent(id)}`),
+  cancelBatch: (id: string) =>
+    apiRequest<BatchRecord>(`/api/v1/batches/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  resumeBatch: (id: string) =>
+    apiRequest<BatchRecord>(`/api/v1/batches/${encodeURIComponent(id)}/resume`, { method: 'POST' }),
+
+  listWorkflows: () => apiRequest<WorkflowRecord[]>('/api/v1/workflows'),
+  createWorkflow: (payload: {
+    name: string;
+    description?: string | null;
+    definition_json: Record<string, unknown>;
+    enabled?: boolean;
+  }) => apiRequest<WorkflowRecord>('/api/v1/workflows', { method: 'POST', body: payload }),
+  executeWorkflow: (id: string, inputs: Record<string, unknown> = {}) =>
+    apiRequest<{ workflow_run_id: string; status: string }>(
+      `/api/v1/workflows/${encodeURIComponent(id)}/execute`,
+      { method: 'POST', body: { inputs } },
+    ),
+  listWorkflowRuns: (workflowId?: string) =>
+    apiRequest<WorkflowRunRecord[]>(
+      workflowId
+        ? `/api/v1/workflow-runs?workflow_id=${encodeURIComponent(workflowId)}`
+        : '/api/v1/workflow-runs',
+    ),
+  cancelWorkflowRun: (id: string) =>
+    apiRequest<WorkflowRunRecord>(`/api/v1/workflow-runs/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+    }),
+
+  exportOperationalData: (payload: {
+    entities?: string[];
+    format?: 'json' | 'csv' | 'markdown';
+    session_id?: string;
+    agent_id?: string;
+    from?: string;
+    to?: string;
+  }) => apiRequest<DataExportOutcome>('/api/v1/data-exports', { method: 'POST', body: payload }),
+
+  listBackups: () => apiRequest<BackupRecordRow[]>('/api/v1/backups'),
+  createBackup: (label?: string) =>
+    apiRequest<Record<string, unknown>>('/api/v1/backups', {
+      method: 'POST',
+      body: label ? { label } : {},
+    }),
+  restoreBackup: (id: string, confirm: boolean) =>
+    apiRequest<Record<string, unknown>>(`/api/v1/backups/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+      body: { confirm },
     }),
 };

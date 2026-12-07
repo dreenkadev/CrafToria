@@ -78,6 +78,7 @@ pub struct ProcessOutputSnapshot {
 pub struct ForegroundRunResult {
     pub process_id: String,
     pub exit_code: Option<i32>,
+    pub signal: Option<i32>,
     pub stdout: String,
     pub stderr: String,
     pub timed_out: bool,
@@ -210,6 +211,8 @@ pub struct ProcessManager {
     concurrency_sem: Arc<Semaphore>,
     output_cap_bytes: usize,
     default_max_memory_bytes: Option<u64>,
+    default_max_cpu_secs: Option<u64>,
+    sandbox_strict: bool,
     redactor: SecretRedactor,
 }
 
@@ -227,8 +230,16 @@ impl ProcessManager {
             concurrency_sem: Arc::new(Semaphore::new(max_concurrent_processes.max(1))),
             output_cap_bytes: output_cap_bytes.max(4096),
             default_max_memory_bytes,
+            default_max_cpu_secs: None,
+            sandbox_strict: false,
             redactor,
         }
+    }
+
+    pub fn with_sandbox_limits(mut self, max_cpu_secs: Option<u64>, sandbox_strict: bool) -> Self {
+        self.default_max_cpu_secs = max_cpu_secs;
+        self.sandbox_strict = sandbox_strict;
+        self
     }
 
     pub fn active_count(&self) -> usize {
@@ -450,6 +461,7 @@ impl ProcessManager {
         let _ = tokio::time::timeout(Duration::from_millis(250), err_task).await;
 
         let mut g = entry_arc.lock().await;
+        let signal = extract_unix_signal(&exit_status);
         g.exit_code = exit_status.and_then(|s| s.code());
         g.status = if timed_out {
             ProcessStatus::TimedOut
@@ -467,6 +479,7 @@ impl ProcessManager {
         Ok(ForegroundRunResult {
             process_id: proc_id,
             exit_code,
+            signal,
             stdout,
             stderr,
             timed_out,
@@ -478,7 +491,13 @@ impl ProcessManager {
     /// Spawn raw child with stdin/stdout piped (also used by `D7` stdio MCP transport).
     pub async fn spawn_raw_piped(&self, opts: &SpawnOptions) -> Result<(String, Child, PathBuf)> {
         let scratch = create_isolated_scratch_dir(&opts.task_id)?;
-        let mut cmd = build_sandboxed_command(opts, &scratch, self.default_max_memory_bytes)?;
+        let mut cmd = build_sandboxed_command(
+            opts,
+            &scratch,
+            self.default_max_memory_bytes,
+            self.default_max_cpu_secs,
+            self.sandbox_strict,
+        )?;
         let child = cmd.spawn().map_err(|e| {
             cleanup_scratch(Some(scratch.clone()));
             CraftoriaError::Internal(format!("failed to spawn process '{}': {e}", opts.program))
@@ -496,7 +515,13 @@ impl ProcessManager {
     )> {
         let id = format!("proc_{}", new_id());
         let scratch = create_isolated_scratch_dir(&opts.task_id)?;
-        let mut cmd = build_sandboxed_command(opts, &scratch, self.default_max_memory_bytes)?;
+        let mut cmd = build_sandboxed_command(
+            opts,
+            &scratch,
+            self.default_max_memory_bytes,
+            self.default_max_cpu_secs,
+            self.sandbox_strict,
+        )?;
         let mut child = cmd.spawn().map_err(|e| {
             cleanup_scratch(Some(scratch.clone()));
             CraftoriaError::Internal(format!("failed to spawn '{}': {e}", opts.program))
@@ -726,7 +751,17 @@ fn build_sandboxed_command(
     opts: &SpawnOptions,
     scratch: &Path,
     max_memory_bytes: Option<u64>,
+    max_cpu_secs: Option<u64>,
+    sandbox_strict: bool,
 ) -> Result<Command> {
+    let mem_limit = opts.max_memory_bytes.or(max_memory_bytes);
+    if sandbox_strict && mem_limit.is_none() && max_cpu_secs.is_none() {
+        return Err(CraftoriaError::forbidden(
+            "SANDBOX_UNAVAILABLE",
+            "strict sandbox mode requires configured memory or CPU resource limits",
+        ));
+    }
+
     let mut cmd = Command::new(&opts.program);
     cmd.args(&opts.args)
         .current_dir(&opts.cwd)
@@ -771,14 +806,23 @@ fn build_sandboxed_command(
     {
         // Isolate child into its own process group so timeouts/cancellations kill the entire tree.
         cmd.process_group(0);
-        let mem_limit = opts.max_memory_bytes.or(max_memory_bytes);
-        if let Some(limit) = mem_limit {
-            unsafe {
-                cmd.pre_exec(move || {
-                    apply_unix_rlimit_as(limit);
-                    Ok(())
-                });
-            }
+        let cpu_limit = max_cpu_secs;
+        unsafe {
+            cmd.pre_exec(move || {
+                // Always suppress core dumps so secret material never spills to core files (`I4`/`I5`).
+                let _ = apply_unix_rlimit(RLIMIT_CORE, 0);
+                if let Some(limit) = mem_limit
+                    && !apply_unix_rlimit(RLIMIT_AS, limit)
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if let Some(cpu_secs) = cpu_limit
+                    && !apply_unix_rlimit(RLIMIT_CPU, cpu_secs)
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
         }
     }
 
@@ -786,7 +830,16 @@ fn build_sandboxed_command(
 }
 
 #[cfg(unix)]
-unsafe fn apply_unix_rlimit_as(bytes: u64) {
+const RLIMIT_CPU: i32 = 0;
+#[cfg(unix)]
+const RLIMIT_CORE: i32 = 4;
+#[cfg(all(unix, target_os = "linux"))]
+const RLIMIT_AS: i32 = 9;
+#[cfg(all(unix, target_os = "macos"))]
+const RLIMIT_AS: i32 = 5;
+
+#[cfg(unix)]
+unsafe fn apply_unix_rlimit(resource: i32, limit: u64) -> bool {
     #[repr(C)]
     struct RLimit {
         rlim_cur: u64,
@@ -795,18 +848,23 @@ unsafe fn apply_unix_rlimit_as(bytes: u64) {
     unsafe extern "C" {
         fn setrlimit(resource: i32, rlim: *const RLimit) -> i32;
     }
-    // RLIMIT_AS = 9 on Linux x86_64/aarch64; best-effort cap.
-    #[cfg(target_os = "linux")]
-    const RLIMIT_AS: i32 = 9;
-    #[cfg(target_os = "macos")]
-    const RLIMIT_AS: i32 = 5;
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let lim = RLimit {
+        rlim_cur: limit,
+        rlim_max: limit,
+    };
+    unsafe { setrlimit(resource, &lim as *const RLimit) == 0 }
+}
+
+fn extract_unix_signal(status: &Option<std::process::ExitStatus>) -> Option<i32> {
+    #[cfg(unix)]
     {
-        let lim = RLimit {
-            rlim_cur: bytes,
-            rlim_max: bytes,
-        };
-        let _ = unsafe { setrlimit(RLIMIT_AS, &lim as *const RLimit) };
+        use std::os::unix::process::ExitStatusExt;
+        status.as_ref().and_then(|s| s.signal())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        None
     }
 }
 

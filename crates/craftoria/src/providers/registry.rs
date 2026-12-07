@@ -3,6 +3,7 @@ use std::net::IpAddr;
 use serde::Deserialize;
 use sqlx::Row;
 
+use crate::core::config::DeclarativeProviderConfig;
 use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::{new_id, now_utc_iso};
 use crate::core::types::{ProviderHealth, ProviderType};
@@ -52,6 +53,17 @@ pub struct CreateModelInput {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct ModelFilter {
+    pub provider_id: Option<String>,
+    pub supports_vision: Option<bool>,
+    pub supports_tools: Option<bool>,
+    pub supports_audio: Option<bool>,
+    pub supports_image_generation: Option<bool>,
+    pub supports_stt: Option<bool>,
+    pub supports_tts: Option<bool>,
+}
+
 fn default_true() -> bool {
     true
 }
@@ -78,6 +90,15 @@ impl ProviderRegistry {
     }
 
     pub async fn create_provider(&self, input: CreateProviderInput) -> Result<ProviderRecord> {
+        self.create_provider_linked(input, None, None).await
+    }
+
+    pub async fn create_provider_linked(
+        &self,
+        input: CreateProviderInput,
+        explicit_secret_ref_id: Option<String>,
+        explicit_secret_ref_name: Option<String>,
+    ) -> Result<ProviderRecord> {
         if input.name.trim().is_empty() {
             return Err(CraftoriaError::validation(
                 "INVALID_PROVIDER_NAME",
@@ -89,12 +110,30 @@ impl ProviderRegistry {
             validate_provider_url(url, input.provider_type, self.allow_private_endpoints)?;
         }
 
+        validate_provider_config_headers(&input.config_json)?;
+
         let secret_ref_id = if let Some(key) = &input.api_key {
             let sec = self
                 .secrets
                 .put_secret(&format!("provider:{}", input.name), key)
                 .await?;
             Some(sec.id)
+        } else if let Some(ref_id) = explicit_secret_ref_id {
+            // Verify referenced `I4` secret exists cleanly before binding FK.
+            let _ = self.secrets.resolve_secret(&ref_id).await?;
+            Some(ref_id)
+        } else if let Some(ref_name) = explicit_secret_ref_name {
+            let list = self.secrets.list_references().await?;
+            let found = list
+                .into_iter()
+                .find(|s| s.name == ref_name)
+                .ok_or_else(|| {
+                    CraftoriaError::not_found(
+                        "SECRET_NOT_FOUND",
+                        format!("secret reference '{ref_name}' not found"),
+                    )
+                })?;
+            Some(found.id)
         } else {
             None
         };
@@ -190,6 +229,7 @@ impl ProviderRegistry {
         let new_config = input
             .config_json
             .unwrap_or_else(|| existing.config_json.clone());
+        validate_provider_config_headers(&new_config)?;
         let config_str = serde_json::to_string(&new_config).map_err(|e| {
             CraftoriaError::validation("INVALID_CONFIG_JSON", format!("invalid config_json: {e}"))
         })?;
@@ -258,6 +298,17 @@ impl ProviderRegistry {
     }
 
     pub async fn register_model(&self, input: CreateModelInput) -> Result<ModelRecord> {
+        self.register_model_with_media_caps(input, false, false, false)
+            .await
+    }
+
+    pub async fn register_model_with_media_caps(
+        &self,
+        input: CreateModelInput,
+        supports_image_generation: bool,
+        supports_stt: bool,
+        supports_tts: bool,
+    ) -> Result<ModelRecord> {
         if input.context_window == 0 {
             return Err(CraftoriaError::validation(
                 "INVALID_CONTEXT_WINDOW",
@@ -272,8 +323,9 @@ impl ProviderRegistry {
             INSERT INTO models (
                 id, provider_id, model_name, display_name, context_window,
                 supports_streaming, supports_tools, supports_vision, supports_audio,
+                supports_image_generation, supports_stt, supports_tts,
                 input_cost_micro_usd_per_1k, output_cost_micro_usd_per_1k, enabled
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(&id)
@@ -285,6 +337,9 @@ impl ProviderRegistry {
         .bind(bool_int(input.supports_tools))
         .bind(bool_int(input.supports_vision))
         .bind(bool_int(input.supports_audio))
+        .bind(bool_int(supports_image_generation))
+        .bind(bool_int(supports_stt))
+        .bind(bool_int(supports_tts))
         .bind(input.input_cost_micro_usd_per_1k.max(0))
         .bind(input.output_cost_micro_usd_per_1k.max(0))
         .bind(bool_int(input.enabled))
@@ -322,9 +377,41 @@ impl ProviderRegistry {
             supports_tools: input.supports_tools,
             supports_vision: input.supports_vision,
             supports_audio: input.supports_audio,
+            supports_image_generation,
+            supports_stt,
+            supports_tts,
             input_cost_micro_usd_per_1k: input.input_cost_micro_usd_per_1k.max(0),
             output_cost_micro_usd_per_1k: input.output_cost_micro_usd_per_1k.max(0),
             enabled: input.enabled,
+        })
+    }
+
+    pub async fn update_model_multimodal_capabilities(
+        &self,
+        model_id: &str,
+        supports_image_generation: bool,
+        supports_stt: bool,
+        supports_tts: bool,
+    ) -> Result<ModelRecord> {
+        let mut tx = self.db.begin_write().await?;
+        let res = sqlx::query(
+            "UPDATE models SET supports_image_generation = ?, supports_stt = ?, supports_tts = ? WHERE id = ?",
+        )
+        .bind(bool_int(supports_image_generation))
+        .bind(bool_int(supports_stt))
+        .bind(bool_int(supports_tts))
+        .bind(model_id)
+        .execute(&mut *tx)
+        .await?;
+        if res.rows_affected() == 0 {
+            return Err(CraftoriaError::not_found(
+                "MODEL_NOT_FOUND",
+                format!("model '{model_id}' not found"),
+            ));
+        }
+        tx.commit().await?;
+        self.get_model(model_id).await?.ok_or_else(|| {
+            CraftoriaError::not_found("MODEL_NOT_FOUND", format!("model '{model_id}' not found"))
         })
     }
 
@@ -333,6 +420,7 @@ impl ProviderRegistry {
             r#"
             SELECT id, provider_id, model_name, display_name, context_window,
                    supports_streaming, supports_tools, supports_vision, supports_audio,
+                   supports_image_generation, supports_stt, supports_tts,
                    input_cost_micro_usd_per_1k, output_cost_micro_usd_per_1k, enabled
             FROM models WHERE id = ?
             "#,
@@ -350,27 +438,54 @@ impl ProviderRegistry {
         supports_vision: Option<bool>,
         supports_tools: Option<bool>,
     ) -> Result<Vec<ModelRecord>> {
-        let vis = supports_vision.map(bool_int);
-        let tls = supports_tools.map(bool_int);
+        self.list_models_filtered(&ModelFilter {
+            provider_id: provider_id.map(str::to_string),
+            supports_vision,
+            supports_tools,
+            ..Default::default()
+        })
+        .await
+    }
+
+    pub async fn list_models_filtered(&self, filter: &ModelFilter) -> Result<Vec<ModelRecord>> {
+        let vis = filter.supports_vision.map(bool_int);
+        let tls = filter.supports_tools.map(bool_int);
+        let aud = filter.supports_audio.map(bool_int);
+        let img = filter.supports_image_generation.map(bool_int);
+        let stt = filter.supports_stt.map(bool_int);
+        let tts = filter.supports_tts.map(bool_int);
 
         let rows = sqlx::query(
             r#"
             SELECT id, provider_id, model_name, display_name, context_window,
                    supports_streaming, supports_tools, supports_vision, supports_audio,
+                   supports_image_generation, supports_stt, supports_tts,
                    input_cost_micro_usd_per_1k, output_cost_micro_usd_per_1k, enabled
             FROM models
             WHERE (? IS NULL OR provider_id = ?)
               AND (? IS NULL OR supports_vision = ?)
               AND (? IS NULL OR supports_tools = ?)
+              AND (? IS NULL OR supports_audio = ?)
+              AND (? IS NULL OR supports_image_generation = ?)
+              AND (? IS NULL OR supports_stt = ?)
+              AND (? IS NULL OR supports_tts = ?)
             ORDER BY model_name ASC
             "#,
         )
-        .bind(provider_id)
-        .bind(provider_id)
+        .bind(filter.provider_id.as_deref())
+        .bind(filter.provider_id.as_deref())
         .bind(vis)
         .bind(vis)
         .bind(tls)
         .bind(tls)
+        .bind(aud)
+        .bind(aud)
+        .bind(img)
+        .bind(img)
+        .bind(stt)
+        .bind(stt)
+        .bind(tts)
+        .bind(tts)
         .fetch_all(self.db.read_pool())
         .await?;
 
@@ -386,6 +501,7 @@ impl ProviderRegistry {
                 p.health_status, p.created_at AS p_created_at, p.updated_at AS p_updated_at,
                 m.id AS m_id, m.provider_id, m.model_name, m.display_name, m.context_window,
                 m.supports_streaming, m.supports_tools, m.supports_vision, m.supports_audio,
+                m.supports_image_generation, m.supports_stt, m.supports_tts,
                 m.input_cost_micro_usd_per_1k, m.output_cost_micro_usd_per_1k, m.enabled AS m_enabled
             FROM models m
             INNER JOIN providers p ON p.id = m.provider_id
@@ -428,6 +544,9 @@ impl ProviderRegistry {
                     supports_tools: r.get::<i64, _>("supports_tools") == 1,
                     supports_vision: r.get::<i64, _>("supports_vision") == 1,
                     supports_audio: r.get::<i64, _>("supports_audio") == 1,
+                    supports_image_generation: r.get::<i64, _>("supports_image_generation") == 1,
+                    supports_stt: r.get::<i64, _>("supports_stt") == 1,
+                    supports_tts: r.get::<i64, _>("supports_tts") == 1,
                     input_cost_micro_usd_per_1k: r.get("input_cost_micro_usd_per_1k"),
                     output_cost_micro_usd_per_1k: r.get("output_cost_micro_usd_per_1k"),
                     enabled: r.get::<i64, _>("m_enabled") == 1,
@@ -443,6 +562,129 @@ impl ProviderRegistry {
             None => Ok(None),
         }
     }
+
+    /// Resolve OpenAI-compatible `model` field (`model_id`, `model_name`, or `<provider>/<model>`).
+    pub async fn resolve_model_identifier(&self, identifier: &str) -> Result<Option<String>> {
+        let trimmed = identifier.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        let candidates = self.list_enabled_candidates().await?;
+        if let Some((_, m)) = candidates.iter().find(|(_, m)| m.id == trimmed) {
+            return Ok(Some(m.id.clone()));
+        }
+        if let Some((prov_name, model_name)) = trimmed.split_once('/')
+            && let Some((_, m)) = candidates.iter().find(|(p, m)| {
+                p.name.eq_ignore_ascii_case(prov_name.trim()) && m.model_name == model_name.trim()
+            })
+        {
+            return Ok(Some(m.id.clone()));
+        }
+        if let Some((_, m)) = candidates.iter().find(|(_, m)| m.model_name == trimmed) {
+            return Ok(Some(m.id.clone()));
+        }
+        Ok(None)
+    }
+
+    /// Sync declarative `L5` config providers & models idempotently on startup (`FR-L2-002`).
+    pub async fn sync_declarative_providers(
+        &self,
+        entries: &[DeclarativeProviderConfig],
+    ) -> Result<usize> {
+        let existing_providers = self.list_providers().await?;
+        let mut synced = 0usize;
+
+        for entry in entries {
+            let prov = if let Some(found) = existing_providers
+                .iter()
+                .find(|p| p.name == entry.name)
+                .cloned()
+            {
+                found
+            } else {
+                let api_key = entry
+                    .api_key_env
+                    .as_deref()
+                    .and_then(|var| std::env::var(var).ok())
+                    .filter(|s| !s.trim().is_empty());
+                let mut cfg = serde_json::json!({});
+                if let Some(ah) = &entry.auth_header {
+                    cfg["auth_header"] = serde_json::json!(ah);
+                }
+                if let Some(ap) = &entry.auth_prefix {
+                    cfg["auth_prefix"] = serde_json::json!(ap);
+                }
+                if !entry.headers.is_empty() {
+                    cfg["headers"] = serde_json::json!(entry.headers);
+                }
+                if let Some(t) = entry.timeout_secs {
+                    cfg["timeout_secs"] = serde_json::json!(t);
+                }
+
+                self.create_provider_linked(
+                    CreateProviderInput {
+                        name: entry.name.clone(),
+                        provider_type: entry.provider_type,
+                        base_url: entry.base_url.clone(),
+                        api_key,
+                        config_json: cfg,
+                        enabled: entry.enabled,
+                    },
+                    None,
+                    entry.secret_ref_name.clone(),
+                )
+                .await?
+            };
+
+            let existing_models = self.list_models(Some(&prov.id), None, None).await?;
+            for m in &entry.models {
+                if !existing_models
+                    .iter()
+                    .any(|em| em.model_name == m.model_name)
+                {
+                    let _ = self
+                        .register_model_with_media_caps(
+                            CreateModelInput {
+                                provider_id: prov.id.clone(),
+                                model_name: m.model_name.clone(),
+                                display_name: m.display_name.clone(),
+                                context_window: m.context_window,
+                                supports_streaming: m.supports_streaming,
+                                supports_tools: m.supports_tools,
+                                supports_vision: m.supports_vision,
+                                supports_audio: m.supports_audio,
+                                input_cost_micro_usd_per_1k: m.input_cost_micro_usd_per_1k,
+                                output_cost_micro_usd_per_1k: m.output_cost_micro_usd_per_1k,
+                                enabled: m.enabled,
+                            },
+                            m.supports_image_generation,
+                            m.supports_stt,
+                            m.supports_tts,
+                        )
+                        .await?;
+                }
+            }
+            synced += 1;
+        }
+        Ok(synced)
+    }
+}
+
+fn validate_provider_config_headers(config_json: &serde_json::Value) -> Result<()> {
+    if let Some(hdrs) = config_json.get("headers").and_then(|v| v.as_object()) {
+        for key in hdrs.keys() {
+            let lower = key.to_ascii_lowercase();
+            if lower == "authorization" || lower == "x-api-key" {
+                return Err(CraftoriaError::validation(
+                    "SECRET_IN_CONFIG_FORBIDDEN",
+                    format!(
+                        "custom header '{key}' cannot embed credentials in config_json; use api_key / secret_ref_id (I4)"
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Validates provider URLs against disallowed schemes and cloud metadata SSRF targets (`I10`, `L2`).
@@ -568,6 +810,12 @@ fn row_to_model(r: sqlx::sqlite::SqliteRow) -> ModelRecord {
         supports_tools: r.get::<i64, _>("supports_tools") == 1,
         supports_vision: r.get::<i64, _>("supports_vision") == 1,
         supports_audio: r.get::<i64, _>("supports_audio") == 1,
+        supports_image_generation: r
+            .try_get::<i64, _>("supports_image_generation")
+            .unwrap_or(0)
+            == 1,
+        supports_stt: r.try_get::<i64, _>("supports_stt").unwrap_or(0) == 1,
+        supports_tts: r.try_get::<i64, _>("supports_tts").unwrap_or(0) == 1,
         input_cost_micro_usd_per_1k: r.get("input_cost_micro_usd_per_1k"),
         output_cost_micro_usd_per_1k: r.get("output_cost_micro_usd_per_1k"),
         enabled: r.get::<i64, _>("enabled") == 1,

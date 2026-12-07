@@ -179,6 +179,9 @@ async fn handle_ws_socket(
         return;
     };
 
+    // Track active authenticated WS clients (`K4`, `AC-K4-001`) with RAII Drop guard.
+    let _ws_client_guard = state.monitor.track_ws_client();
+
     if authenticated_via_frame {
         let ack = ws_frame(
             "event",
@@ -209,7 +212,7 @@ async fn handle_ws_socket(
 
     loop {
         tokio::select! {
-            rev = revocations_rx.recv(), if state.config.server.require_auth => {
+            rev = revocations_rx.recv(), if state.config.server.require_auth || !active_token.is_empty() || principal.device_id.is_some() => {
                 if let Ok(ev) = rev {
                     let matched = match &ev {
                         AuthRevocationEvent::Device(dev_id) => {
@@ -225,7 +228,7 @@ async fn handle_ws_socket(
                     }
                 }
             }
-            _ = auth_check_interval.tick(), if state.config.server.require_auth && !active_token.is_empty() => {
+            _ = auth_check_interval.tick(), if !active_token.is_empty() => {
                 if state.auth.verify_bearer_token(&active_token).await.is_err() {
                     close_revoked_ws(&mut sender, &seq).await;
                     break;
@@ -457,6 +460,9 @@ fn can_subscribe_topic(principal: &AuthPrincipal, topic: &str) -> bool {
         }
         "notifications" => principal.has_scope("notifications:read"),
         "system" => principal.has_scope("system:read"),
+        "observability" => {
+            principal.has_scope("observability:read") || principal.has_scope("system:read")
+        }
         "world" => principal.has_scope("world:read") || principal.has_scope("system:read"),
         t if t.starts_with("session:") => principal.has_scope("sessions:read"),
         _ => false,
@@ -563,6 +569,15 @@ fn domain_event_matches_topics(
     }
     if (ev.event_type.starts_with("system.") || ev.event_type.starts_with("security."))
         && topics.contains("system")
+    {
+        return true;
+    }
+    if (ev.event_type.starts_with("system.")
+        || ev.event_type.starts_with("error.")
+        || ev.event_type.starts_with("usage.")
+        || ev.event_type.starts_with("task.")
+        || ev.event_type.starts_with("tool."))
+        && topics.contains("observability")
     {
         return true;
     }

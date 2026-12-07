@@ -8,8 +8,8 @@ use crate::channels::adapter::{
     send_channel_http_with_retry,
 };
 use crate::channels::models::{
-    ChannelConnectionRecord, ChannelDeliveryReceipt, ChannelHealthReport, ChannelType,
-    InboundChannelMessage, OutboundChannelMessage, WebhookIngressContext,
+    ChannelConnectionRecord, ChannelDeliveryReceipt, ChannelHealthReport, ChannelInboundMedia,
+    ChannelType, InboundChannelMessage, OutboundChannelMessage, WebhookIngressContext,
     WebhookVerificationOutcome,
 };
 use crate::core::config::ChannelsConfig;
@@ -233,8 +233,73 @@ fn parse_telegram_update_item(upd: &Value) -> Option<InboundChannelMessage> {
         {
             return None;
         }
-        let text = msg.get("text").and_then(|v| v.as_str())?.trim().to_string();
-        if text.is_empty() {
+        let text = msg
+            .get("text")
+            .or_else(|| msg.get("caption"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+
+        let mut media_attachments = Vec::new();
+        if let Some(voice) = msg.get("voice") {
+            let file_id = voice
+                .get("file_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let data_or_url = voice
+                .get("data_or_url")
+                .or_else(|| voice.get("url"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if file_id.is_some() || !data_or_url.is_empty() {
+                media_attachments.push(ChannelInboundMedia {
+                    media_type: "audio".to_string(),
+                    mime_type: voice
+                        .get("mime_type")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                        .or_else(|| Some("audio/ogg".to_string())),
+                    data_or_url,
+                    filename: Some("voice.ogg".to_string()),
+                    duration_secs: voice.get("duration").and_then(|v| v.as_u64()),
+                    telegram_file_id: file_id,
+                    whatsapp_media_id: None,
+                });
+            }
+        }
+        if let Some(audio) = msg.get("audio") {
+            let file_id = audio
+                .get("file_id")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
+            let data_or_url = audio
+                .get("data_or_url")
+                .or_else(|| audio.get("url"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if file_id.is_some() || !data_or_url.is_empty() {
+                media_attachments.push(ChannelInboundMedia {
+                    media_type: "audio".to_string(),
+                    mime_type: audio
+                        .get("mime_type")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string),
+                    data_or_url,
+                    filename: audio
+                        .get("file_name")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string),
+                    duration_secs: audio.get("duration").and_then(|v| v.as_u64()),
+                    telegram_file_id: file_id,
+                    whatsapp_media_id: None,
+                });
+            }
+        }
+
+        if text.is_empty() && media_attachments.is_empty() {
             return None;
         }
         let chat_id = extract_json_id_str(msg.get("chat")?.get("id")?)?;
@@ -264,6 +329,7 @@ fn parse_telegram_update_item(upd: &Value) -> Option<InboundChannelMessage> {
             external_message_id: ext_event_id,
             text,
             extra_match_ids: extra,
+            media_attachments,
         });
     }
 
@@ -303,6 +369,7 @@ fn parse_telegram_update_item(upd: &Value) -> Option<InboundChannelMessage> {
             external_message_id: cb_id,
             text: data,
             extra_match_ids: extra,
+            media_attachments: Vec::new(),
         });
     }
 

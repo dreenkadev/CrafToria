@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use figment::Figment;
@@ -5,6 +6,7 @@ use figment::providers::{Env, Format, Serialized, Toml};
 use serde::{Deserialize, Serialize};
 
 use crate::core::error::{CraftoriaError, Result};
+use crate::core::types::ProviderType;
 
 /// Top-level Craftoria configuration (`L5`).
 /// Precedence: Compiled Defaults < TOML file < `CRAFTORIA_*` Env Vars < CLI Flags.
@@ -24,6 +26,190 @@ pub struct AppConfig {
     pub workspace: WorkspaceConfig,
     #[serde(default)]
     pub channels: ChannelsConfig,
+    #[serde(default)]
+    pub secrets: SecretsConfig,
+    #[serde(default)]
+    pub multimodal: MultimodalConfig,
+    #[serde(default)]
+    pub observability: ObservabilityConfig,
+    #[serde(default)]
+    pub plugins: PluginsConfig,
+}
+
+/// Configuration for Category L (`L1`: Plugin System & Sandbox Bounds).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PluginsConfig {
+    pub root_dir: Option<PathBuf>,
+    pub default_timeout_secs: u64,
+    pub max_output_bytes: usize,
+    pub max_memory_bytes: Option<u64>,
+    pub allow_subprocess_plugins: bool,
+    pub allow_http_plugins: bool,
+}
+
+impl Default for PluginsConfig {
+    fn default() -> Self {
+        Self {
+            root_dir: None,
+            default_timeout_secs: 30,
+            max_output_bytes: 1024 * 1024,
+            max_memory_bytes: None,
+            allow_subprocess_plugins: true,
+            allow_http_plugins: true,
+        }
+    }
+}
+
+/// Declarative model capability entry inside `L5` provider config (`FR-L2-002`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeclarativeModelConfig {
+    pub model_name: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    #[serde(default = "default_context_window")]
+    pub context_window: u32,
+    #[serde(default = "default_true_flag")]
+    pub supports_streaming: bool,
+    #[serde(default = "default_true_flag")]
+    pub supports_tools: bool,
+    #[serde(default)]
+    pub supports_vision: bool,
+    #[serde(default)]
+    pub supports_audio: bool,
+    #[serde(default)]
+    pub supports_image_generation: bool,
+    #[serde(default)]
+    pub supports_stt: bool,
+    #[serde(default)]
+    pub supports_tts: bool,
+    #[serde(default)]
+    pub input_cost_micro_usd_per_1k: i64,
+    #[serde(default)]
+    pub output_cost_micro_usd_per_1k: i64,
+    #[serde(default = "default_true_flag")]
+    pub enabled: bool,
+}
+
+fn default_context_window() -> u32 {
+    128_000
+}
+
+fn default_true_flag() -> bool {
+    true
+}
+
+/// Declarative provider entry inside `L5` config (`FR-L2-002`).
+/// Uses `secret_ref_name` or `api_key_env` rather than plaintext keys (`I4`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeclarativeProviderConfig {
+    pub name: String,
+    pub provider_type: ProviderType,
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub secret_ref_name: Option<String>,
+    #[serde(default)]
+    pub api_key_env: Option<String>,
+    #[serde(default)]
+    pub auth_header: Option<String>,
+    #[serde(default)]
+    pub auth_prefix: Option<String>,
+    #[serde(default)]
+    pub headers: HashMap<String, String>,
+    #[serde(default)]
+    pub timeout_secs: Option<u64>,
+    #[serde(default = "default_true_flag")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub models: Vec<DeclarativeModelConfig>,
+}
+
+/// Configuration for Category K (`K1`–`K9`: Tracing, structured logs, error tracking, metrics & recovery).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ObservabilityConfig {
+    pub log_level: String,
+    pub json_logs: bool,
+    pub log_file_path: Option<PathBuf>,
+    pub log_buffer_capacity: usize,
+    pub persist_logs_to_db: bool,
+    pub log_persist_min_level: String,
+    pub metrics_sample_interval_secs: u64,
+    pub health_check_interval_secs: u64,
+    /// Startup task crash recovery policy (`K6`, `FR-K6-002`): `"pause"` or `"auto_resume_safe"`.
+    pub startup_recovery_policy: String,
+}
+
+impl Default for ObservabilityConfig {
+    fn default() -> Self {
+        Self {
+            log_level: "craftoria=info,tower_http=info,sqlx=warn".to_string(),
+            json_logs: false,
+            log_file_path: None,
+            log_buffer_capacity: 2000,
+            persist_logs_to_db: true,
+            log_persist_min_level: "warn".to_string(),
+            metrics_sample_interval_secs: 15,
+            health_check_interval_secs: 30,
+            startup_recovery_policy: "pause".to_string(),
+        }
+    }
+}
+
+/// Configuration for Category J (`J1`–`J7`: Multimodal images, audio, STT/TTS, and document bounds).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MultimodalConfig {
+    pub max_image_bytes: usize,
+    pub max_image_dimension: u32,
+    pub max_audio_bytes: usize,
+    pub max_audio_duration_secs: u64,
+    pub max_document_bytes: usize,
+    pub max_document_pages: usize,
+    pub max_document_extracted_chars: usize,
+    pub max_archive_uncompressed_bytes: usize,
+    pub max_tts_input_chars: usize,
+    pub default_tts_voice: String,
+    pub default_tts_format: String,
+    pub default_image_size: String,
+}
+
+impl Default for MultimodalConfig {
+    fn default() -> Self {
+        Self {
+            max_image_bytes: 10 * 1024 * 1024,
+            max_image_dimension: 8192,
+            max_audio_bytes: 25 * 1024 * 1024,
+            max_audio_duration_secs: 1800,
+            max_document_bytes: 10 * 1024 * 1024,
+            max_document_pages: 200,
+            max_document_extracted_chars: 200_000,
+            max_archive_uncompressed_bytes: 20 * 1024 * 1024,
+            max_tts_input_chars: 16_000,
+            default_tts_voice: "alloy".to_string(),
+            default_tts_format: "mp3".to_string(),
+            default_image_size: "1024x1024".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SecretsConfig {
+    pub vault_path: Option<PathBuf>,
+    pub master_key_path: Option<PathBuf>,
+    pub master_key_env: String,
+}
+
+impl Default for SecretsConfig {
+    fn default() -> Self {
+        Self {
+            vault_path: None,
+            master_key_path: None,
+            master_key_env: "CRAFTORIA_MASTER_KEY".to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -32,6 +218,8 @@ pub struct ToolsConfig {
     pub allow_private_network: bool,
     pub max_concurrent_processes: usize,
     pub max_process_memory_bytes: Option<u64>,
+    pub max_process_cpu_secs: Option<u64>,
+    pub sandbox_strict: bool,
     pub web_fetch_max_bytes: usize,
     pub web_timeout_secs: u64,
     pub search_provider: String,
@@ -48,6 +236,8 @@ impl Default for ToolsConfig {
             allow_private_network: false,
             max_concurrent_processes: 4,
             max_process_memory_bytes: None,
+            max_process_cpu_secs: None,
+            sandbox_strict: false,
             web_fetch_max_bytes: 2 * 1024 * 1024,
             web_timeout_secs: 30,
             search_provider: "duckduckgo".to_string(),
@@ -157,6 +347,7 @@ impl Default for RuntimeConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ProvidersConfig {
     pub default_timeout_secs: u64,
     pub max_retries: u32,
@@ -164,6 +355,22 @@ pub struct ProvidersConfig {
     pub retry_max_delay_ms: u64,
     pub max_fallback_hops: usize,
     pub allow_private_endpoints: bool,
+    #[serde(default)]
+    pub entries: Vec<DeclarativeProviderConfig>,
+}
+
+impl Default for ProvidersConfig {
+    fn default() -> Self {
+        Self {
+            default_timeout_secs: 60,
+            max_retries: 2,
+            retry_base_delay_ms: 250,
+            retry_max_delay_ms: 5000,
+            max_fallback_hops: 3,
+            allow_private_endpoints: false,
+            entries: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -311,19 +518,16 @@ impl Default for AppConfig {
                 write_queue_capacity: 256,
             },
             runtime: RuntimeConfig::default(),
-            providers: ProvidersConfig {
-                default_timeout_secs: 60,
-                max_retries: 2,
-                retry_base_delay_ms: 250,
-                retry_max_delay_ms: 5000,
-                max_fallback_hops: 3,
-                allow_private_endpoints: false,
-            },
+            providers: ProvidersConfig::default(),
             tools: ToolsConfig::default(),
             skills: SkillsConfig::default(),
             automation: AutomationConfig::default(),
             workspace: WorkspaceConfig::default(),
             channels: ChannelsConfig::default(),
+            secrets: SecretsConfig::default(),
+            multimodal: MultimodalConfig::default(),
+            observability: ObservabilityConfig::default(),
+            plugins: PluginsConfig::default(),
         }
     }
 }
@@ -351,9 +555,15 @@ impl AppConfig {
 
         figment = figment.merge(Env::prefixed("CRAFTORIA_").split("__"));
 
-        let mut cfg: Self = figment
-            .extract()
-            .map_err(|e| CraftoriaError::Config(format!("invalid configuration: {e}")))?;
+        let mut cfg: Self = figment.extract().map_err(|e| {
+            let source_hint = config_path
+                .map(|p| format!(" (config file '{}')", p.display()))
+                .unwrap_or_default();
+            CraftoriaError::Config(format!(
+                "invalid configuration{source_hint}: {}",
+                format_figment_error(&e)
+            ))
+        })?;
 
         // Security invariant (SECURITY-ARCHITECTURE Section 10.1):
         // Binding to non-loopback or running in cloud mode always enforces authentication.
@@ -368,6 +578,15 @@ impl AppConfig {
     }
 
     pub fn validate(&self) -> Result<()> {
+        if (self.server.deployment_mode == DeploymentMode::Cloud
+            || !is_loopback_host(&self.server.host))
+            && !self.server.require_auth
+        {
+            return Err(CraftoriaError::Config(
+                "authentication (server.require_auth=true) is mandatory for non-loopback binds or cloud deployments"
+                    .into(),
+            ));
+        }
         if self.server.port == 0 {
             return Err(CraftoriaError::Config("server.port must be > 0".into()));
         }
@@ -537,7 +756,87 @@ impl AppConfig {
                 "channels.http_timeout_secs and polling_interval_ms must be >= 1".into(),
             ));
         }
+        if self.multimodal.max_image_bytes < 1024
+            || self.multimodal.max_image_dimension < 64
+            || self.multimodal.max_audio_bytes < 1024
+            || self.multimodal.max_audio_duration_secs == 0
+            || self.multimodal.max_document_bytes < 256
+            || self.multimodal.max_document_pages == 0
+            || self.multimodal.max_document_extracted_chars < 64
+            || self.multimodal.max_archive_uncompressed_bytes < 4096
+            || self.multimodal.max_tts_input_chars < 16
+        {
+            return Err(CraftoriaError::Config(
+                "multimodal bounds must meet minimum positive thresholds".into(),
+            ));
+        }
+        if !matches!(
+            self.multimodal
+                .default_tts_format
+                .to_ascii_lowercase()
+                .as_str(),
+            "mp3" | "wav" | "ogg"
+        ) {
+            return Err(CraftoriaError::Config(
+                "multimodal.default_tts_format must be one of 'mp3', 'wav', or 'ogg'".into(),
+            ));
+        }
+        if self.observability.log_buffer_capacity < 50 {
+            return Err(CraftoriaError::Config(
+                "observability.log_buffer_capacity must be >= 50".into(),
+            ));
+        }
+        if !matches!(
+            self.observability
+                .log_persist_min_level
+                .to_ascii_lowercase()
+                .as_str(),
+            "trace" | "debug" | "info" | "warn" | "error"
+        ) {
+            return Err(CraftoriaError::Config(
+                "observability.log_persist_min_level must be one of 'trace', 'debug', 'info', 'warn', or 'error'"
+                    .into(),
+            ));
+        }
+        if !matches!(
+            self.observability
+                .startup_recovery_policy
+                .to_ascii_lowercase()
+                .as_str(),
+            "pause" | "auto_resume_safe"
+        ) {
+            return Err(CraftoriaError::Config(
+                "observability.startup_recovery_policy must be one of 'pause' or 'auto_resume_safe'"
+                    .into(),
+            ));
+        }
+        if self.plugins.default_timeout_secs == 0 || self.plugins.max_output_bytes < 1024 {
+            return Err(CraftoriaError::Config(
+                "plugins.default_timeout_secs must be >= 1 and plugins.max_output_bytes >= 1024"
+                    .into(),
+            ));
+        }
+        for (idx, entry) in self.providers.entries.iter().enumerate() {
+            if entry.name.trim().is_empty() {
+                return Err(CraftoriaError::Config(format!(
+                    "providers.entries[{idx}].name must be non-empty"
+                )));
+            }
+            for header_name in entry.headers.keys() {
+                let lower = header_name.to_ascii_lowercase();
+                if lower == "authorization" || lower == "x-api-key" {
+                    return Err(CraftoriaError::Config(format!(
+                        "providers.entries[{idx}].headers must not embed plaintext credentials ('{header_name}'); use secret_ref_name or api_key_env (I4)"
+                    )));
+                }
+            }
+        }
         Ok(())
+    }
+
+    /// Resolve managed filesystem root for `L1` plugins (`effective_plugins_dir`).
+    pub fn effective_plugins_dir(&self) -> PathBuf {
+        self.resolve_managed_dir(self.plugins.root_dir.as_deref(), "plugins")
     }
 
     /// Resolve optional Web UI static directory (`H1`) if configured or present on disk.
@@ -568,6 +867,29 @@ impl AppConfig {
         self.resolve_managed_dir(self.workspace.checkpoints_dir.as_deref(), "checkpoints")
     }
 
+    /// Resolve encrypted secret vault file path (`I4`), kept separate from SQLite & ordinary backups.
+    pub fn effective_vault_path(&self) -> PathBuf {
+        if let Some(p) = &self.secrets.vault_path {
+            return p.clone();
+        }
+        self.resolve_db_sibling("secrets.vault")
+    }
+
+    /// Resolve master key file path (`I4`) when `CRAFTORIA_MASTER_KEY` env var is not used.
+    pub fn effective_master_key_path(&self) -> PathBuf {
+        if let Some(p) = &self.secrets.master_key_path {
+            return p.clone();
+        }
+        self.resolve_db_sibling("secrets.master.key")
+    }
+
+    fn resolve_db_sibling(&self, filename: &str) -> PathBuf {
+        match self.database.path.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.join(filename),
+            _ => PathBuf::from(filename),
+        }
+    }
+
     fn resolve_managed_dir(&self, explicit: Option<&Path>, default_leaf: &str) -> PathBuf {
         if let Some(dir) = explicit {
             return dir.to_path_buf();
@@ -588,11 +910,34 @@ impl AppConfig {
     }
 }
 
-fn is_loopback_host(host: &str) -> bool {
+pub fn is_loopback_host(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
         return true;
     }
     host.parse::<std::net::IpAddr>()
         .map(|ip| ip.is_loopback())
         .unwrap_or(false)
+}
+
+fn format_figment_error(err: &figment::Error) -> String {
+    let mut parts = Vec::new();
+    for e in err.clone() {
+        let path = if e.path.is_empty() {
+            "<root>".to_string()
+        } else {
+            e.path.join(".")
+        };
+        let meta_hint = e
+            .metadata
+            .as_ref()
+            .and_then(|m| m.source.as_ref())
+            .map(|s| format!(" [source: {s}]"))
+            .unwrap_or_default();
+        parts.push(format!("field '{path}'{meta_hint}: {}", e.kind));
+    }
+    if parts.is_empty() {
+        err.to_string()
+    } else {
+        parts.join("; ")
+    }
 }

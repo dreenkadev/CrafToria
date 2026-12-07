@@ -4,19 +4,24 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
+use tracing::{Instrument, info_span};
 
 use crate::agent::domain::ExecutionPlan;
 use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::{new_id, now_utc_iso};
 use crate::core::types::{RiskTier, SourceDomain, ToolExecutionStatus};
 use crate::events::{EventBus, EventEnvelope};
+use crate::observability::{
+    ErrorCategory, ErrorSeverity, ErrorTracker, RecordErrorInput, RecordSpanInput, RecoveryAction,
+    TraceService, TraceSpanKind, TraceSpanStatus, classify_craftoria_error,
+};
 use crate::security::approvals::{ApprovalDecision, ApprovalService, CreateToolApprovalInput};
 use crate::security::audit::{AuditEntry, AuditLogger};
 use crate::security::path_guard::canonicalize_in_workspace;
 use crate::security::permissions::{
     PermissionDecision, PermissionEvaluator, PermissionProfileRecord,
 };
-use crate::security::prompt_guard::wrap_untrusted_content;
+use crate::security::prompt_guard::{contains_suspicious_override, wrap_untrusted_content};
 use crate::security::redaction::SecretRedactor;
 use crate::storage::{Database, insert_outbox_event};
 use crate::tools::browser::BrowserManager;
@@ -63,6 +68,8 @@ pub struct ToolExecutor {
     output_cap_bytes: usize,
     processes: Option<ProcessManager>,
     browser: Option<BrowserManager>,
+    errors: Option<ErrorTracker>,
+    traces: Option<TraceService>,
 }
 
 impl ToolExecutor {
@@ -92,12 +99,20 @@ impl ToolExecutor {
             output_cap_bytes,
             processes: None,
             browser: None,
+            errors: None,
+            traces: None,
         }
     }
 
     pub fn with_managers(mut self, processes: ProcessManager, browser: BrowserManager) -> Self {
         self.processes = Some(processes);
         self.browser = Some(browser);
+        self
+    }
+
+    pub fn with_observability(mut self, errors: ErrorTracker, traces: TraceService) -> Self {
+        self.errors = Some(errors);
+        self.traces = Some(traces);
         self
     }
 
@@ -419,7 +434,12 @@ impl ToolExecutor {
                 match decision_res {
                     Ok(ApprovalDecision::Approved) => {
                         self.approvals
-                            .verify_approved_action(&req.approval_id, &req.action_hash)
+                            .verify_and_consume_tool_approval(
+                                &req.approval_id,
+                                &ctx.task_id,
+                                &exec_id,
+                                &req.action_hash,
+                            )
                             .await?;
                     }
                     Ok(ApprovalDecision::Denied) | Err(_) => {
@@ -504,12 +524,23 @@ impl ToolExecutor {
             }),
         ));
 
+        let span_started_at =
+            chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         let started = Instant::now();
-        let exec_future = timeout(self.tool_timeout, handler.execute(ctx, arguments));
+        let tool_span = info_span!(
+            "tool.execute",
+            task_id = %ctx.task_id,
+            agent_id = %ctx.agent_id,
+            correlation_id = %ctx.correlation_id,
+            tool_name = %tool_name,
+        );
+        let exec_future =
+            timeout(self.tool_timeout, handler.execute(ctx, arguments)).instrument(tool_span);
 
         let handler_res = tokio::select! {
             _ = cancel.cancelled() => {
                 let elapsed = started.elapsed().as_millis() as i64;
+                let ended_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
                 self.finish_execution_row(
                     &exec_id,
                     ToolExecutionStatus::Failed,
@@ -517,6 +548,15 @@ impl ToolExecutor {
                     Some("cancelled"),
                     elapsed,
                 ).await?;
+                self.record_tool_span(
+                    ctx,
+                    tool_name,
+                    &exec_id,
+                    TraceSpanStatus::Cancelled,
+                    span_started_at,
+                    ended_at,
+                    elapsed.max(0) as u64,
+                ).await;
                 return Ok(ToolExecutionOutcome {
                     call_id: call_id.to_string(),
                     tool_name: tool_name.to_string(),
@@ -530,6 +570,7 @@ impl ToolExecutor {
         };
 
         let duration_ms = started.elapsed().as_millis() as i64;
+        let span_ended_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
 
         match handler_res {
             Err(_) => {
@@ -542,6 +583,55 @@ impl ToolExecutor {
                     duration_ms,
                 )
                 .await?;
+                self.record_tool_span(
+                    ctx,
+                    tool_name,
+                    &exec_id,
+                    TraceSpanStatus::Error,
+                    span_started_at,
+                    span_ended_at,
+                    duration_ms.max(0) as u64,
+                )
+                .await;
+                self.record_tool_error(
+                    ctx,
+                    tool_name,
+                    ErrorCategory::Tool,
+                    "timeout",
+                    "TOOL_TIMEOUT",
+                    ErrorSeverity::Error,
+                    &msg,
+                )
+                .await;
+                self.audit
+                    .record(AuditEntry {
+                        actor_type: "agent".to_string(),
+                        actor_id: Some(ctx.agent_id.clone()),
+                        action: "sandbox.limit_violation".to_string(),
+                        target_resource: format!("tool:{tool_name}"),
+                        outcome: "deny".to_string(),
+                        metadata: serde_json::json!({
+                            "task_id": ctx.task_id,
+                            "reason": "execution_timeout",
+                            "timeout_ms": self.tool_timeout.as_millis() as u64,
+                        }),
+                        correlation_id: Some(ctx.correlation_id.clone()),
+                    })
+                    .await?;
+                self.events.publish(EventEnvelope::new(
+                    "security.sandbox_violation",
+                    "security-svc",
+                    SourceDomain::Security,
+                    exec_id.clone(),
+                    ctx.correlation_id.clone(),
+                    None,
+                    serde_json::json!({
+                        "task_id": ctx.task_id,
+                        "agent_id": ctx.agent_id,
+                        "tool_name": tool_name,
+                        "reason": msg,
+                    }),
+                ));
                 self.events.publish(EventEnvelope::new(
                     "tool.execution_failed",
                     "tool-svc",
@@ -579,6 +669,54 @@ impl ToolExecutor {
                     duration_ms,
                 )
                 .await?;
+                self.record_tool_span(
+                    ctx,
+                    tool_name,
+                    &exec_id,
+                    TraceSpanStatus::Error,
+                    span_started_at,
+                    span_ended_at,
+                    duration_ms.max(0) as u64,
+                )
+                .await;
+                self.record_tool_error(
+                    ctx,
+                    tool_name,
+                    ErrorCategory::Tool,
+                    "timeout",
+                    "TOOL_TIMEOUT",
+                    ErrorSeverity::Error,
+                    &redacted_msg,
+                )
+                .await;
+                self.audit
+                    .record(AuditEntry {
+                        actor_type: "agent".to_string(),
+                        actor_id: Some(ctx.agent_id.clone()),
+                        action: "sandbox.limit_violation".to_string(),
+                        target_resource: format!("tool:{tool_name}"),
+                        outcome: "deny".to_string(),
+                        metadata: serde_json::json!({
+                            "task_id": ctx.task_id,
+                            "reason": redacted_msg,
+                        }),
+                        correlation_id: Some(ctx.correlation_id.clone()),
+                    })
+                    .await?;
+                self.events.publish(EventEnvelope::new(
+                    "security.sandbox_violation",
+                    "security-svc",
+                    SourceDomain::Security,
+                    exec_id.clone(),
+                    ctx.correlation_id.clone(),
+                    None,
+                    serde_json::json!({
+                        "task_id": ctx.task_id,
+                        "agent_id": ctx.agent_id,
+                        "tool_name": tool_name,
+                        "reason": redacted_msg,
+                    }),
+                ));
                 self.events.publish(EventEnvelope::new(
                     "tool.execution_failed",
                     "tool-svc",
@@ -622,9 +760,36 @@ impl ToolExecutor {
                     duration_ms,
                 )
                 .await?;
+                self.record_tool_span(
+                    ctx,
+                    tool_name,
+                    &exec_id,
+                    TraceSpanStatus::Error,
+                    span_started_at,
+                    span_ended_at,
+                    duration_ms.max(0) as u64,
+                )
+                .await;
+                let (cat, sub, code, sev) = if is_security_denial {
+                    (
+                        ErrorCategory::Permission,
+                        "denied",
+                        "PERMISSION_DENIED",
+                        ErrorSeverity::Warning,
+                    )
+                } else {
+                    let (c, s, code, sev) = classify_craftoria_error(&err);
+                    let final_cat = if c == ErrorCategory::Internal {
+                        ErrorCategory::Tool
+                    } else {
+                        c
+                    };
+                    (final_cat, s, code, sev)
+                };
+                self.record_tool_error(ctx, tool_name, cat, sub, code, sev, &redacted_err)
+                    .await;
                 if is_security_denial {
-                    let _ = self
-                        .audit
+                    self.audit
                         .record(AuditEntry {
                             actor_type: "agent".to_string(),
                             actor_id: Some(ctx.agent_id.clone()),
@@ -637,7 +802,7 @@ impl ToolExecutor {
                             }),
                             correlation_id: Some(ctx.correlation_id.clone()),
                         })
-                        .await;
+                        .await?;
                     self.events.publish(EventEnvelope::new(
                         "security.policy_denied",
                         "security-svc",
@@ -692,6 +857,16 @@ impl ToolExecutor {
                     duration_ms,
                 )
                 .await?;
+                self.record_tool_span(
+                    ctx,
+                    tool_name,
+                    &exec_id,
+                    TraceSpanStatus::Ok,
+                    span_started_at,
+                    span_ended_at,
+                    duration_ms.max(0) as u64,
+                )
+                .await;
 
                 self.events.publish(EventEnvelope::new(
                     "tool.execution_completed",
@@ -707,6 +882,24 @@ impl ToolExecutor {
                         "duration_ms": duration_ms,
                     }),
                 ));
+
+                if tool_def.is_untrusted_output && contains_suspicious_override(&redacted_output) {
+                    let _ = self
+                        .audit
+                        .record(AuditEntry {
+                            actor_type: "agent".to_string(),
+                            actor_id: Some(ctx.agent_id.clone()),
+                            action: "prompt_injection.suspicious_detected".to_string(),
+                            target_resource: format!("tool:{tool_name}"),
+                            outcome: "allow".to_string(),
+                            metadata: serde_json::json!({
+                                "task_id": ctx.task_id,
+                                "wrapped": true,
+                            }),
+                            correlation_id: Some(ctx.correlation_id.clone()),
+                        })
+                        .await;
+                }
 
                 let output_for_model = if tool_def.is_untrusted_output {
                     wrap_untrusted_content("tool", tool_name, &redacted_output)
@@ -795,7 +988,85 @@ impl ToolExecutor {
         tx.commit().await?;
 
         self.events.publish(deny_evt);
+        self.record_tool_error(
+            ctx,
+            tool_name,
+            ErrorCategory::Permission,
+            "denied",
+            "PERMISSION_DENIED",
+            ErrorSeverity::Warning,
+            &redacted_reason,
+        )
+        .await;
         Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn record_tool_span(
+        &self,
+        ctx: &ToolContext,
+        tool_name: &str,
+        exec_id: &str,
+        status: TraceSpanStatus,
+        started_at: String,
+        ended_at: String,
+        duration_ms: u64,
+    ) {
+        if let Some(ref traces) = self.traces {
+            let _ = traces
+                .record_span(RecordSpanInput {
+                    correlation_id: ctx.correlation_id.clone(),
+                    causation_id: None,
+                    parent_span_id: None,
+                    task_id: Some(ctx.task_id.clone()),
+                    agent_id: Some(ctx.agent_id.clone()),
+                    span_name: format!("tool.execute:{tool_name}"),
+                    span_kind: TraceSpanKind::ToolExecution,
+                    status,
+                    started_at,
+                    ended_at,
+                    duration_ms,
+                    attributes_json: serde_json::json!({
+                        "execution_id": exec_id,
+                        "tool_name": tool_name,
+                    }),
+                })
+                .await;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn record_tool_error(
+        &self,
+        ctx: &ToolContext,
+        tool_name: &str,
+        category: ErrorCategory,
+        subcategory: &str,
+        error_code: &str,
+        severity: ErrorSeverity,
+        message: &str,
+    ) {
+        if let Some(ref tracker) = self.errors {
+            let _ = tracker
+                .record(RecordErrorInput {
+                    category,
+                    subcategory: subcategory.to_string(),
+                    error_code: error_code.to_string(),
+                    severity,
+                    message: message.to_string(),
+                    recovery_action: RecoveryAction::Failed,
+                    task_id: Some(ctx.task_id.clone()),
+                    agent_id: Some(ctx.agent_id.clone()),
+                    session_id: ctx.session_id.clone(),
+                    provider_id: None,
+                    model_id: None,
+                    tool_name: Some(tool_name.to_string()),
+                    correlation_id: Some(ctx.correlation_id.clone()),
+                    causation_id: None,
+                    context_json: serde_json::json!({ "tool_name": tool_name }),
+                })
+                .await;
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

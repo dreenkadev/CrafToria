@@ -9,8 +9,26 @@ pub fn canonicalize_in_workspace(
     requested_rel: &str,
     allow_nonexistent_leaf: bool,
 ) -> Result<PathBuf> {
+    if requested_rel.contains('\0') {
+        return Err(CraftoriaError::forbidden(
+            "WORKSPACE_BOUNDARY_VIOLATION",
+            "null byte in path is forbidden",
+        ));
+    }
     if requested_rel.is_empty() {
         return canonicalize_existing_root(workspace_root);
+    }
+
+    // Reject Windows-style backslash traversal or root prefixes even on Unix hosts (`..\`, `\\server\...`).
+    if requested_rel.starts_with('\\')
+        || requested_rel
+            .split(['/', '\\'])
+            .any(|seg| seg == ".." || seg.contains(':'))
+    {
+        return Err(CraftoriaError::forbidden(
+            "WORKSPACE_BOUNDARY_VIOLATION",
+            format!("path '{requested_rel}' escapes workspace boundary"),
+        ));
     }
 
     let req_path = Path::new(requested_rel);
@@ -116,6 +134,43 @@ fn resolve_via_nearest_existing_ancestor(
     let mut trailing = Vec::new();
 
     while !current.exists() {
+        // Check whether a missing/dangling component is itself a symlink pointing outside workspace!
+        if let Ok(meta) = std::fs::symlink_metadata(&current)
+            && meta.file_type().is_symlink()
+        {
+            if let Ok(target) = std::fs::read_link(&current) {
+                if target.is_absolute() {
+                    if !target.starts_with(canonical_root) {
+                        return Err(CraftoriaError::forbidden(
+                            "WORKSPACE_BOUNDARY_VIOLATION",
+                            format!(
+                                "dangling symlink in path '{requested_rel}' targets outside workspace"
+                            ),
+                        ));
+                    }
+                } else if let Some(parent) = current.parent()
+                    && let Ok(canon_parent) = std::fs::canonicalize(parent)
+                {
+                    let normalized = lexically_normalize(&canon_parent.join(&target));
+                    if !normalized.starts_with(canonical_root) {
+                        return Err(CraftoriaError::forbidden(
+                            "WORKSPACE_BOUNDARY_VIOLATION",
+                            format!("dangling symlink in path '{requested_rel}' escapes workspace"),
+                        ));
+                    }
+                } else {
+                    return Err(CraftoriaError::forbidden(
+                        "WORKSPACE_BOUNDARY_VIOLATION",
+                        format!("unresolvable symlink in path '{requested_rel}'"),
+                    ));
+                }
+            } else {
+                return Err(CraftoriaError::forbidden(
+                    "WORKSPACE_BOUNDARY_VIOLATION",
+                    format!("unreadable symlink in path '{requested_rel}'"),
+                ));
+            }
+        }
         let name = current.file_name().ok_or_else(|| {
             CraftoriaError::forbidden(
                 "WORKSPACE_BOUNDARY_VIOLATION",
@@ -164,6 +219,8 @@ fn is_protected_path(resolved: &Path, canonical_root: &Path) -> bool {
                 || name == "craftoria.db"
                 || name == "craftoria.db-wal"
                 || name == "craftoria.db-shm"
+                || name == "secrets.vault"
+                || name == "secrets.master.key"
                 || name == ".ssh"
             {
                 return true;

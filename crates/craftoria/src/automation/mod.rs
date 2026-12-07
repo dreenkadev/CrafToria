@@ -101,6 +101,13 @@ impl AutomationService {
         }
     }
 
+    pub fn with_workflows(mut self, workflows: crate::agent::WorkflowService) -> Self {
+        self.scheduler = self.scheduler.with_workflows(workflows.clone());
+        self.hooks = self.hooks.with_workflows(workflows.clone());
+        self.webhooks = self.webhooks.with_workflows(workflows);
+        self
+    }
+
     /// Run `F7` startup schedule reconciliation and start background Tokio workers (`F1`, `F2`, `F4`, `F6`).
     pub async fn start_background_workers(
         &self,

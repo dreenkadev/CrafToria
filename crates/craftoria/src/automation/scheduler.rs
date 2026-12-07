@@ -8,9 +8,9 @@ use sqlx::{Row, SqliteConnection};
 use tokio::sync::Mutex;
 use tracing::{debug, error, info, warn};
 
-use crate::agent::AgentRepository;
 use crate::agent::runtime::task_repo::CreateTaskRowInput;
 use crate::agent::runtime::{AgentRuntimeEngine, PlanningMode, TaskOrigin};
+use crate::agent::{AgentRepository, WorkflowService};
 use crate::automation::cron::{CronSchedule, ScheduleTimezone};
 use crate::automation::models::{
     CreateScheduledJobInput, HeartbeatStatus, HeartbeatTickResult, JobStatus, JobTargetType,
@@ -37,6 +37,7 @@ pub struct SchedulerService {
     events: EventBus,
     config: AutomationConfig,
     in_flight_heartbeats: Arc<Mutex<HashSet<String>>>,
+    workflows: Option<WorkflowService>,
 }
 
 impl SchedulerService {
@@ -56,7 +57,13 @@ impl SchedulerService {
             events,
             config,
             in_flight_heartbeats: Arc::new(Mutex::new(HashSet::new())),
+            workflows: None,
         }
+    }
+
+    pub fn with_workflows(mut self, workflows: WorkflowService) -> Self {
+        self.workflows = Some(workflows);
+        self
     }
 
     /// Create a persistent cron, interval, or one-time scheduled job (`F1`, `F2`, `F7`).
@@ -918,6 +925,7 @@ impl SchedulerService {
 
         // Prepare AgentTask or Workflow dispatch inside the SAME SQLite write transaction (`F7`).
         let mut events_to_publish = Vec::new();
+        let mut triggered_workflow: Option<(String, Value, Value, Option<(String, String)>)> = None;
         let mut spawned_task: Option<(String, Option<String>, PlanningMode, Option<u32>)> = None;
         let mut workflow_run_id: Option<String> = None;
 
@@ -1030,6 +1038,7 @@ impl SchedulerService {
                             workflow_run_id: None,
                             causation_id: None,
                             hook_depth: 0,
+                            batch_id: None,
                         },
                     )
                     .await?;
@@ -1126,14 +1135,25 @@ impl SchedulerService {
                             },
                             TaskOrigin {
                                 scheduled_job_id: Some(job.id.clone()),
-                                workflow_run_id: Some(wfr_id),
+                                workflow_run_id: Some(wfr_id.clone()),
                                 causation_id: None,
                                 hook_depth: 0,
+                                batch_id: None,
                             },
                         )
                         .await?;
                     events_to_publish.push(task_evt);
+                    let entry_step_id =
+                        extract_entry_step_id(&def).unwrap_or_else(|| "step_1".into());
+                    triggered_workflow = Some((
+                        wfr_id,
+                        def,
+                        job.payload_json.clone(),
+                        Some((entry_step_id, task.id.clone())),
+                    ));
                     spawned_task = Some((task.id, None, PlanningMode::Auto, None));
+                } else {
+                    triggered_workflow = Some((wfr_id, def, job.payload_json.clone(), None));
                 }
             }
             JobTargetType::Heartbeat => unreachable!(),
@@ -1199,6 +1219,19 @@ impl SchedulerService {
         if let Some((tid, model_id, planning_mode, max_iter)) = spawned_task {
             self.runtime
                 .spawn_existing_task(tid, model_id, planning_mode, Vec::new(), max_iter)
+                .await;
+        }
+        if let Some((wfr_id, wf_def, wf_inputs, entry_task)) = triggered_workflow
+            && let Some(ref wf_svc) = self.workflows
+        {
+            let _ = wf_svc
+                .spawn_existing_run_driver(
+                    wfr_id,
+                    wf_def,
+                    wf_inputs,
+                    entry_task,
+                    correlation_id.to_string(),
+                )
                 .await;
         }
 
@@ -1305,6 +1338,14 @@ impl SchedulerService {
         self.repo.update_job_in_tx(&mut *tx, job).await?;
         Ok(events)
     }
+}
+
+pub(crate) fn extract_entry_step_id(def: &Value) -> Option<String> {
+    let steps = def.get("steps").and_then(Value::as_array)?;
+    let first = steps
+        .iter()
+        .find(|s| s.get("agent_id").and_then(Value::as_str).is_some())?;
+    first.get("id").and_then(Value::as_str).map(str::to_string)
 }
 
 pub(crate) fn extract_entry_workflow_step(
