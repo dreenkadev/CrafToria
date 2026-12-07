@@ -414,11 +414,19 @@ impl BatchService {
         let pending_ids: Vec<String> = pending_rows.iter().map(|r| r.get("id")).collect();
 
         let mut tx = self.db.begin_write().await?;
-        sqlx::query("UPDATE batches SET status = 'running', paused_reason = NULL WHERE id = ?")
-            .bind(batch_id)
-            .execute(&mut *tx)
-            .await?;
+        let res = sqlx::query(
+            "UPDATE batches SET status = 'running', paused_reason = NULL WHERE id = ? AND status = 'paused'",
+        )
+        .bind(batch_id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
+        if res.rows_affected() == 0 {
+            return Err(CraftoriaError::conflict(
+                "BATCH_NOT_PAUSED",
+                format!("batch '{batch_id}' is no longer paused"),
+            ));
+        }
 
         if pending_ids.is_empty() {
             self.reconcile_batch_counts(batch_id, correlation_id)
@@ -483,6 +491,15 @@ impl BatchService {
         self.get_batch(batch_id, false).await
     }
 
+    /// Cancel all active batch drivers during graceful shutdown (`F-07`).
+    pub async fn shutdown_all(&self) {
+        let cancels: Vec<CancellationToken> =
+            self.active_cancels.read().await.values().cloned().collect();
+        for tok in cancels {
+            tok.cancel();
+        }
+    }
+
     async fn spawn_batch_driver(
         &self,
         batch_id: String,
@@ -497,9 +514,23 @@ impl BatchService {
 
         let svc = self.clone();
         tokio::spawn(async move {
-            let _ = svc
+            if let Err(err) = svc
                 .drive_batch(batch_id.clone(), item_task_ids, correlation_id, cancel)
-                .await;
+                .await
+            {
+                tracing::error!(batch_id = %batch_id, error = %err, "batch driver terminated with error");
+                if let Ok(mut tx) = svc.db.begin_write().await {
+                    let _ = sqlx::query(
+                        "UPDATE batches SET status = 'failed', paused_reason = ?, completed_at = COALESCE(completed_at, ?) WHERE id = ? AND status = 'running'",
+                    )
+                    .bind(format!("driver error: {}", err.client_message()))
+                    .bind(now_utc_iso())
+                    .bind(&batch_id)
+                    .execute(&mut *tx)
+                    .await;
+                    let _ = tx.commit().await;
+                }
+            }
             svc.active_cancels.write().await.remove(&batch_id);
         });
     }

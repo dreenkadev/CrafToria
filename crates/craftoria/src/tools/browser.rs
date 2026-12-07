@@ -41,11 +41,10 @@ pub struct BrowserManager {
     browser_binary: Option<String>,
     artifacts_dir: Option<PathBuf>,
     http: reqwest::Client,
-    sessions: Arc<Mutex<HashMap<String, Arc<Mutex<BrowserSession>>>>>,
+    sessions: Arc<Mutex<HashMap<String, (String, Arc<Mutex<BrowserSession>>)>>>,
 }
 
 struct BrowserSession {
-    task_id: String,
     profile_dir: PathBuf,
     proxy_task: JoinHandle<()>,
     backend: BrowserBackend,
@@ -117,19 +116,19 @@ impl BrowserManager {
         self.sessions.lock().await.len()
     }
 
-    /// Close all browser sessions belonging to a cancelled/finished task (`M4`, `D6`).
+    /// Close all browser sessions belonging to a cancelled/finished task (`M4`, `D6`, `F-29`).
+    /// Matches owner `task_id` from map metadata so locked active sessions are never skipped.
     pub async fn close_for_task(&self, task_id: &str) -> usize {
         let to_close: Vec<Arc<Mutex<BrowserSession>>> = {
             let mut map = self.sessions.lock().await;
-            let mut ids = Vec::new();
-            for (sid, s_arc) in map.iter() {
-                if let Ok(guard) = s_arc.try_lock()
-                    && guard.task_id == task_id
-                {
-                    ids.push(sid.clone());
-                }
-            }
-            ids.into_iter().filter_map(|id| map.remove(&id)).collect()
+            let ids: Vec<String> = map
+                .iter()
+                .filter(|(_, (owner, _))| owner == task_id)
+                .map(|(sid, _)| sid.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| map.remove(&id).map(|(_, arc)| arc))
+                .collect()
         };
         let count = to_close.len();
         for s in to_close {
@@ -142,7 +141,7 @@ impl BrowserManager {
     pub async fn close_all(&self) -> usize {
         let all: Vec<Arc<Mutex<BrowserSession>>> = {
             let mut map = self.sessions.lock().await;
-            map.drain().map(|(_, v)| v).collect()
+            map.drain().map(|(_, (_, v))| v).collect()
         };
         let count = all.len();
         for s in all {
@@ -153,11 +152,32 @@ impl BrowserManager {
 
     pub async fn close_session(&self, session_id: &str) -> Result<()> {
         let removed = self.sessions.lock().await.remove(session_id);
-        let Some(arc) = removed else {
+        let Some((_, arc)) = removed else {
             return Err(CraftoriaError::not_found(
                 "BROWSER_SESSION_NOT_FOUND",
                 format!("browser session '{session_id}' not found"),
             ));
+        };
+        self.shutdown_session_arc(arc).await;
+        Ok(())
+    }
+
+    pub async fn close_session_for_task(&self, session_id: &str, task_id: &str) -> Result<()> {
+        let arc = {
+            let mut map = self.sessions.lock().await;
+            let Some((owner, _)) = map.get(session_id) else {
+                return Err(CraftoriaError::not_found(
+                    "BROWSER_SESSION_NOT_FOUND",
+                    format!("browser session '{session_id}' not found"),
+                ));
+            };
+            if owner != task_id {
+                return Err(CraftoriaError::forbidden(
+                    "BROWSER_SESSION_FORBIDDEN",
+                    "cannot close browser session belonging to another task",
+                ));
+            }
+            map.remove(session_id).map(|(_, a)| a).unwrap()
         };
         self.shutdown_session_arc(arc).await;
         Ok(())
@@ -207,13 +227,25 @@ impl BrowserManager {
             && !sid.trim().is_empty()
         {
             let map = self.sessions.lock().await;
-            let s = map.get(sid).cloned().ok_or_else(|| {
+            let (owner, s) = map.get(sid).cloned().ok_or_else(|| {
                 CraftoriaError::not_found(
                     "BROWSER_SESSION_NOT_FOUND",
                     format!("browser session '{sid}' not found"),
                 )
             })?;
+            if owner != ctx.task_id {
+                return Err(CraftoriaError::forbidden(
+                    "BROWSER_SESSION_FORBIDDEN",
+                    "cannot access browser session belonging to another task",
+                ));
+            }
             return Ok((sid.to_string(), s));
+        }
+
+        if self.sessions.lock().await.len() >= 16 {
+            return Err(CraftoriaError::RateLimited(
+                "maximum concurrent browser sessions reached".into(),
+            ));
         }
 
         let session_id = format!("bs_{}", new_id());
@@ -230,7 +262,6 @@ impl BrowserManager {
         };
 
         let sess = Arc::new(Mutex::new(BrowserSession {
-            task_id: ctx.task_id.clone(),
             profile_dir,
             proxy_task,
             backend,
@@ -238,7 +269,7 @@ impl BrowserManager {
         self.sessions
             .lock()
             .await
-            .insert(session_id.clone(), sess.clone());
+            .insert(session_id.clone(), (ctx.task_id.clone(), sess.clone()));
         Ok((session_id, sess))
     }
 
@@ -394,6 +425,7 @@ impl BrowserManager {
 
     pub async fn interact(
         &self,
+        task_id: &str,
         session_id: &str,
         action: &str,
         selector: &str,
@@ -401,12 +433,19 @@ impl BrowserManager {
     ) -> Result<serde_json::Value> {
         let sess_arc = {
             let map = self.sessions.lock().await;
-            map.get(session_id).cloned().ok_or_else(|| {
+            let (owner, arc) = map.get(session_id).cloned().ok_or_else(|| {
                 CraftoriaError::not_found(
                     "BROWSER_SESSION_NOT_FOUND",
                     format!("browser session '{session_id}' not found"),
                 )
-            })?
+            })?;
+            if owner != task_id {
+                return Err(CraftoriaError::forbidden(
+                    "BROWSER_SESSION_FORBIDDEN",
+                    "browser session belongs to a different task",
+                ));
+            }
+            arc
         };
         let mut sess = sess_arc.lock().await;
         match &mut sess.backend {
@@ -605,17 +644,25 @@ impl BrowserManager {
 
     pub async fn extract(
         &self,
+        task_id: &str,
         session_id: &str,
         selector: Option<&str>,
     ) -> Result<serde_json::Value> {
         let sess_arc = {
             let map = self.sessions.lock().await;
-            map.get(session_id).cloned().ok_or_else(|| {
+            let (owner, arc) = map.get(session_id).cloned().ok_or_else(|| {
                 CraftoriaError::not_found(
                     "BROWSER_SESSION_NOT_FOUND",
                     format!("browser session '{session_id}' not found"),
                 )
-            })?
+            })?;
+            if owner != task_id {
+                return Err(CraftoriaError::forbidden(
+                    "BROWSER_SESSION_FORBIDDEN",
+                    "browser session belongs to a different task",
+                ));
+            }
+            arc
         };
         let mut sess = sess_arc.lock().await;
         match &mut sess.backend {
@@ -767,7 +814,9 @@ impl BrowserManager {
             ));
         };
 
-        let png_res = self.capture_png_for_session(&active_sid).await;
+        let png_res = self
+            .capture_png_for_session(&ctx.task_id, &active_sid)
+            .await;
         if let Some(eph) = ephemeral_id.as_deref() {
             let _ = self.close_session(eph).await;
         }
@@ -794,15 +843,26 @@ impl BrowserManager {
         }))
     }
 
-    async fn capture_png_for_session(&self, session_id: &str) -> Result<(Vec<u8>, String)> {
+    async fn capture_png_for_session(
+        &self,
+        task_id: &str,
+        session_id: &str,
+    ) -> Result<(Vec<u8>, String)> {
         let sess_arc = {
             let map = self.sessions.lock().await;
-            map.get(session_id).cloned().ok_or_else(|| {
+            let (owner, arc) = map.get(session_id).cloned().ok_or_else(|| {
                 CraftoriaError::not_found(
                     "BROWSER_SESSION_NOT_FOUND",
                     format!("browser session '{session_id}' not found"),
                 )
-            })?
+            })?;
+            if owner != task_id {
+                return Err(CraftoriaError::forbidden(
+                    "BROWSER_SESSION_FORBIDDEN",
+                    "browser session belongs to a different task",
+                ));
+            }
+            arc
         };
         let mut sess = sess_arc.lock().await;
         match &mut sess.backend {
@@ -1018,7 +1078,7 @@ impl ToolHandler for BrowserInteractTool {
 
     async fn execute(
         &self,
-        _ctx: &ToolContext,
+        ctx: &ToolContext,
         args: serde_json::Value,
     ) -> Result<ToolHandlerOutput> {
         let parsed: BrowserInteractArgs = serde_json::from_value(args)
@@ -1026,6 +1086,7 @@ impl ToolHandler for BrowserInteractTool {
         let res = self
             .browser
             .interact(
+                &ctx.task_id,
                 &parsed.session_id,
                 &parsed.action,
                 &parsed.selector,
@@ -1058,14 +1119,14 @@ impl ToolHandler for BrowserExtractTool {
 
     async fn execute(
         &self,
-        _ctx: &ToolContext,
+        ctx: &ToolContext,
         args: serde_json::Value,
     ) -> Result<ToolHandlerOutput> {
         let parsed: BrowserExtractArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let res = self
             .browser
-            .extract(&parsed.session_id, parsed.selector.as_deref())
+            .extract(&ctx.task_id, &parsed.session_id, parsed.selector.as_deref())
             .await?;
         Ok(ToolHandlerOutput::text(res.to_string()))
     }
@@ -1133,12 +1194,14 @@ impl ToolHandler for BrowserCloseTool {
 
     async fn execute(
         &self,
-        _ctx: &ToolContext,
+        ctx: &ToolContext,
         args: serde_json::Value,
     ) -> Result<ToolHandlerOutput> {
         let parsed: BrowserCloseArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
-        self.browser.close_session(&parsed.session_id).await?;
+        self.browser
+            .close_session_for_task(&parsed.session_id, &ctx.task_id)
+            .await?;
         Ok(ToolHandlerOutput::text(
             serde_json::json!({
                 "session_id": parsed.session_id,

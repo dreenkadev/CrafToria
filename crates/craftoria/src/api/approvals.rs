@@ -80,7 +80,19 @@ pub async fn decide_approval(
         )
         .await
     {
-        Ok(record) => ok_json(record, ctx.request_id).into_response(),
+        Ok(record) => {
+            if record.action_type == "tool_call" {
+                let _ = state
+                    .runtime
+                    .resume_post_restart_decided_task(
+                        &record.task_id,
+                        &record.status,
+                        &ctx.correlation_id,
+                    )
+                    .await;
+            }
+            ok_json(record, ctx.request_id).into_response()
+        }
         Err(e) => api_err(&state, e, &ctx.request_id),
     }
 }

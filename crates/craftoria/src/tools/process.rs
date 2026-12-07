@@ -768,6 +768,7 @@ fn build_sandboxed_command(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .kill_on_drop(true)
         .env_clear();
 
     // Stripped baseline OS environment (`I4` / `I5`): never expose host secrets or Craftoria env vars.
@@ -1145,10 +1146,10 @@ impl ToolHandler for ProcessOutputTool {
             .processes
             .get_output(&parsed.process_id, parsed.tail_bytes)
             .await?;
-        if out.process.workspace_id != ctx.workspace_id && out.process.task_id != ctx.task_id {
+        if out.process.task_id != ctx.task_id {
             return Err(CraftoriaError::forbidden(
                 "PROCESS_SCOPE_VIOLATION",
-                "cannot inspect process belonging to another task/workspace",
+                "cannot inspect process belonging to another task",
             ));
         }
         Ok(ToolHandlerOutput::text(
@@ -1191,10 +1192,10 @@ impl ToolHandler for ProcessInputTool {
         let parsed: ProcessInputArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let out = self.processes.get_output(&parsed.process_id, 1024).await?;
-        if out.process.workspace_id != ctx.workspace_id && out.process.task_id != ctx.task_id {
+        if out.process.task_id != ctx.task_id {
             return Err(CraftoriaError::forbidden(
                 "PROCESS_SCOPE_VIOLATION",
-                "cannot write to process belonging to another task/workspace",
+                "cannot write to process belonging to another task",
             ));
         }
         let mut payload = parsed.input;
@@ -1240,10 +1241,10 @@ impl ToolHandler for ProcessKillTool {
         let parsed: ProcessKillArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let out = self.processes.get_output(&parsed.process_id, 1024).await?;
-        if out.process.workspace_id != ctx.workspace_id && out.process.task_id != ctx.task_id {
+        if out.process.task_id != ctx.task_id {
             return Err(CraftoriaError::forbidden(
                 "PROCESS_SCOPE_VIOLATION",
-                "cannot kill process belonging to another task/workspace",
+                "cannot kill process belonging to another task",
             ));
         }
         let snap = self

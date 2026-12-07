@@ -471,6 +471,15 @@ impl WorkflowService {
         Ok(())
     }
 
+    /// Cancel all active workflow drivers during graceful shutdown (`F-07`).
+    pub async fn shutdown_all(&self) {
+        let cancels: Vec<CancellationToken> =
+            self.active_cancels.read().await.values().cloned().collect();
+        for tok in cancels {
+            tok.cancel();
+        }
+    }
+
     pub async fn cancel_run(
         &self,
         run_id: &str,
@@ -619,6 +628,15 @@ impl WorkflowService {
                         "UNKNOWN_CONDITION_STEP",
                         format!(
                             "step '{}' condition references unknown step '{}'",
+                            s.id, cond.step_id
+                        ),
+                    ));
+                }
+                if !s.depends_on.iter().any(|d| d == &cond.step_id) {
+                    return Err(CraftoriaError::validation(
+                        "CONDITION_STEP_NOT_IN_DEPENDS_ON",
+                        format!(
+                            "step '{}' condition references '{}' which must also be listed in depends_on",
                             s.id, cond.step_id
                         ),
                     ));
@@ -1072,6 +1090,18 @@ impl WorkflowService {
                                 serde_json::json!({ "status": "failed", "error": err_msg }),
                             );
                             cancel.cancel();
+                            // Cancel any still-running sibling tasks in this workflow run (`F-08`).
+                            if let Ok(sibling_ids) = sqlx::query_scalar::<_, String>(
+                                "SELECT id FROM tasks WHERE workflow_run_id = ? AND status NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')",
+                            )
+                            .bind(&run_id)
+                            .fetch_all(self.db.read_pool())
+                            .await
+                            {
+                                for tid in sibling_ids {
+                                    let _ = self.runtime.cancel_task(&tid, &correlation_id).await;
+                                }
+                            }
                             self.finish_run(
                                 &run_id,
                                 "failed",
@@ -1138,7 +1168,7 @@ impl WorkflowService {
                     goal_id: None,
                     parent_task_id: None,
                     correlation_id: correlation_id.to_string(),
-                    prompt: format!("[WORKFLOW APPROVAL GATE] {summary}"),
+                    prompt: format!("[WORKFLOW APPROVAL GATE][{step_id}] {summary}"),
                     initial_plan: None,
                 },
                 TaskOrigin {
@@ -1257,10 +1287,12 @@ impl WorkflowService {
         decision: ApprovalDecision,
         correlation_id: &str,
     ) -> Result<()> {
+        let step_prefix = format!("[WORKFLOW APPROVAL GATE][{step_id}]%");
         let row: Option<(String, String)> = sqlx::query_as(
-            "SELECT id, status FROM tasks WHERE workflow_run_id = ? AND prompt_redacted LIKE '[WORKFLOW APPROVAL GATE]%' AND status IN ('AWAITING_APPROVAL', 'RUNNING') ORDER BY created_at DESC LIMIT 1",
+            "SELECT id, status FROM tasks WHERE workflow_run_id = ? AND prompt_redacted LIKE ? AND status IN ('AWAITING_APPROVAL', 'RUNNING') ORDER BY created_at DESC LIMIT 1",
         )
         .bind(run_id)
+        .bind(&step_prefix)
         .fetch_optional(self.db.read_pool())
         .await?;
         if let Some((tid, _)) = row {
@@ -1362,12 +1394,12 @@ impl WorkflowService {
     ) -> Result<()> {
         let now = now_utc_iso();
         let mut tx = self.db.begin_write().await?;
-        sqlx::query(
+        let res = sqlx::query(
             r#"
             UPDATE workflow_runs
             SET status = ?, step_states_json = ?, outputs_json = ?,
                 error_json = COALESCE(?, error_json), pending_approval_id = NULL, completed_at = ?
-            WHERE id = ?
+            WHERE id = ? AND status NOT IN ('completed', 'failed', 'cancelled')
             "#,
         )
         .bind(status)
@@ -1382,6 +1414,10 @@ impl WorkflowService {
         .bind(run_id)
         .execute(&mut *tx)
         .await?;
+        if res.rows_affected() == 0 {
+            tx.commit().await?;
+            return Ok(());
+        }
 
         let evt_type = match status {
             "completed" => "workflow.completed",

@@ -60,11 +60,22 @@
     }
   }
 
-  async function rollback(cpId: string) {
+  async function rollback(cpId: string, force = false) {
     if (!selectedWs) return;
-    await api.rollbackCheckpoint(cpId, false);
-    feedback = 'Checkpoint rolled back.';
-    await selectWorkspace(selectedWs, currentPath);
+    feedback = null;
+    try {
+      await api.rollbackCheckpoint(cpId, force);
+      feedback = force ? 'Checkpoint force-rolled back.' : 'Checkpoint rolled back.';
+      await selectWorkspace(selectedWs, currentPath);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Rollback failed';
+      if (!force && msg.toLowerCase().includes('conflict')) {
+        if (window.confirm(`${msg}\n\nExternal file changes detected. Force rollback anyway?`)) {
+          return rollback(cpId, true);
+        }
+      }
+      feedback = msg;
+    }
   }
 
   async function removeArtifact(id: string) {

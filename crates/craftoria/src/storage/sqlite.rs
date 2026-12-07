@@ -142,33 +142,204 @@ impl Database {
     /// Acquire a serialized atomic SQLite write transaction.
     /// Callers must never hold a `WriteTx` across network, provider, or tool I/O.
     pub async fn begin_write(&self) -> Result<WriteTx> {
-        self.write_queue_depth.fetch_add(1, Ordering::Relaxed);
-        let permit_res = self.write_semaphore.clone().acquire_owned().await;
-        let permit = match permit_res {
-            Ok(p) => p,
-            Err(_) => {
-                self.write_queue_depth.fetch_sub(1, Ordering::Relaxed);
-                return Err(CraftoriaError::Internal(
-                    "write coordinator semaphore closed".into(),
-                ));
+        struct QueueDepthGuard<'a>(&'a AtomicUsize);
+        impl Drop for QueueDepthGuard<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Relaxed);
             }
-        };
+        }
+
+        self.write_queue_depth.fetch_add(1, Ordering::Relaxed);
+        let _depth_guard = QueueDepthGuard(&self.write_queue_depth);
+
+        let permit = self
+            .write_semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| CraftoriaError::Internal("write coordinator semaphore closed".into()))?;
 
         let guard = self.write_mutex.clone().lock_owned().await;
-        let tx = match self.write_pool.begin().await {
-            Ok(tx) => tx,
-            Err(e) => {
-                self.write_queue_depth.fetch_sub(1, Ordering::Relaxed);
-                return Err(e.into());
-            }
-        };
-        self.write_queue_depth.fetch_sub(1, Ordering::Relaxed);
+        let tx = self.write_pool.begin().await?;
 
         Ok(WriteTx {
             tx,
             _guard: guard,
             _permit: permit,
         })
+    }
+
+    /// Atomically replace the live SQLite database contents from a verified backup DB file
+    /// without unlinking the open inode (`F-05`), preserving read/write pool coherence.
+    pub async fn restore_live_from_file(
+        &self,
+        restored_db_path: &Path,
+        target_db_path: &Path,
+    ) -> Result<()> {
+        let _permit = self
+            .write_semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| CraftoriaError::Internal("write coordinator semaphore closed".into()))?;
+        let _guard = self.write_mutex.clone().lock_owned().await;
+
+        let mut conn = self.write_pool.acquire().await?;
+
+        // 1. Flush WAL and capture a WAL-complete `.pre-restore.bak` snapshot (`0o600`).
+        let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE);")
+            .execute(&mut *conn)
+            .await;
+        let bak_path =
+            Path::new(&format!("{}.pre-restore.bak", target_db_path.display())).to_path_buf();
+        if bak_path.exists() {
+            let _ = std::fs::remove_file(&bak_path);
+        }
+        let escaped_bak = bak_path.to_string_lossy().replace('\'', "''");
+        let _ = sqlx::query(&format!("VACUUM INTO '{escaped_bak}'"))
+            .execute(&mut *conn)
+            .await;
+        restrict_db_permissions(&bak_path);
+
+        // 2. Attach restored DB and atomically replace all user tables on the live connection.
+        sqlx::query("PRAGMA foreign_keys = OFF;")
+            .execute(&mut *conn)
+            .await?;
+        let escaped_src = restored_db_path.to_string_lossy().replace('\'', "''");
+        sqlx::query(&format!("ATTACH DATABASE '{escaped_src}' AS restore_src;"))
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| CraftoriaError::Storage(format!("attach restore DB: {e}")))?;
+
+        let restore_res: Result<()> = async {
+            sqlx::query("BEGIN IMMEDIATE;")
+                .execute(&mut *conn)
+                .await?;
+
+            // Temporarily drop append-only audit triggers inside the transaction so audit_logs can be restored.
+            let _ = sqlx::query("DROP TRIGGER IF EXISTS trg_audit_logs_no_delete;")
+                .execute(&mut *conn)
+                .await;
+            let _ = sqlx::query("DROP TRIGGER IF EXISTS trg_audit_logs_no_update;")
+                .execute(&mut *conn)
+                .await;
+
+            let main_tables: Vec<String> = sqlx::query_scalar(
+                r#"
+                SELECT name FROM main.sqlite_master
+                WHERE type = 'table'
+                  AND name NOT LIKE 'sqlite_%'
+                  AND name != '_sqlx_migrations'
+                  AND name NOT LIKE '%_fts'
+                  AND name NOT LIKE '%_fts_%'
+                ORDER BY name ASC
+                "#,
+            )
+            .fetch_all(&mut *conn)
+            .await?;
+
+            let src_tables: Vec<String> = sqlx::query_scalar(
+                r#"
+                SELECT name FROM restore_src.sqlite_master
+                WHERE type = 'table'
+                  AND name NOT LIKE 'sqlite_%'
+                  AND name != '_sqlx_migrations'
+                  AND name NOT LIKE '%_fts'
+                  AND name NOT LIKE '%_fts_%'
+                "#,
+            )
+            .fetch_all(&mut *conn)
+            .await?;
+
+            for tbl in &main_tables {
+                let q_tbl = tbl.replace('"', "\"\"");
+                sqlx::query(&format!("DELETE FROM main.\"{q_tbl}\";"))
+                    .execute(&mut *conn)
+                    .await?;
+            }
+
+            for tbl in &main_tables {
+                if !src_tables.iter().any(|s| s == tbl) {
+                    continue;
+                }
+                let q_tbl = tbl.replace('"', "\"\"");
+                let main_cols: Vec<String> = sqlx::query_scalar(&format!(
+                    "SELECT name FROM pragma_table_info('{q_tbl}', 'main')"
+                ))
+                .fetch_all(&mut *conn)
+                .await?;
+                let src_cols: Vec<String> = sqlx::query_scalar(&format!(
+                    "SELECT name FROM pragma_table_info('{q_tbl}', 'restore_src')"
+                ))
+                .fetch_all(&mut *conn)
+                .await?;
+                let common: Vec<String> = main_cols
+                    .into_iter()
+                    .filter(|c| src_cols.contains(c))
+                    .map(|c| format!("\"{}\"", c.replace('"', "\"\"")))
+                    .collect();
+                if common.is_empty() {
+                    continue;
+                }
+                let col_list = common.join(", ");
+                sqlx::query(&format!(
+                    "INSERT INTO main.\"{q_tbl}\" ({col_list}) SELECT {col_list} FROM restore_src.\"{q_tbl}\";"
+                ))
+                .execute(&mut *conn)
+                .await?;
+            }
+
+            // Recreate append-only audit_logs triggers (`0010`).
+            sqlx::query(
+                r#"
+                CREATE TRIGGER IF NOT EXISTS trg_audit_logs_no_update
+                BEFORE UPDATE ON audit_logs
+                BEGIN
+                    SELECT RAISE(ABORT, 'audit_logs is append-only and cannot be modified');
+                END;
+                "#,
+            )
+            .execute(&mut *conn)
+            .await?;
+            sqlx::query(
+                r#"
+                CREATE TRIGGER IF NOT EXISTS trg_audit_logs_no_delete
+                BEFORE DELETE ON audit_logs
+                BEGIN
+                    SELECT RAISE(ABORT, 'audit_logs is append-only and cannot be deleted');
+                END;
+                "#,
+            )
+            .execute(&mut *conn)
+            .await?;
+
+            // Rebuild FTS5 virtual tables to match restored base rows.
+            let _ = sqlx::query("INSERT INTO memories_fts(memories_fts) VALUES('rebuild');")
+                .execute(&mut *conn)
+                .await;
+            let _ = sqlx::query("INSERT INTO skills_fts(skills_fts) VALUES('rebuild');")
+                .execute(&mut *conn)
+                .await;
+
+            sqlx::query("COMMIT;").execute(&mut *conn).await?;
+            Ok(())
+        }
+        .await;
+
+        if restore_res.is_err() {
+            let _ = sqlx::query("ROLLBACK;").execute(&mut *conn).await;
+        }
+        let _ = sqlx::query("DETACH DATABASE restore_src;")
+            .execute(&mut *conn)
+            .await;
+        let _ = sqlx::query("PRAGMA foreign_keys = ON;")
+            .execute(&mut *conn)
+            .await;
+        let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE);")
+            .execute(&mut *conn)
+            .await;
+
+        restore_res
     }
 
     /// Lightweight health probe (`GET /health`, `K8`).

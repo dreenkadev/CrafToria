@@ -534,8 +534,12 @@ impl ToolExecutor {
             correlation_id = %ctx.correlation_id,
             tool_name = %tool_name,
         );
-        let exec_future =
-            timeout(self.tool_timeout, handler.execute(ctx, arguments)).instrument(tool_span);
+        let effective_timeout = handler.execution_timeout().unwrap_or(self.tool_timeout);
+        let exec_future = timeout(
+            effective_timeout,
+            handler.execute_cancellable(ctx, arguments, cancel.clone()),
+        )
+        .instrument(tool_span);
 
         let handler_res = tokio::select! {
             _ = cancel.cancelled() => {

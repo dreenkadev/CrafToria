@@ -123,7 +123,7 @@
               <span class="mono muted"> ({ch.config.mode})</span>
             {/if}
           </span>
-          <span class="badge {ch.health_status === 'connected' ? 'badge-success' : 'badge-warning'}">
+          <span class="badge {ch.health_status === 'healthy' ? 'badge-success' : 'badge-warning'}">
             {ch.enabled ? ch.health_status : 'disabled'}
           </span>
         </div>

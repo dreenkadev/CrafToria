@@ -1340,11 +1340,43 @@ impl SchedulerService {
     }
 }
 
-pub(crate) fn extract_entry_step_id(def: &Value) -> Option<String> {
+/// Selects the entry step for pre-creating an initial task ONLY when the workflow has
+/// a single unconditional root `agent_task` step. Any workflow with a leading
+/// `approval_gate`, multiple root steps, conditional root step, or non-agent root step
+/// returns `None` so `WorkflowService` drives the full DAG and enforces all gates (`F-08`).
+fn select_safe_single_entry_step(def: &Value) -> Option<&Value> {
     let steps = def.get("steps").and_then(Value::as_array)?;
-    let first = steps
+    let roots: Vec<&Value> = steps
         .iter()
-        .find(|s| s.get("agent_id").and_then(Value::as_str).is_some())?;
+        .filter(|s| {
+            s.get("depends_on")
+                .and_then(Value::as_array)
+                .is_none_or(|deps| deps.is_empty())
+        })
+        .collect();
+    if roots.len() != 1 {
+        return None;
+    }
+    let root = roots[0];
+    let step_type = root
+        .get("step_type")
+        .and_then(Value::as_str)
+        .unwrap_or("agent_task");
+    if step_type != "agent_task" {
+        return None;
+    }
+    if root.get("condition").is_some_and(|c| !c.is_null()) {
+        return None;
+    }
+    let agent_id = root.get("agent_id").and_then(Value::as_str)?;
+    if agent_id.trim().is_empty() {
+        return None;
+    }
+    Some(root)
+}
+
+pub(crate) fn extract_entry_step_id(def: &Value) -> Option<String> {
+    let first = select_safe_single_entry_step(def)?;
     first.get("id").and_then(Value::as_str).map(str::to_string)
 }
 
@@ -1352,10 +1384,7 @@ pub(crate) fn extract_entry_workflow_step(
     def: &Value,
     payload: &Value,
 ) -> Option<(String, String)> {
-    let steps = def.get("steps").and_then(Value::as_array)?;
-    let first = steps
-        .iter()
-        .find(|s| s.get("agent_id").and_then(Value::as_str).is_some())?;
+    let first = select_safe_single_entry_step(def)?;
     let agent_id = first.get("agent_id")?.as_str()?.to_string();
     let step_id = first.get("id").and_then(Value::as_str).unwrap_or("step_1");
     let prompt = payload

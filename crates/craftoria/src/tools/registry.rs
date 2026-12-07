@@ -181,11 +181,24 @@ pub trait ToolHandler: Send + Sync {
     fn is_builtin(&self) -> bool {
         false
     }
+    /// Optional per-tool timeout override for long-running built-ins like `delegate_task` (`F-08`).
+    fn execution_timeout(&self) -> Option<std::time::Duration> {
+        None
+    }
     async fn execute(
         &self,
         ctx: &ToolContext,
         args: serde_json::Value,
     ) -> Result<ToolHandlerOutput>;
+    /// Cooperative cancellation entry point used by `ToolExecutor` (`F-08`).
+    async fn execute_cancellable(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+        _cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<ToolHandlerOutput> {
+        self.execute(ctx, args).await
+    }
 }
 
 /// Centralized `D1` / `D10` / `M7` Tool Registry pairing persisted SQLite `tools` metadata

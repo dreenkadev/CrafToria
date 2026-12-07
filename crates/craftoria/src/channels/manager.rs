@@ -1184,7 +1184,19 @@ impl ChannelManager {
                     )
                     .await
                 {
-                    Ok(rec) => Ok(Some(format!("Approval {} marked {}.", rec.id, rec.status))),
+                    Ok(rec) => {
+                        if rec.action_type == "tool_call" {
+                            let _ = self
+                                .runtime
+                                .resume_post_restart_decided_task(
+                                    &rec.task_id,
+                                    &rec.status,
+                                    correlation_id,
+                                )
+                                .await;
+                        }
+                        Ok(Some(format!("Approval {} marked {}.", rec.id, rec.status)))
+                    }
                     Err(e) => Ok(Some(format!("Approval failed: {}", e.client_message()))),
                 }
             }

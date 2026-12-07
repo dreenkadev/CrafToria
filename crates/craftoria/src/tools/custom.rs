@@ -199,6 +199,16 @@ impl ToolHandler for CustomToolHandler {
         ctx: &ToolContext,
         args: serde_json::Value,
     ) -> Result<ToolHandlerOutput> {
+        self.execute_cancellable(ctx, args, CancellationToken::new())
+            .await
+    }
+
+    async fn execute_cancellable(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+        cancel: CancellationToken,
+    ) -> Result<ToolHandlerOutput> {
         match &self.spec {
             CustomHandlerSpec::Command {
                 command,
@@ -261,7 +271,7 @@ impl ToolHandler for CustomToolHandler {
                             max_memory_bytes: None,
                         },
                         timeout,
-                        CancellationToken::new(),
+                        cancel,
                     )
                     .await?;
 
