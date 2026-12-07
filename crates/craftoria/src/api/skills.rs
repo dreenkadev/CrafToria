@@ -9,11 +9,9 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
-use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json};
+use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json, require_scope};
 use crate::core::error::CraftoriaError;
 use crate::core::ids::now_utc_iso;
-use crate::security::AuthPrincipal;
-use crate::security::audit::AuditEntry;
 use crate::skills::{
     InstallSkillInput, SkillApprovalStatus, SkillDiscoveryQuery, SkillRecord, SkillResourceEntry,
     SkillResourceFileInput, SkillSourceType, SkillValidationStatus, UpdateSkillInput,
@@ -48,35 +46,6 @@ const ALLOWED_SKILL_QUERY_KEYS: &[&str] = &[
     "agent_id",
     "limit",
 ];
-
-async fn require_scope(
-    state: &AppState,
-    principal: &AuthPrincipal,
-    scope: &str,
-    target: &str,
-    ctx: &RequestContext,
-) -> Result<(), Response> {
-    if principal.has_scope(scope) {
-        return Ok(());
-    }
-    let _ = state
-        .audit
-        .record(AuditEntry {
-            actor_type: "user".to_string(),
-            actor_id: Some(principal.user_id.clone()),
-            action: "authz_denied".to_string(),
-            target_resource: target.to_string(),
-            outcome: "deny".to_string(),
-            metadata: serde_json::json!({ "required_scope": scope }),
-            correlation_id: Some(ctx.correlation_id.clone()),
-        })
-        .await;
-    Err(api_err(
-        state,
-        CraftoriaError::forbidden("FORBIDDEN", format!("missing required scope '{scope}'")),
-        &ctx.request_id,
-    ))
-}
 
 fn parse_bool_filter(raw: &str, key: &str) -> Result<bool, CraftoriaError> {
     match raw.trim() {
@@ -418,6 +387,23 @@ pub async fn delete_skill(
         .await
     {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => api_err(&state, e, &ctx.request_id),
+    }
+}
+
+/// `GET /api/v1/skills/learning-patterns` — List M1 detected workflow pattern observations.
+pub async fn list_learning_patterns(
+    State(state): State<Arc<AppState>>,
+    AuthUser(principal): AuthUser,
+    ctx: RequestContext,
+) -> Response {
+    if let Err(resp) =
+        require_scope(&state, &principal, "skills:read", "skills:learning", &ctx).await
+    {
+        return resp;
+    }
+    match state.self_learning.list_observations(100).await {
+        Ok(items) => ok_json(items, ctx.request_id).into_response(),
         Err(e) => api_err(&state, e, &ctx.request_id),
     }
 }

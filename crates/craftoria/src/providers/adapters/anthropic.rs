@@ -8,7 +8,9 @@ use tokio::sync::mpsc;
 
 use crate::core::types::{MessageRole, ProviderType};
 use crate::providers::adapters::openai::{map_http_error, map_reqwest_error};
-use crate::providers::adapters::{AdapterCallContext, ProviderAdapter, verify_outbound_target};
+use crate::providers::adapters::{
+    AdapterCallContext, AdapterCapabilities, ProviderAdapter, verify_outbound_target,
+};
 use crate::providers::types::{
     NormalizedChatRequest, NormalizedChatResponse, ProviderError, StreamChunk, TokenUsage,
     ToolCallRequest,
@@ -31,10 +33,48 @@ impl AnthropicAdapter {
             match m.role {
                 MessageRole::System => system_parts.push(m.content.clone()),
                 MessageRole::User => {
-                    messages.push(serde_json::json!({
-                        "role": "user",
-                        "content": m.content
-                    }));
+                    if m.attachments.iter().any(|a| a.attachment_type == "image") {
+                        let mut blocks = Vec::new();
+                        for att in &m.attachments {
+                            if att.attachment_type != "image" {
+                                continue;
+                            }
+                            if let Some((media_type, b64)) =
+                                split_image_data_uri(&att.data_or_url, att.mime_type.as_deref())
+                            {
+                                blocks.push(serde_json::json!({
+                                    "type": "image",
+                                    "source": {
+                                        "type": "base64",
+                                        "media_type": media_type,
+                                        "data": b64,
+                                    }
+                                }));
+                            } else if att.data_or_url.starts_with("http://")
+                                || att.data_or_url.starts_with("https://")
+                            {
+                                blocks.push(serde_json::json!({
+                                    "type": "image",
+                                    "source": {
+                                        "type": "url",
+                                        "url": att.data_or_url,
+                                    }
+                                }));
+                            }
+                        }
+                        if !m.content.is_empty() || blocks.is_empty() {
+                            blocks.push(serde_json::json!({ "type": "text", "text": m.content }));
+                        }
+                        messages.push(serde_json::json!({
+                            "role": "user",
+                            "content": blocks,
+                        }));
+                    } else {
+                        messages.push(serde_json::json!({
+                            "role": "user",
+                            "content": m.content
+                        }));
+                    }
                 }
                 MessageRole::Tool => {
                     messages.push(serde_json::json!({
@@ -110,6 +150,18 @@ impl AnthropicAdapter {
 impl ProviderAdapter for AnthropicAdapter {
     fn provider_type(&self) -> ProviderType {
         ProviderType::Anthropic
+    }
+
+    fn declared_capabilities(&self) -> AdapterCapabilities {
+        AdapterCapabilities {
+            streaming: true,
+            tool_calling: true,
+            vision: true,
+            audio: false,
+            image_gen: false,
+            stt: false,
+            tts: false,
+        }
     }
 
     async fn chat_completion(
@@ -429,4 +481,26 @@ enum AnthropicContentBlock {
 struct AnthropicUsage {
     input_tokens: u64,
     output_tokens: u64,
+}
+
+fn split_image_data_uri<'a>(
+    raw: &'a str,
+    mime_hint: Option<&'a str>,
+) -> Option<(&'a str, &'a str)> {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("data:") {
+        let (header, b64) = rest.split_once(";base64,")?;
+        let media = header
+            .split(';')
+            .next()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or(mime_hint)
+            .unwrap_or("image/png");
+        return Some((media, b64));
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") || trimmed.is_empty() {
+        return None;
+    }
+    Some((mime_hint.unwrap_or("image/png"), trimmed))
 }

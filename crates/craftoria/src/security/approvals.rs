@@ -7,7 +7,7 @@ use sqlx::{Row, SqliteConnection};
 use tokio::sync::{RwLock, oneshot};
 
 use crate::core::error::{CraftoriaError, Result};
-use crate::core::ids::{new_id, now_utc_iso};
+use crate::core::ids::{new_id, now_utc_iso, parse_utc_timestamp};
 use crate::core::types::{ApprovalStatus, RiskTier, SourceDomain, TaskStatus};
 use crate::events::{EventBus, EventEnvelope};
 use crate::security::audit::{AuditEntry, AuditLogger};
@@ -33,6 +33,7 @@ pub struct ApprovalRecord {
     pub status: String,
     pub decision_note: Option<String>,
     pub decided_at: Option<String>,
+    pub expires_at: Option<String>,
     pub created_at: String,
 }
 
@@ -65,6 +66,7 @@ pub struct ApprovalService {
     events: EventBus,
     audit: AuditLogger,
     redactor: SecretRedactor,
+    timeout_secs: u64,
     waiters: Arc<RwLock<HashMap<String, oneshot::Sender<ApprovalDecision>>>>,
 }
 
@@ -80,8 +82,14 @@ impl ApprovalService {
             events,
             audit,
             redactor,
+            timeout_secs: 300,
             waiters: Arc::new(RwLock::new(HashMap::new())),
         }
+    }
+
+    pub fn with_timeout_secs(mut self, timeout_secs: u64) -> Self {
+        self.timeout_secs = timeout_secs.max(1);
+        self
     }
 
     /// Deterministic SHA-256 hash binding an approval strictly to exact tool + parameters.
@@ -119,18 +127,34 @@ impl ApprovalService {
         let approval_id = format!("apr_{}", new_id());
         let action_hash = Self::compute_action_hash("tool_call", tool_name, args);
         let scrubbed_args = self.redactor.redact_json(args);
-        let payload_obj = serde_json::json!({
-            "tool_name": tool_name,
-            "arguments": scrubbed_args,
-            "action_hash": action_hash,
-        });
-        let payload_str = serde_json::to_string(&payload_obj)
-            .map_err(|e| CraftoriaError::Internal(format!("serialize approval payload: {e}")))?;
         let now = now_utc_iso();
+        let expires_at = (chrono::Utc::now() + chrono::Duration::seconds(self.timeout_secs as i64))
+            .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+            .to_string();
         let risk_str = match risk_tier {
             RiskTier::High | RiskTier::Prohibited => "high",
             _ => "medium",
         };
+        let scrubbed_summary = self.redactor.redact_str(&summary);
+
+        let task_ctx_row: Option<(Option<String>, Option<String>, String)> =
+            sqlx::query_as("SELECT workspace_id, scheduled_job_id, status FROM tasks WHERE id = ?")
+                .bind(task_id)
+                .fetch_optional(self.db.read_pool())
+                .await?;
+        let (workspace_id, scheduled_job_id) =
+            task_ctx_row.map(|(w, j, _)| (w, j)).unwrap_or((None, None));
+        let unattended = scheduled_job_id.is_some();
+
+        let payload_obj = serde_json::json!({
+            "tool_name": tool_name,
+            "arguments": scrubbed_args,
+            "action_hash": action_hash,
+            "workspace_id": workspace_id,
+            "unattended": unattended,
+        });
+        let payload_str = serde_json::to_string(&payload_obj)
+            .map_err(|e| CraftoriaError::Internal(format!("serialize approval payload: {e}")))?;
 
         let notif_id = format!("ntf_{}", new_id());
         let approval_event = EventEnvelope::new(
@@ -144,13 +168,14 @@ impl ApprovalService {
                 "approval_id": approval_id,
                 "task_id": task_id,
                 "agent_id": agent_id,
+                "workspace_id": workspace_id,
+                "unattended": unattended,
                 "tool_name": tool_name,
                 "risk_tier": risk_str,
-                "summary": self.redactor.redact_str(&summary),
+                "expires_at": expires_at,
+                "summary": scrubbed_summary,
             }),
         );
-
-        let scrubbed_summary = self.redactor.redact_str(&summary);
 
         let (sender, receiver) = oneshot::channel();
         {
@@ -173,8 +198,8 @@ impl ApprovalService {
                 r#"
                 INSERT INTO approvals (
                     id, task_id, tool_execution_id, action_type, risk_tier, summary,
-                    payload_redacted_json, status, created_at
-                ) VALUES (?, ?, ?, 'tool_call', ?, ?, ?, 'pending', ?)
+                    payload_redacted_json, status, expires_at, created_at
+                ) VALUES (?, ?, ?, 'tool_call', ?, ?, ?, 'pending', ?, ?)
                 "#,
             )
             .bind(&approval_id)
@@ -183,6 +208,7 @@ impl ApprovalService {
             .bind(risk_str)
             .bind(&scrubbed_summary)
             .bind(&payload_str)
+            .bind(&expires_at)
             .bind(&now)
             .execute(&mut *tx)
             .await?;
@@ -332,7 +358,7 @@ impl ApprovalService {
         let row = sqlx::query(
             r#"
             SELECT id, task_id, tool_execution_id, action_type, risk_tier, summary,
-                   payload_redacted_json, status, decision_note, decided_at, created_at
+                   payload_redacted_json, status, decision_note, decided_at, expires_at, created_at
             FROM approvals WHERE id = ?
             "#,
         )
@@ -351,6 +377,42 @@ impl ApprovalService {
             return Err(CraftoriaError::conflict(
                 "APPROVAL_ALREADY_DECIDED",
                 format!("approval '{approval_id}' is already '{current_status}'"),
+            ));
+        }
+
+        let expires_at: Option<String> = row.get("expires_at");
+        if let Some(exp) = &expires_at
+            && is_expired_timestamp(exp)
+        {
+            sqlx::query(
+                "UPDATE approvals SET status = 'cancelled', decision_note = 'expired (fail-closed)', decided_at = ? WHERE id = ? AND status = 'pending'",
+            )
+            .bind(&now)
+            .bind(approval_id)
+            .execute(&mut *tx)
+            .await?;
+            self.audit
+                .record_in_tx(
+                    &mut tx,
+                    AuditEntry {
+                        actor_type: "user".to_string(),
+                        actor_id: Some(actor_id.to_string()),
+                        action: "approval_expired".to_string(),
+                        target_resource: format!("approval:{approval_id}"),
+                        outcome: "deny".to_string(),
+                        metadata: serde_json::json!({
+                            "approval_id": approval_id,
+                            "reason": "expired_before_decision",
+                        }),
+                        correlation_id: Some(correlation_id.to_string()),
+                    },
+                )
+                .await?;
+            tx.commit().await?;
+            self.waiters.write().await.remove(approval_id);
+            return Err(CraftoriaError::conflict(
+                "APPROVAL_EXPIRED",
+                format!("approval '{approval_id}' expired and was cancelled (fail-closed)"),
             ));
         }
 
@@ -405,6 +467,55 @@ impl ApprovalService {
                     )
                     .bind(&now)
                     .bind(skill_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            }
+        } else if action_type == "plugin_activation"
+            && let Some(plugin_id) = payload_json.get("plugin_id").and_then(|v| v.as_str())
+        {
+            match decision {
+                ApprovalDecision::Approved => {
+                    let plugin_row = sqlx::query(
+                        "SELECT lifecycle_state, manifest_json, sandbox_policy_json FROM plugins WHERE id = ?",
+                    )
+                    .bind(plugin_id)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .ok_or_else(|| {
+                        CraftoriaError::not_found(
+                            "PLUGIN_NOT_FOUND",
+                            format!("plugin '{plugin_id}' referenced by approval not found"),
+                        )
+                    })?;
+                    let state_str: String = plugin_row.get("lifecycle_state");
+                    if state_str == "removed" || state_str == "failed" {
+                        return Err(CraftoriaError::validation(
+                            "PLUGIN_NOT_ACTIVATABLE",
+                            format!(
+                                "cannot approve plugin '{plugin_id}' while lifecycle_state is '{state_str}'"
+                            ),
+                        ));
+                    }
+                    let perms_str = payload_json
+                        .get("permissions")
+                        .and_then(|p| serde_json::to_string(p).ok())
+                        .unwrap_or_else(|| "[]".to_string());
+                    sqlx::query(
+                        "UPDATE plugins SET approval_status = 'approved', approved_permissions_json = ?, updated_at = ? WHERE id = ?",
+                    )
+                    .bind(&perms_str)
+                    .bind(&now)
+                    .bind(plugin_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                ApprovalDecision::Denied => {
+                    sqlx::query(
+                        "UPDATE plugins SET approval_status = 'rejected', enabled = 0, updated_at = ? WHERE id = ?",
+                    )
+                    .bind(&now)
+                    .bind(plugin_id)
                     .execute(&mut *tx)
                     .await?;
                 }
@@ -550,6 +661,7 @@ impl ApprovalService {
             status: new_status.as_str().to_string(),
             decision_note: scrubbed_note,
             decided_at: Some(now),
+            expires_at,
             created_at: row.get("created_at"),
         })
     }
@@ -593,6 +705,74 @@ impl ApprovalService {
             ));
         }
 
+        Ok(())
+    }
+
+    /// Atomically bind and consume a single-use approved tool execution (`I3` replay & binding defense).
+    pub async fn verify_and_consume_tool_approval(
+        &self,
+        approval_id: &str,
+        expected_task_id: &str,
+        expected_tool_execution_id: &str,
+        expected_action_hash: &str,
+    ) -> Result<()> {
+        let mut tx = self.db.begin_write().await?;
+        let row = sqlx::query(
+            "SELECT task_id, tool_execution_id, status, payload_redacted_json FROM approvals WHERE id = ?",
+        )
+        .bind(approval_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| {
+            CraftoriaError::not_found(
+                "APPROVAL_NOT_FOUND",
+                format!("approval '{approval_id}' not found"),
+            )
+        })?;
+
+        let status: String = row.get("status");
+        if status != "approved" {
+            return Err(CraftoriaError::forbidden(
+                "APPROVAL_NOT_APPROVED",
+                format!("approval '{approval_id}' is '{status}', not 'approved'"),
+            ));
+        }
+        let task_id: String = row.get("task_id");
+        let exec_id: Option<String> = row.get("tool_execution_id");
+        if task_id != expected_task_id || exec_id.as_deref() != Some(expected_tool_execution_id) {
+            return Err(CraftoriaError::forbidden(
+                "APPROVAL_BINDING_MISMATCH",
+                "approval does not match target task or execution record",
+            ));
+        }
+        let payload_str: String = row.get("payload_redacted_json");
+        let payload: serde_json::Value = serde_json::from_str(&payload_str).unwrap_or_default();
+        let stored_hash = payload
+            .get("action_hash")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if stored_hash != expected_action_hash {
+            return Err(CraftoriaError::forbidden(
+                "APPROVAL_HASH_MISMATCH",
+                "approval payload hash does not match queued tool invocation",
+            ));
+        }
+
+        // Single-use transition on tool_executions (`approved` -> `running`) prevents replay.
+        let consumed = sqlx::query(
+            "UPDATE tool_executions SET status = 'running' WHERE id = ? AND status = 'approved'",
+        )
+        .bind(expected_tool_execution_id)
+        .execute(&mut *tx)
+        .await?;
+        if consumed.rows_affected() != 1 {
+            return Err(CraftoriaError::conflict(
+                "APPROVAL_ALREADY_CONSUMED",
+                "approved tool execution was already consumed or is no longer in 'approved' state",
+            ));
+        }
+
+        tx.commit().await?;
         Ok(())
     }
 
@@ -730,7 +910,7 @@ impl ApprovalService {
         let rows = sqlx::query(
             r#"
             SELECT id, task_id, tool_execution_id, action_type, risk_tier, summary,
-                   payload_redacted_json, status, decision_note, decided_at, created_at
+                   payload_redacted_json, status, decision_note, decided_at, expires_at, created_at
             FROM approvals
             WHERE (? IS NULL OR status = ?)
               AND (? IS NULL OR task_id = ?)
@@ -761,11 +941,18 @@ impl ApprovalService {
                     status: r.get("status"),
                     decision_note: r.get("decision_note"),
                     decided_at: r.get("decided_at"),
+                    expires_at: r.get("expires_at"),
                     created_at: r.get("created_at"),
                 }
             })
             .collect())
     }
+}
+
+fn is_expired_timestamp(expires_at: &str) -> bool {
+    parse_utc_timestamp(expires_at)
+        .map(|exp| exp <= chrono::Utc::now())
+        .unwrap_or(true)
 }
 
 fn canonicalize_json(val: &serde_json::Value) -> serde_json::Value {

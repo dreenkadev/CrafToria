@@ -543,10 +543,22 @@ fn infer_mime_type(filename: &str) -> String {
         "image/png".to_string()
     } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
         "image/jpeg".to_string()
+    } else if lower.ends_with(".webp") {
+        "image/webp".to_string()
     } else if lower.ends_with(".svg") {
         "image/svg+xml".to_string()
     } else if lower.ends_with(".pdf") {
         "application/pdf".to_string()
+    } else if lower.ends_with(".docx") {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string()
+    } else if lower.ends_with(".wav") {
+        "audio/wav".to_string()
+    } else if lower.ends_with(".mp3") {
+        "audio/mpeg".to_string()
+    } else if lower.ends_with(".ogg") {
+        "audio/ogg".to_string()
+    } else if lower.ends_with(".m4a") {
+        "audio/mp4".to_string()
     } else {
         "application/octet-stream".to_string()
     }

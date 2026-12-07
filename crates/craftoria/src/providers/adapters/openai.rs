@@ -7,10 +7,14 @@ use serde::Deserialize;
 use tokio::sync::mpsc;
 
 use crate::core::types::{MessageRole, ProviderType};
-use crate::providers::adapters::{AdapterCallContext, ProviderAdapter, verify_outbound_target};
+use crate::multimodal::codec::{build_multipart_body, decode_base64};
+use crate::providers::adapters::{
+    AdapterCallContext, AdapterCapabilities, ProviderAdapter, verify_outbound_target,
+};
 use crate::providers::types::{
-    NormalizedChatRequest, NormalizedChatResponse, ProviderError, StreamChunk, TokenUsage,
-    ToolCallRequest,
+    AudioTranscriptionRequest, AudioTranscriptionResponse, ImageGenerationRequest,
+    ImageGenerationResponse, NormalizedChatRequest, NormalizedChatResponse, ProviderError,
+    SpeechSynthesisRequest, SpeechSynthesisResponse, StreamChunk, TokenUsage, ToolCallRequest,
 };
 
 pub struct OpenAiCompatibleAdapter {
@@ -65,6 +69,13 @@ impl OpenAiCompatibleAdapter {
                                 parts.push(serde_json::json!({
                                     "type": "image_url",
                                     "image_url": { "url": att.data_or_url }
+                                }));
+                            } else if att.attachment_type == "audio"
+                                && let Some((fmt, b64)) = split_audio_data_uri(&att.data_or_url, att.mime_type.as_deref())
+                            {
+                                parts.push(serde_json::json!({
+                                    "type": "input_audio",
+                                    "input_audio": { "data": b64, "format": fmt }
                                 }));
                             }
                         }
@@ -126,6 +137,21 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         self.provider_type
     }
 
+    fn declared_capabilities(&self) -> AdapterCapabilities {
+        match self.provider_type {
+            ProviderType::Openai => AdapterCapabilities::all(),
+            _ => AdapterCapabilities {
+                streaming: true,
+                tool_calling: true,
+                vision: true,
+                audio: false,
+                image_gen: true,
+                stt: true,
+                tts: true,
+            },
+        }
+    }
+
     async fn chat_completion(
         &self,
         ctx: &AdapterCallContext,
@@ -141,17 +167,17 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         let endpoint = format!("{base}/chat/completions");
         verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
 
-        let mut builder = self
+        let builder = self
             .client
             .post(&endpoint)
             .timeout(ctx.timeout)
             .json(&self.build_request_body(&req));
 
-        if let Some(key) = &ctx.api_key {
-            builder = builder.bearer_auth(key);
-        }
-
-        let resp = builder.send().await.map_err(map_reqwest_error)?;
+        let resp = ctx
+            .apply_auth_and_headers(builder)
+            .send()
+            .await
+            .map_err(map_reqwest_error)?;
         let status = resp.status();
         let headers = resp.headers().clone();
         let text = resp.text().await.map_err(map_reqwest_error)?;
@@ -179,17 +205,17 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         let endpoint = format!("{base}/chat/completions");
         verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
 
-        let mut builder = self
+        let builder = self
             .client
             .post(&endpoint)
             .timeout(ctx.timeout)
             .json(&self.build_request_body(&req));
 
-        if let Some(key) = &ctx.api_key {
-            builder = builder.bearer_auth(key);
-        }
-
-        let resp = builder.send().await.map_err(map_reqwest_error)?;
+        let resp = ctx
+            .apply_auth_and_headers(builder)
+            .send()
+            .await
+            .map_err(map_reqwest_error)?;
         let status = resp.status();
         let headers = resp.headers().clone();
         if !status.is_success() {
@@ -340,11 +366,12 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
 
         let started = Instant::now();
-        let mut builder = self.client.get(&endpoint).timeout(ctx.timeout);
-        if let Some(key) = &ctx.api_key {
-            builder = builder.bearer_auth(key);
-        }
-        let resp = builder.send().await.map_err(map_reqwest_error)?;
+        let builder = self.client.get(&endpoint).timeout(ctx.timeout);
+        let resp = ctx
+            .apply_auth_and_headers(builder)
+            .send()
+            .await
+            .map_err(map_reqwest_error)?;
         let status = resp.status();
         let headers = resp.headers().clone();
         if !status.is_success() {
@@ -353,6 +380,276 @@ impl ProviderAdapter for OpenAiCompatibleAdapter {
         }
         Ok(started.elapsed().as_millis() as u64)
     }
+
+    async fn generate_image(
+        &self,
+        ctx: &AdapterCallContext,
+        req: ImageGenerationRequest,
+    ) -> Result<ImageGenerationResponse, ProviderError> {
+        let base = require_base_url(ctx)?;
+        let endpoint = format!("{base}/images/generations");
+        verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
+
+        let mut payload = serde_json::json!({
+            "model": req.model_name,
+            "prompt": req.prompt,
+            "n": 1,
+            "response_format": "b64_json",
+        });
+        if let Some(sz) = req.size.filter(|s| !s.trim().is_empty()) {
+            payload["size"] = serde_json::json!(sz);
+        }
+        if let Some(style) = req.style.filter(|s| !s.trim().is_empty()) {
+            payload["style"] = serde_json::json!(style);
+        }
+
+        let builder = self
+            .client
+            .post(&endpoint)
+            .timeout(ctx.timeout)
+            .json(&payload);
+        let resp = ctx
+            .apply_auth_and_headers(builder)
+            .send()
+            .await
+            .map_err(map_reqwest_error)?;
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        let text = resp.text().await.map_err(map_reqwest_error)?;
+        if !status.is_success() {
+            return Err(map_http_error(status.as_u16(), &headers, &text));
+        }
+
+        let parsed: OpenAiImageGenResponse =
+            serde_json::from_str(&text).map_err(|e| ProviderError::ServerError {
+                status: 502,
+                message: format!("malformed image generation response JSON: {e}"),
+            })?;
+        let first = parsed
+            .data
+            .into_iter()
+            .next()
+            .ok_or_else(|| ProviderError::ServerError {
+                status: 502,
+                message: "image generation provider returned empty data array".into(),
+            })?;
+
+        let image_bytes = if let Some(b64) = first.b64_json {
+            decode_base64(&b64).map_err(|e| ProviderError::ServerError {
+                status: 502,
+                message: format!("invalid base64 image payload from provider: {e}"),
+            })?
+        } else if let Some(img_url) = first.url {
+            verify_outbound_target(&img_url, self.provider_type, ctx.allow_private_endpoints)
+                .await?;
+            let img_resp = self
+                .client
+                .get(&img_url)
+                .timeout(ctx.timeout)
+                .send()
+                .await
+                .map_err(map_reqwest_error)?;
+            if !img_resp.status().is_success() {
+                return Err(ProviderError::ServerError {
+                    status: img_resp.status().as_u16(),
+                    message: "failed to download generated image URL".into(),
+                });
+            }
+            let bytes = img_resp.bytes().await.map_err(map_reqwest_error)?;
+            if bytes.len() > 15 * 1024 * 1024 {
+                return Err(ProviderError::InvalidRequest(
+                    "generated image exceeds 15 MiB download cap".into(),
+                ));
+            }
+            bytes.to_vec()
+        } else {
+            return Err(ProviderError::ServerError {
+                status: 502,
+                message: "image generation response missing both b64_json and url".into(),
+            });
+        };
+
+        let est_in = ((req.prompt.len() / 4) as u64).max(1);
+        Ok(ImageGenerationResponse {
+            image_bytes,
+            mime_type: "image/png".to_string(),
+            revised_prompt: first.revised_prompt,
+            usage: TokenUsage {
+                input_tokens: est_in,
+                output_tokens: 1000,
+                is_estimated: true,
+            },
+        })
+    }
+
+    async fn transcribe_audio(
+        &self,
+        ctx: &AdapterCallContext,
+        req: AudioTranscriptionRequest,
+    ) -> Result<AudioTranscriptionResponse, ProviderError> {
+        let base = require_base_url(ctx)?;
+        let endpoint = format!("{base}/audio/transcriptions");
+        verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
+
+        let mut fields: Vec<(&str, &str)> = vec![("model", req.model_name.as_str())];
+        if let Some(lang) = req.language.as_deref().filter(|s| !s.trim().is_empty()) {
+            fields.push(("language", lang));
+        }
+        if let Some(prompt) = req.prompt.as_deref().filter(|s| !s.trim().is_empty()) {
+            fields.push(("prompt", prompt));
+        }
+        let (content_type, body) = build_multipart_body(
+            &fields,
+            ("file", &req.filename, &req.mime_type, &req.audio_bytes),
+        );
+
+        let builder = self
+            .client
+            .post(&endpoint)
+            .timeout(ctx.timeout)
+            .header("content-type", content_type)
+            .body(body);
+        let resp = ctx
+            .apply_auth_and_headers(builder)
+            .send()
+            .await
+            .map_err(map_reqwest_error)?;
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        let text = resp.text().await.map_err(map_reqwest_error)?;
+        if !status.is_success() {
+            return Err(map_http_error(status.as_u16(), &headers, &text));
+        }
+
+        let parsed: OpenAiSttResponse =
+            serde_json::from_str(&text).map_err(|e| ProviderError::ServerError {
+                status: 502,
+                message: format!("malformed transcription response JSON: {e}"),
+            })?;
+        let out_tokens = ((parsed.text.len() / 4) as u64).max(1);
+        let in_tokens = ((req.audio_bytes.len() / 1024) as u64).max(1);
+
+        Ok(AudioTranscriptionResponse {
+            text: parsed.text,
+            language: parsed.language,
+            duration_secs: parsed.duration,
+            usage: TokenUsage {
+                input_tokens: in_tokens,
+                output_tokens: out_tokens,
+                is_estimated: true,
+            },
+        })
+    }
+
+    async fn synthesize_speech(
+        &self,
+        ctx: &AdapterCallContext,
+        req: SpeechSynthesisRequest,
+    ) -> Result<SpeechSynthesisResponse, ProviderError> {
+        let base = require_base_url(ctx)?;
+        let endpoint = format!("{base}/audio/speech");
+        verify_outbound_target(&endpoint, self.provider_type, ctx.allow_private_endpoints).await?;
+
+        let payload = serde_json::json!({
+            "model": req.model_name,
+            "input": req.text,
+            "voice": req.voice,
+            "response_format": req.format,
+        });
+        let builder = self
+            .client
+            .post(&endpoint)
+            .timeout(ctx.timeout)
+            .json(&payload);
+        let resp = ctx
+            .apply_auth_and_headers(builder)
+            .send()
+            .await
+            .map_err(map_reqwest_error)?;
+        let status = resp.status();
+        let headers = resp.headers().clone();
+        if !status.is_success() {
+            let text = resp.text().await.map_err(map_reqwest_error)?;
+            return Err(map_http_error(status.as_u16(), &headers, &text));
+        }
+
+        let bytes = resp.bytes().await.map_err(map_reqwest_error)?;
+        if bytes.is_empty() {
+            return Err(ProviderError::ServerError {
+                status: 502,
+                message: "TTS provider returned empty audio payload".into(),
+            });
+        }
+        let mime_type = match req.format.as_str() {
+            "wav" => "audio/wav",
+            "ogg" => "audio/ogg",
+            _ => "audio/mpeg",
+        };
+        let est_in = ((req.text.len() / 4) as u64).max(1);
+        Ok(SpeechSynthesisResponse {
+            audio_bytes: bytes.to_vec(),
+            mime_type: mime_type.to_string(),
+            format: req.format,
+            usage: TokenUsage {
+                input_tokens: est_in,
+                output_tokens: ((bytes.len() / 1024) as u64).max(1),
+                is_estimated: true,
+            },
+        })
+    }
+}
+
+fn require_base_url(ctx: &AdapterCallContext) -> Result<&str, ProviderError> {
+    let base = ctx.base_url.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return Err(ProviderError::InvalidRequest(
+            "provider base_url is required".into(),
+        ));
+    }
+    Ok(base)
+}
+
+fn split_audio_data_uri<'a>(
+    raw: &'a str,
+    mime_hint: Option<&str>,
+) -> Option<(&'static str, &'a str)> {
+    let payload = if let Some(rest) = raw.strip_prefix("data:") {
+        let (_, data) = rest.split_once(";base64,")?;
+        data
+    } else {
+        raw
+    };
+    let mime_lower = mime_hint
+        .or_else(|| raw.strip_prefix("data:").and_then(|r| r.split(';').next()))
+        .unwrap_or("audio/wav")
+        .to_ascii_lowercase();
+    let fmt = if mime_lower.contains("mp3") || mime_lower.contains("mpeg") {
+        "mp3"
+    } else if mime_lower.contains("wav") {
+        "wav"
+    } else {
+        return None;
+    };
+    Some((fmt, payload))
+}
+
+#[derive(Deserialize)]
+struct OpenAiImageGenResponse {
+    data: Vec<OpenAiImageData>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiImageData {
+    b64_json: Option<String>,
+    url: Option<String>,
+    revised_prompt: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiSttResponse {
+    text: String,
+    language: Option<String>,
+    duration: Option<f64>,
 }
 
 #[derive(Deserialize)]

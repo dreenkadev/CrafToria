@@ -57,6 +57,56 @@ pub struct NormalizedChatResponse {
     pub usage: TokenUsage,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImageGenerationRequest {
+    pub model_name: String,
+    pub prompt: String,
+    pub size: Option<String>,
+    pub style: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImageGenerationResponse {
+    pub image_bytes: Vec<u8>,
+    pub mime_type: String,
+    pub revised_prompt: Option<String>,
+    pub usage: TokenUsage,
+}
+
+#[derive(Debug, Clone)]
+pub struct AudioTranscriptionRequest {
+    pub model_name: String,
+    pub audio_bytes: Vec<u8>,
+    pub filename: String,
+    pub mime_type: String,
+    pub language: Option<String>,
+    pub prompt: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioTranscriptionResponse {
+    pub text: String,
+    pub language: Option<String>,
+    pub duration_secs: Option<f64>,
+    pub usage: TokenUsage,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpeechSynthesisRequest {
+    pub model_name: String,
+    pub text: String,
+    pub voice: String,
+    pub format: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct SpeechSynthesisResponse {
+    pub audio_bytes: Vec<u8>,
+    pub mime_type: String,
+    pub format: String,
+    pub usage: TokenUsage,
+}
+
 #[derive(Debug, Clone)]
 pub enum StreamChunk {
     TextDelta(String),

@@ -393,13 +393,25 @@ pub async fn preview_workspace_patch(
     {
         return resp;
     }
+    let patch_path_hint = body.path.clone().unwrap_or_else(|| "patch".to_string());
     let input = match parse_patch_body(body) {
         Ok(i) => i,
         Err(e) => return api_err(&state, e, &ctx.request_id),
     };
     match state.patches.preview_patch(&id, input).await {
         Ok(preview) => ok_json(preview, ctx.request_id).into_response(),
-        Err(e) => api_err(&state, e, &ctx.request_id),
+        Err(e) => {
+            record_boundary_audit_if_forbidden(
+                &state,
+                &user.user_id,
+                &id,
+                &patch_path_hint,
+                &e,
+                &ctx,
+            )
+            .await;
+            api_err(&state, e, &ctx.request_id)
+        }
     }
 }
 
@@ -421,6 +433,7 @@ pub async fn apply_workspace_patch(
     {
         return resp;
     }
+    let patch_path_hint = body.path.clone().unwrap_or_else(|| "patch".to_string());
     let input = match parse_patch_body(body) {
         Ok(i) => i,
         Err(e) => return api_err(&state, e, &ctx.request_id),
@@ -431,7 +444,18 @@ pub async fn apply_workspace_patch(
         .await
     {
         Ok(outcome) => ok_json(outcome, ctx.request_id).into_response(),
-        Err(e) => api_err(&state, e, &ctx.request_id),
+        Err(e) => {
+            record_boundary_audit_if_forbidden(
+                &state,
+                &user.user_id,
+                &id,
+                &patch_path_hint,
+                &e,
+                &ctx,
+            )
+            .await;
+            api_err(&state, e, &ctx.request_id)
+        }
     }
 }
 

@@ -7,51 +7,17 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use crate::AppState;
-use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json, ok_paged_json};
+use crate::api::extractors::{
+    AuthUser, RequestContext, api_err, ok_json, ok_paged_json, require_scope,
+};
 use crate::core::error::CraftoriaError;
 use crate::core::types::RiskTier;
 use crate::security::audit::AuditEntry;
-use crate::security::auth::AuthPrincipal;
 use crate::tools::{
     CreateMcpServerInput, CustomToolHandler, RegisterToolExtendedInput, ToolDiscoveryFilter,
     ToolExecutionFilter, UpdateMcpServerInput, UpdateToolInput, filter_tool_definitions,
     parse_and_validate_custom_handler,
 };
-
-async fn require_scope(
-    state: &AppState,
-    user: &AuthPrincipal,
-    required_scope: &str,
-    target_resource: &str,
-    ctx: &RequestContext,
-) -> std::result::Result<(), Response> {
-    if user.has_scope(required_scope) {
-        return Ok(());
-    }
-    let _ = state
-        .audit
-        .record(AuditEntry {
-            actor_type: "user".to_string(),
-            actor_id: Some(user.user_id.clone()),
-            action: "api.scope_denied".to_string(),
-            target_resource: target_resource.to_string(),
-            outcome: "deny".to_string(),
-            metadata: serde_json::json!({
-                "required_scope": required_scope,
-                "request_id": ctx.request_id,
-            }),
-            correlation_id: Some(ctx.request_id.clone()),
-        })
-        .await;
-    Err(api_err(
-        state,
-        CraftoriaError::forbidden(
-            "INSUFFICIENT_SCOPE",
-            format!("caller lacks required scope '{required_scope}'"),
-        ),
-        &ctx.request_id,
-    ))
-}
 
 #[derive(Deserialize)]
 pub struct ListToolsQuery {
@@ -208,7 +174,7 @@ pub async fn register_tool(
         .await
     {
         Ok(tool) => {
-            let _ = state
+            if let Err(e) = state
                 .audit
                 .record(AuditEntry {
                     actor_type: "user".to_string(),
@@ -221,9 +187,12 @@ pub async fn register_tool(
                         "source_type": tool.source_type,
                         "risk_tier": tool.risk_tier.as_str(),
                     }),
-                    correlation_id: Some(ctx.request_id.clone()),
+                    correlation_id: Some(ctx.correlation_id.clone()),
                 })
-                .await;
+                .await
+            {
+                return api_err(&state, e, &ctx.request_id);
+            }
             (StatusCode::CREATED, ok_json(tool, ctx.request_id)).into_response()
         }
         Err(e) => api_err(&state, e, &ctx.request_id),
@@ -416,7 +385,7 @@ pub async fn kill_process(
     let force = body.map(|b| b.force).unwrap_or(false);
     match state.process_manager.kill_process(&id, force).await {
         Ok(snap) => {
-            let _ = state
+            if let Err(e) = state
                 .audit
                 .record(AuditEntry {
                     actor_type: "user".to_string(),
@@ -425,9 +394,12 @@ pub async fn kill_process(
                     target_resource: format!("process:{id}"),
                     outcome: "allow".to_string(),
                     metadata: serde_json::json!({ "force": force, "task_id": snap.task_id }),
-                    correlation_id: Some(ctx.request_id.clone()),
+                    correlation_id: Some(ctx.correlation_id.clone()),
                 })
-                .await;
+                .await
+            {
+                return api_err(&state, e, &ctx.request_id);
+            }
             ok_json(snap, ctx.request_id).into_response()
         }
         Err(e) => api_err(&state, e, &ctx.request_id),

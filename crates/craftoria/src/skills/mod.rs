@@ -2,6 +2,7 @@ pub mod adapter;
 pub mod cli;
 pub mod discovery;
 pub mod frontmatter;
+pub mod learning;
 pub mod loader;
 pub mod model;
 pub mod parser;
@@ -13,6 +14,7 @@ pub mod validator;
 pub use adapter::SkillPortAdapter;
 pub use cli::{SkillCliCommand, run_skill_cli};
 pub use discovery::SkillDiscovery;
+pub use learning::{SelfLearningEngine, SkillPatternObservation};
 pub use loader::SkillLoader;
 pub use model::{
     InstallSkillInput, ParsedSkillDocument, SkillApprovalStatus, SkillDiscoveryHit,

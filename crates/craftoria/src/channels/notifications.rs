@@ -443,7 +443,10 @@ impl NotificationService {
                 if already_recorded.is_none() {
                     let msg = ev
                         .payload
-                        .get("error")
+                        .get("details")
+                        .and_then(|d| d.get("message"))
+                        .or_else(|| ev.payload.get("message"))
+                        .or_else(|| ev.payload.get("error"))
                         .or_else(|| ev.payload.get("reason"))
                         .and_then(|v| v.as_str())
                         .unwrap_or("Task execution failed");
@@ -457,6 +460,43 @@ impl NotificationService {
                             target_ref: Some(task_id),
                             correlation_id: ev.correlation_id,
                             session_id,
+                        })
+                        .await;
+                }
+            }
+            "error.recorded" => {
+                let sev = ev
+                    .payload
+                    .get("severity")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("error");
+                if sev == "critical" && ev.payload.get("task_id").and_then(|v| v.as_str()).is_none()
+                {
+                    let err_id = ev
+                        .payload
+                        .get("error_id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&ev.aggregate_id)
+                        .to_string();
+                    let code = ev
+                        .payload
+                        .get("error_code")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("SYSTEM_ERROR");
+                    let msg = ev
+                        .payload
+                        .get("message")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Critical system error recorded");
+                    let _ = self
+                        .create_and_publish(CreateNotificationInput {
+                            category: "system".to_string(),
+                            severity: "error".to_string(),
+                            title: format!("System error ({code})"),
+                            body: msg.to_string(),
+                            target_ref: Some(err_id),
+                            correlation_id: ev.correlation_id,
+                            session_id: None,
                         })
                         .await;
                 }

@@ -5,9 +5,13 @@ pub mod channels;
 pub mod contracts;
 pub mod core;
 pub mod events;
+pub mod extensibility;
 pub mod memory;
+pub mod multimodal;
 pub mod observability;
+pub mod plugins;
 pub mod providers;
+pub mod sdk;
 pub mod security;
 pub mod skills;
 pub mod storage;
@@ -25,36 +29,46 @@ use crate::agent::runtime::{
     ActiveTaskRegistry, AgentRuntimeEngine, PlannerService, TaskRepository,
 };
 use crate::agent::session::{SessionRepository, SessionService};
-use crate::agent::{AgentRepository, OrchestratorService, register_multi_agent_tools};
+use crate::agent::{
+    AgentRepository, BatchService, GoalService, OrchestratorService, WorkflowService,
+    register_multi_agent_tools,
+};
 use crate::api::extractors::IdempotencyCache;
 use crate::api::rate_limit::GatewayRateLimiter;
 use crate::automation::AutomationService;
 use crate::channels::{ChannelManager, ChannelManagerDeps, NotificationService};
 use crate::contracts::{MemoryPort, SkillPort, SqliteWorkspacePort, WorkspacePort};
-use crate::core::{AppConfig, Result};
+use crate::core::{AppConfig, ConfigStore, Result};
 use crate::events::EventBus;
+use crate::extensibility::ImportExportService;
 use crate::memory::{MemoryPortAdapter, MemoryService, MemoryServiceConfig};
-use crate::observability::{ComputeBudgetChecker, UsageTracker};
+use crate::multimodal::MultimodalService;
+use crate::observability::{
+    ComputeBudgetChecker, ErrorTracker, RuntimeMonitor, StructuredLogService, TraceService,
+    UsageTracker, global_log_buffer, set_global_log_redactor,
+};
+use crate::plugins::{PluginService, PluginServiceDeps};
 use crate::providers::adapters::AdapterRegistry;
 use crate::providers::{ModelFallbackExecutor, ProviderRegistry, ProviderRouter};
 use crate::security::{
-    ApprovalService, AuditLogger, AuthService, InMemorySecretStore, PermissionEvaluator,
-    SecretRedactor, SecretStore,
+    ApprovalService, AuditLogger, AuthService, EncryptedVaultSecretStore, InMemorySecretStore,
+    PermissionEvaluator, SecretRedactor, SecretStore,
 };
-use crate::skills::{SkillPortAdapter, SkillService, register_skill_tools};
-use crate::storage::{Database, SqliteStorage};
+use crate::skills::{SelfLearningEngine, SkillPortAdapter, SkillService, register_skill_tools};
+use crate::storage::{DataExportService, Database, SqliteStorage};
 use crate::tools::{
     BrowserManager, ExecutionLogService, McpManager, ProcessManager, SsrfPolicy, ToolExecutor,
-    ToolRegistry, register_category_d_tools, register_category_g_tools,
+    ToolRegistry, register_category_d_tools, register_category_g_tools, register_category_j_tools,
     reload_persisted_custom_tools,
 };
 use crate::workspace::{
     ArtifactService, CheckpointService, GitService, PatchService, WorkspaceService,
 };
 
-/// Shared modular-monolith application state holding all Category A–G services and ports.
+/// Shared modular-monolith application state holding all Category A–L services and ports.
 pub struct AppState {
     pub config: AppConfig,
+    pub config_store: ConfigStore,
     pub started_at: Instant,
     pub db: Database,
     pub events: EventBus,
@@ -69,6 +83,8 @@ pub struct AppState {
     pub history: ConversationHistoryService,
     pub memory: MemoryService,
     pub skills: SkillService,
+    pub plugins: PluginService,
+    pub import_export: ImportExportService,
     pub workspaces_svc: WorkspaceService,
     pub checkpoints: CheckpointService,
     pub patches: PatchService,
@@ -80,18 +96,31 @@ pub struct AppState {
     pub browser_manager: BrowserManager,
     pub mcp_manager: McpManager,
     pub execution_logs: ExecutionLogService,
+    pub usage_tracker: UsageTracker,
+    pub budget_checker: ComputeBudgetChecker,
+    pub logs: StructuredLogService,
+    pub errors: ErrorTracker,
+    pub traces: TraceService,
+    pub monitor: RuntimeMonitor,
     pub providers_registry: ProviderRegistry,
     pub adapter_registry: AdapterRegistry,
     pub provider_router: ProviderRouter,
     pub fallback_executor: ModelFallbackExecutor,
+    pub multimodal: MultimodalService,
     pub runtime: AgentRuntimeEngine,
     pub orchestrator: OrchestratorService,
+    pub goals: GoalService,
+    pub batches: BatchService,
+    pub workflows: WorkflowService,
+    pub self_learning: SelfLearningEngine,
+    pub data_export: DataExportService,
     pub automation: AutomationService,
     pub notifications: NotificationService,
     pub channels: ChannelManager,
     pub rate_limiter: GatewayRateLimiter,
     pub idempotency: IdempotencyCache,
     notifications_shutdown: tokio_util::sync::CancellationToken,
+    observability_shutdown: tokio_util::sync::CancellationToken,
 }
 
 /// Optional external domain port overrides (allowing test doubles to be wired cleanly
@@ -106,19 +135,40 @@ pub struct CraftoriaPorts {
 
 impl AppState {
     pub async fn initialize(config: AppConfig, ports: CraftoriaPorts) -> Result<Arc<Self>> {
+        config.validate()?;
         let db = Database::connect(&config.database).await?;
         let events = EventBus::new(config.runtime.event_bus_capacity);
         let redactor = SecretRedactor::new();
+        set_global_log_redactor(redactor.clone());
 
-        let secrets: Arc<dyn SecretStore> = ports
-            .secrets
-            .unwrap_or_else(|| Arc::new(InMemorySecretStore::new(db.clone(), redactor.clone())));
+        let secrets: Arc<dyn SecretStore> = match ports.secrets {
+            Some(s) => s,
+            None => {
+                let db_str = config.database.path.to_string_lossy();
+                if db_str == ":memory:" || db_str.contains("mode=memory") {
+                    Arc::new(InMemorySecretStore::new(db.clone(), redactor.clone()))
+                } else {
+                    Arc::new(
+                        EncryptedVaultSecretStore::open_or_create(
+                            db.clone(),
+                            redactor.clone(),
+                            config.effective_vault_path(),
+                            config.effective_master_key_path(),
+                            &config.secrets.master_key_env,
+                            None,
+                        )
+                        .await?,
+                    )
+                }
+            }
+        };
         let audit = AuditLogger::new(db.clone(), redactor.clone());
         let auth = AuthService::new(db.clone(), audit.clone()).with_events(events.clone());
         let rate_limiter = GatewayRateLimiter::default();
         let permissions = PermissionEvaluator::new(db.clone());
         let approvals =
-            ApprovalService::new(db.clone(), events.clone(), audit.clone(), redactor.clone());
+            ApprovalService::new(db.clone(), events.clone(), audit.clone(), redactor.clone())
+                .with_timeout_secs(config.runtime.approval_timeout_secs);
 
         let memory_storage = SqliteStorage::from_database(db.clone());
         let memory_service = MemoryService::new(
@@ -149,6 +199,10 @@ impl AppState {
             config.runtime.tool_output_cap_bytes,
             config.tools.max_process_memory_bytes,
             redactor.clone(),
+        )
+        .with_sandbox_limits(
+            config.tools.max_process_cpu_secs,
+            config.tools.sandbox_strict,
         );
         let browser_manager = BrowserManager::new(
             db.clone(),
@@ -263,19 +317,82 @@ impl AppState {
         );
         let usage_tracker = UsageTracker::new(db.clone(), events.clone());
         let budget_checker = ComputeBudgetChecker::new(db.clone());
+        let observability_shutdown = tokio_util::sync::CancellationToken::new();
+        let log_buffer = global_log_buffer();
+        log_buffer.set_capacity(config.observability.log_buffer_capacity);
+        let logs = StructuredLogService::new(
+            db.clone(),
+            redactor.clone(),
+            log_buffer,
+            config.observability.persist_logs_to_db,
+            &config.observability.log_persist_min_level,
+        );
+        logs.spawn_db_persister(
+            observability_shutdown.clone(),
+            &config.observability.log_persist_min_level,
+        );
+        let errors = ErrorTracker::new(db.clone(), redactor.clone(), events.clone());
+        let traces = TraceService::new(
+            db.clone(),
+            redactor.clone(),
+            errors.clone(),
+            logs.clone(),
+            usage_tracker.clone(),
+        );
+        let monitor = RuntimeMonitor::new(Instant::now());
+        let tool_executor = tool_executor.with_observability(errors.clone(), traces.clone());
+
+        if !config.providers.entries.is_empty() {
+            let _ = providers_registry
+                .sync_declarative_providers(&config.providers.entries)
+                .await?;
+        }
+        let config_store = ConfigStore::new(db.clone(), audit.clone(), redactor.clone());
+        let plugins = PluginService::new(PluginServiceDeps {
+            db: db.clone(),
+            tools_registry: tools_registry.clone(),
+            process_manager: process_manager.clone(),
+            ssrf: ssrf_policy.clone(),
+            secrets: secrets.clone(),
+            redactor: redactor.clone(),
+            audit: audit.clone(),
+            events: events.clone(),
+            errors: Some(errors.clone()),
+            config: config.plugins.clone(),
+            plugins_dir: config.effective_plugins_dir(),
+        });
+        let _reloaded_plugins = plugins.reload_active_plugins().await?;
+        let import_export = ImportExportService::new(
+            db.clone(),
+            agents.clone(),
+            skills_service.clone(),
+            config_store.clone(),
+            audit.clone(),
+            redactor.clone(),
+        );
+
         let fallback_executor = ModelFallbackExecutor::new(
             provider_router.clone(),
             &config.providers,
             usage_tracker.clone(),
             budget_checker.clone(),
-        );
+        )
+        .with_observability(errors.clone(), traces.clone());
 
         let task_repo = TaskRepository::new(db.clone(), events.clone(), redactor.clone());
-        let recovered = task_repo.recover_interrupted_on_startup().await?;
+        let recovery_summary = task_repo
+            .recover_interrupted_on_startup_with_policy(
+                &config.observability.startup_recovery_policy,
+            )
+            .await?;
+        let recovered =
+            recovery_summary.paused_task_ids.len() + recovery_summary.auto_resume_task_ids.len();
         if recovered > 0 {
-            tracing::info!(
-                recovered_tasks = recovered,
-                "K6 startup recovery paused orphaned tasks"
+            tracing::warn!(
+                paused_tasks = recovery_summary.paused_task_ids.len(),
+                auto_resume_tasks = recovery_summary.auto_resume_task_ids.len(),
+                policy = %config.observability.startup_recovery_policy,
+                "K6 startup recovery processed orphaned tasks"
             );
         }
 
@@ -300,6 +417,24 @@ impl AppState {
         );
         let steering = ActiveTaskRegistry::new();
 
+        let multimodal = MultimodalService::new(
+            config.multimodal.clone(),
+            workspaces.clone(),
+            artifacts.clone(),
+            fallback_executor.clone(),
+            ssrf_policy.clone(),
+            redactor.clone(),
+            audit.clone(),
+            events.clone(),
+        );
+        register_category_j_tools(&tools_registry, &multimodal);
+
+        let self_learning = SelfLearningEngine::new(
+            db.clone(),
+            skills_service.clone(),
+            config_store.clone(),
+            audit.clone(),
+        );
         let runtime = AgentRuntimeEngine::new(
             agents.clone(),
             sessions.clone(),
@@ -317,15 +452,42 @@ impl AppState {
             events.clone(),
             redactor.clone(),
             config.runtime.clone(),
-        );
+        )
+        .with_multimodal(multimodal.clone())
+        .with_observability(errors.clone(), traces.clone())
+        .with_self_learning(self_learning.clone());
+
+        for tid in &recovery_summary.auto_resume_task_ids {
+            if let Err(e) = runtime
+                .resume_task(
+                    tid,
+                    &format!("cor_k6_autoresume_{}", crate::core::ids::new_id()),
+                )
+                .await
+            {
+                tracing::warn!(task_id = %tid, error = %e, "K6 auto-resume skipped safely");
+            }
+        }
 
         let orchestrator = OrchestratorService::new(
             runtime.clone(),
             audit.clone(),
-            usage_tracker,
+            usage_tracker.clone(),
             budget_checker.clone(),
         );
         register_multi_agent_tools(&tools_registry, orchestrator.downgrade());
+
+        let goals = GoalService::new(db.clone(), events.clone(), audit.clone(), runtime.clone());
+        let batches = BatchService::new(
+            db.clone(),
+            events.clone(),
+            audit.clone(),
+            runtime.clone(),
+            budget_checker.clone(),
+        );
+        let workflows =
+            WorkflowService::new(db.clone(), events.clone(), audit.clone(), runtime.clone());
+        let data_export = DataExportService::new(db.clone(), redactor.clone(), audit.clone());
 
         let automation = AutomationService::new(
             db.clone(),
@@ -336,7 +498,8 @@ impl AppState {
             audit.clone(),
             events.clone(),
             config.automation.clone(),
-        );
+        )
+        .with_workflows(workflows.clone());
         let reconciled_jobs = automation
             .start_background_workers(
                 &events,
@@ -366,11 +529,13 @@ impl AppState {
             agents: agents.clone(),
             approvals: approvals.clone(),
             rate_limiter: rate_limiter.clone(),
-        });
+        })
+        .with_multimodal(multimodal.clone());
         channels.spawn_workers(&notifications);
 
-        Ok(Arc::new(Self {
-            config,
+        let state = Arc::new(Self {
+            config: config.clone(),
+            config_store,
             started_at: Instant::now(),
             db,
             events,
@@ -385,6 +550,8 @@ impl AppState {
             history,
             memory: memory_service,
             skills: skills_service,
+            plugins,
+            import_export,
             workspaces_svc,
             checkpoints,
             patches,
@@ -396,32 +563,119 @@ impl AppState {
             browser_manager,
             mcp_manager,
             execution_logs,
+            usage_tracker,
+            budget_checker: ComputeBudgetChecker::new(runtime.tasks().db().clone()),
+            logs,
+            errors,
+            traces,
+            monitor,
             providers_registry,
             adapter_registry,
             provider_router,
             fallback_executor,
+            multimodal,
             runtime,
             orchestrator,
+            goals,
+            batches,
+            workflows,
+            self_learning,
+            data_export,
             automation,
             notifications,
             channels,
             rate_limiter,
             idempotency: IdempotencyCache::default(),
             notifications_shutdown,
-        }))
+            observability_shutdown: observability_shutdown.clone(),
+        });
+
+        spawn_observability_monitor(
+            Arc::downgrade(&state),
+            observability_shutdown,
+            &config.observability,
+        );
+
+        Ok(state)
     }
 
     pub fn router(self: &Arc<Self>) -> Router {
         api::build_router(self.clone())
     }
 
-    /// Gracefully terminate channels, notifications, automation workers, active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`, `F1`–`F7`, `H5`–`H8`).
+    /// Gracefully terminate channels, notifications, observability, automation workers, active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`, `F1`–`F7`, `H5`–`H8`, `K4`, `K8`).
     pub async fn shutdown_tools(&self) {
         self.channels.shutdown();
         self.notifications_shutdown.cancel();
+        self.observability_shutdown.cancel();
         self.automation.shutdown();
         self.mcp_manager.shutdown_all().await;
         let _ = self.browser_manager.close_all().await;
         let _ = self.process_manager.kill_all().await;
     }
+}
+
+fn spawn_observability_monitor(
+    weak_state: std::sync::Weak<AppState>,
+    cancel: tokio_util::sync::CancellationToken,
+    cfg: &crate::core::config::ObservabilityConfig,
+) {
+    let sample_secs = cfg.metrics_sample_interval_secs;
+    let health_secs = cfg.health_check_interval_secs;
+    if sample_secs == 0 && health_secs == 0 {
+        return;
+    }
+    let tick_secs = match (sample_secs, health_secs) {
+        (0, h) => h,
+        (m, 0) => m,
+        (m, h) => m.min(h),
+    }
+    .max(1);
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(tick_secs));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // Consume immediate first tick cleanly so startup does zero synchronous probing work.
+        interval.tick().await;
+        let mut elapsed_secs = 0u64;
+        loop {
+            tokio::select! {
+                _ = cancel.cancelled() => break,
+                _ = interval.tick() => {
+                    let Some(st) = weak_state.upgrade() else {
+                        break;
+                    };
+                    if st.db.read_pool().is_closed() {
+                        break;
+                    }
+                    elapsed_secs = elapsed_secs.saturating_add(tick_secs);
+                    if sample_secs > 0 && elapsed_secs % sample_secs == 0 {
+                        let _ = st
+                            .monitor
+                            .collect_metrics(
+                                &st.db,
+                                st.runtime.steering(),
+                                &st.process_manager,
+                                &st.browser_manager,
+                                &st.events,
+                            )
+                            .await;
+                    }
+                    if health_secs > 0 && elapsed_secs % health_secs == 0 {
+                        let _ = st
+                            .monitor
+                            .evaluate_health(
+                                &st.db,
+                                &st.providers_registry,
+                                &st.provider_router,
+                                &st.mcp_manager,
+                                &st.channels,
+                                &st.events,
+                                false,
+                            )
+                            .await;
+                    }
+                }
+            }
+        }
+    });
 }

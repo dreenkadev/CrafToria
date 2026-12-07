@@ -5,6 +5,7 @@ use serde_json::Value;
 use tokio::sync::{RwLock, broadcast};
 use tracing::{error, info, warn};
 
+use crate::agent::WorkflowService;
 use crate::agent::runtime::task_repo::CreateTaskRowInput;
 use crate::agent::runtime::{AgentRuntimeEngine, PlanningMode, SubmitTaskInput, TaskOrigin};
 use crate::automation::models::{
@@ -12,7 +13,7 @@ use crate::automation::models::{
     UpdateEventHookInput, ensure_json_object,
 };
 use crate::automation::repository::AutomationRepository;
-use crate::automation::scheduler::{extract_entry_workflow_step, hash_json};
+use crate::automation::scheduler::{extract_entry_step_id, extract_entry_workflow_step, hash_json};
 use crate::core::config::AutomationConfig;
 use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::{new_id, now_utc_iso};
@@ -31,6 +32,7 @@ pub struct EventHookService {
     /// Maps `event_id -> hook_depth` so multi-hop event chains across notifications/workflows/tasks
     /// cannot bypass `max_depth` even when intermediate events don't carry `hook_depth` in payload.
     causation_depths: Arc<RwLock<HashMap<String, u32>>>,
+    workflows: Option<WorkflowService>,
 }
 
 impl EventHookService {
@@ -48,7 +50,13 @@ impl EventHookService {
             events,
             config,
             causation_depths: Arc::new(RwLock::new(HashMap::new())),
+            workflows: None,
         }
+    }
+
+    pub fn with_workflows(mut self, workflows: WorkflowService) -> Self {
+        self.workflows = Some(workflows);
+        self
     }
 
     pub async fn create_hook(
@@ -442,6 +450,7 @@ impl EventHookService {
                             workflow_run_id: None,
                             causation_id: Some(envelope.event_id.clone()),
                             hook_depth: next_depth,
+                            batch_id: None,
                         },
                     )
                     .await?;
@@ -496,6 +505,7 @@ impl EventHookService {
                                 workflow_run_id: Some(wfr_id.clone()),
                                 causation_id: Some(envelope.event_id.clone()),
                                 hook_depth: next_depth,
+                                batch_id: None,
                             },
                         )
                         .await?;
@@ -516,6 +526,20 @@ impl EventHookService {
                             PlanningMode::Skip,
                             Vec::new(),
                             Some(5),
+                        )
+                        .await;
+                }
+                if let Some(ref wf_svc) = self.workflows {
+                    let entry_pair = spawned_tid
+                        .clone()
+                        .and_then(|tid| extract_entry_step_id(&def).map(|sid| (sid, tid)));
+                    let _ = wf_svc
+                        .spawn_existing_run_driver(
+                            wfr_id.clone(),
+                            def,
+                            payload_ctx,
+                            entry_pair,
+                            envelope.correlation_id.clone(),
                         )
                         .await;
                 }

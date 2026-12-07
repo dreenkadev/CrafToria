@@ -29,6 +29,7 @@ pub struct CreateTaskRowInput {
 pub struct TaskOrigin {
     pub scheduled_job_id: Option<String>,
     pub workflow_run_id: Option<String>,
+    pub batch_id: Option<String>,
     pub causation_id: Option<String>,
     pub hook_depth: u32,
 }
@@ -41,6 +42,12 @@ pub struct TaskCheckpoint {
     pub file_refs: Vec<String>,
     pub max_iterations: Option<u32>,
     pub is_subagent: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RecoveryStartupSummary {
+    pub paused_task_ids: Vec<String>,
+    pub auto_resume_task_ids: Vec<String>,
 }
 
 /// Authoritative SQLite repository for `tasks` & `task_events` (`K7`) + startup crash recovery (`K6`).
@@ -119,10 +126,10 @@ impl TaskRepository {
         let res = sqlx::query(
             r#"
             INSERT INTO tasks (
-                id, session_id, agent_id, workspace_id, goal_id, workflow_run_id,
+                id, session_id, agent_id, workspace_id, goal_id, workflow_run_id, batch_id,
                 scheduled_job_id, parent_task_id, correlation_id, causation_id, hook_depth,
                 prompt_redacted, plan_json, status, iteration_count, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CREATED', 0, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CREATED', 0, ?, ?)
             "#,
         )
         .bind(&id)
@@ -131,6 +138,7 @@ impl TaskRepository {
         .bind(&input.workspace_id)
         .bind(&input.goal_id)
         .bind(&origin.workflow_run_id)
+        .bind(&origin.batch_id)
         .bind(&origin.scheduled_job_id)
         .bind(&input.parent_task_id)
         .bind(&input.correlation_id)
@@ -660,17 +668,43 @@ impl TaskRepository {
                 TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Cancelled
             )
         {
-            let wf_status = match to_status {
-                TaskStatus::Completed => "completed",
-                TaskStatus::Failed => "failed",
-                _ => "cancelled",
+            let wf_meta: Option<(String, Option<String>)> = sqlx::query_as(
+                r#"
+                SELECT wr.trigger_source, w.definition_json
+                FROM workflow_runs wr
+                JOIN workflows w ON w.id = wr.workflow_id
+                WHERE wr.id = ?
+                "#,
+            )
+            .bind(wf_run_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+
+            let single_step_triggered = match wf_meta {
+                Some((ref trig, Some(ref def_str))) if trig != "manual" => {
+                    let step_count = serde_json::from_str::<Value>(def_str)
+                        .ok()
+                        .and_then(|v| v.get("steps").and_then(Value::as_array).map(|a| a.len()))
+                        .unwrap_or(0);
+                    step_count <= 1
+                }
+                Some((ref trig, None)) if trig != "manual" => true,
+                _ => false,
             };
-            sqlx::query("UPDATE workflow_runs SET status = ?, completed_at = ? WHERE id = ?")
-                .bind(wf_status)
-                .bind(&now)
-                .bind(wf_run_id)
-                .execute(&mut *tx)
-                .await?;
+
+            if single_step_triggered {
+                let wf_status = match to_status {
+                    TaskStatus::Completed => "completed",
+                    TaskStatus::Failed => "failed",
+                    _ => "cancelled",
+                };
+                sqlx::query("UPDATE workflow_runs SET status = ?, completed_at = ? WHERE id = ?")
+                    .bind(wf_status)
+                    .bind(&now)
+                    .bind(wf_run_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
 
         if let Some(ref job_id) = row_job_id
@@ -968,6 +1002,62 @@ impl TaskRepository {
         Ok(())
     }
 
+    pub async fn get_latest_session_task_by_statuses(
+        &self,
+        session_id: &str,
+        statuses: &[TaskStatus],
+    ) -> Result<Option<TaskRecord>> {
+        if statuses.is_empty() {
+            return Ok(None);
+        }
+        let mut qb = sqlx::QueryBuilder::new("SELECT * FROM tasks WHERE session_id = ");
+        qb.push_bind(session_id);
+        qb.push(" AND status IN (");
+        let mut sep = qb.separated(", ");
+        for st in statuses {
+            sep.push_bind(st.as_str());
+        }
+        qb.push(") ORDER BY updated_at DESC, created_at DESC LIMIT 1");
+        let row = qb.build().fetch_optional(self.db.read_pool()).await?;
+        Ok(row.map(row_to_task))
+    }
+
+    /// Wait efficiently for a spawned task to reach any terminal state (`COMPLETED`, `FAILED`,
+    /// `CANCELLED`) or return `None` if cancelled via `cancel`.
+    pub async fn wait_for_terminal(
+        &self,
+        task_id: &str,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> Result<Option<TaskRecord>> {
+        let mut rx = self.events.subscribe();
+        loop {
+            if let Some(t) = self.get_task(task_id).await?
+                && t.status.is_terminal()
+            {
+                return Ok(Some(t));
+            }
+            if cancel.is_cancelled() {
+                return Ok(None);
+            }
+            tokio::select! {
+                _ = cancel.cancelled() => return Ok(None),
+                evt = rx.recv() => {
+                    if let Ok(env) = evt
+                        && env.aggregate_id == task_id
+                        && matches!(env.event_type.as_str(), "task.completed" | "task.failed" | "task.cancelled")
+                    {
+                        if let Some(t) = self.get_task(task_id).await?
+                            && t.status.is_terminal()
+                        {
+                            return Ok(Some(t));
+                        }
+                    }
+                }
+                _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
+            }
+        }
+    }
+
     pub async fn get_task(&self, task_id: &str) -> Result<Option<TaskRecord>> {
         let row = sqlx::query(
             r#"
@@ -1085,14 +1175,28 @@ impl TaskRepository {
     /// - `AWAITING_APPROVAL` and `WAITING_FOR_INPUT` remain intact for user action.
     /// - Stale `tool_executions` stuck in `running` transition to `failed`.
     pub async fn recover_interrupted_on_startup(&self) -> Result<usize> {
+        let summary = self
+            .recover_interrupted_on_startup_with_policy("pause")
+            .await?;
+        Ok(summary.paused_task_ids.len() + summary.auto_resume_task_ids.len())
+    }
+
+    /// Startup crash recovery supporting `pause` and `auto_resume_safe` recovery policies (`FR-K6-002`).
+    pub async fn recover_interrupted_on_startup_with_policy(
+        &self,
+        policy: &str,
+    ) -> Result<RecoveryStartupSummary> {
         let rows = sqlx::query(
-            "SELECT id, status, correlation_id FROM tasks WHERE status IN ('CREATED', 'PLANNING', 'RUNNING')",
+            "SELECT id, status, correlation_id, parent_task_id, checkpoint_json FROM tasks WHERE status IN ('CREATED', 'PLANNING', 'RUNNING') ORDER BY created_at ASC",
         )
         .fetch_all(self.db.read_pool())
         .await?;
 
         let now = now_utc_iso();
-        let mut recovered_count = 0usize;
+        let auto_resume_safe = policy.trim().eq_ignore_ascii_case("auto_resume_safe");
+        let mut paused_task_ids = Vec::new();
+        let mut auto_resume_task_ids = Vec::new();
+        let mut emitted_recovery_events = Vec::new();
 
         if !rows.is_empty() {
             let mut tx = self.db.begin_write().await?;
@@ -1100,6 +1204,15 @@ impl TaskRepository {
                 let task_id: String = row.get("id");
                 let from_status: String = row.get("status");
                 let corr_id: String = row.get("correlation_id");
+                let parent_task_id: Option<String> = row.get("parent_task_id");
+                let has_checkpoint: Option<String> = row.get("checkpoint_json");
+
+                let pending_approvals: (i64,) = sqlx::query_as(
+                    "SELECT COUNT(*) FROM approvals WHERE task_id = ? AND status = 'pending'",
+                )
+                .bind(&task_id)
+                .fetch_one(&mut *tx)
+                .await?;
 
                 let next_seq: (i64,) = sqlx::query_as(
                     "SELECT COALESCE(MAX(seq_no), -1) + 1 FROM task_events WHERE task_id = ?",
@@ -1114,6 +1227,13 @@ impl TaskRepository {
                     .execute(&mut *tx)
                     .await?;
 
+                let eligible_auto_resume = auto_resume_safe
+                    && parent_task_id.is_none()
+                    && has_checkpoint
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty())
+                    && pending_approvals.0 == 0;
+
                 sqlx::query(
                     r#"
                     INSERT INTO task_events (
@@ -1126,13 +1246,40 @@ impl TaskRepository {
                 .bind(&task_id)
                 .bind(next_seq.0)
                 .bind(&from_status)
-                .bind(serde_json::json!({ "reason": "unclean_shutdown_detected" }).to_string())
+                .bind(
+                    serde_json::json!({
+                        "reason": "unclean_shutdown_detected",
+                        "policy": if eligible_auto_resume { "auto_resume_safe" } else { "pause" },
+                    })
+                    .to_string(),
+                )
                 .bind(&corr_id)
                 .bind(&now)
                 .execute(&mut *tx)
                 .await?;
 
-                recovered_count += 1;
+                let rec_evt = EventEnvelope::new(
+                    "system.task_recovered",
+                    "observability",
+                    SourceDomain::Infra,
+                    task_id.clone(),
+                    corr_id.clone(),
+                    None,
+                    serde_json::json!({
+                        "task_id": task_id,
+                        "from_status": from_status,
+                        "to_status": "PAUSED",
+                        "auto_resume_queued": eligible_auto_resume,
+                    }),
+                );
+                insert_outbox_event(&mut tx, &rec_evt).await?;
+                emitted_recovery_events.push(rec_evt);
+
+                if eligible_auto_resume {
+                    auto_resume_task_ids.push(task_id);
+                } else {
+                    paused_task_ids.push(task_id);
+                }
             }
 
             sqlx::query(
@@ -1149,6 +1296,10 @@ impl TaskRepository {
             .await?;
 
             tx.commit().await?;
+        }
+
+        for evt in emitted_recovery_events {
+            self.events.publish(evt);
         }
 
         // Reconcile `subagent_runs` on K6 startup crash recovery (`E9` orphaned child check),
@@ -1198,7 +1349,10 @@ impl TaskRepository {
             tx.commit().await?;
         }
 
-        Ok(recovered_count)
+        Ok(RecoveryStartupSummary {
+            paused_task_ids,
+            auto_resume_task_ids,
+        })
     }
 }
 

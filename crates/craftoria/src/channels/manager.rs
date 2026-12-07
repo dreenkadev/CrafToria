@@ -13,12 +13,15 @@ use crate::agent::runtime::{
 };
 use crate::agent::session::{CreateSessionInput, SessionService};
 use crate::api::rate_limit::GatewayRateLimiter;
-use crate::channels::adapter::{ChannelAdapter, allowlist_matches, validate_channel_url_syntax};
+use crate::channels::adapter::{
+    ChannelAdapter, allowlist_matches, build_guarded_channel_client, send_channel_http_with_retry,
+    validate_channel_url_syntax,
+};
 use crate::channels::discord::DiscordAdapter;
 use crate::channels::models::{
     ChannelConfig, ChannelConnectionRecord, ChannelDeliveryReceipt, ChannelHealthReport,
-    ChannelMode, ChannelType, CreateChannelInput, InboundChannelMessage, OutboundChannelMessage,
-    UpdateChannelInput, WebhookIngressContext, WebhookVerificationOutcome,
+    ChannelInboundMedia, ChannelMode, ChannelType, CreateChannelInput, InboundChannelMessage,
+    OutboundChannelMessage, UpdateChannelInput, WebhookIngressContext, WebhookVerificationOutcome,
 };
 use crate::channels::notifications::{ChannelNotificationAlert, NotificationService};
 use crate::channels::telegram::TelegramAdapter;
@@ -30,7 +33,7 @@ use crate::core::types::{MessageRole, SourceDomain, TaskStatus};
 use crate::events::{EventBus, EventEnvelope};
 use crate::security::approvals::{ApprovalDecision, ApprovalService};
 use crate::security::audit::{AuditEntry, AuditLogger};
-use crate::security::prompt_guard::contains_suspicious_override;
+use crate::security::prompt_guard::{contains_suspicious_override, wrap_untrusted_content};
 use crate::security::redaction::{SecretRedactor, SecretStore, register_env_ref_secret};
 use crate::storage::{Database, insert_outbox_event};
 
@@ -49,6 +52,7 @@ pub struct ChannelManager {
     agents: AgentRepository,
     approvals: ApprovalService,
     rate_limiter: GatewayRateLimiter,
+    multimodal: Option<crate::multimodal::MultimodalService>,
     shutdown: CancellationToken,
     reconcile_notify: Arc<Notify>,
     worker_tokens: Arc<Mutex<HashMap<String, CancellationToken>>>,
@@ -83,10 +87,16 @@ impl ChannelManager {
             agents: deps.agents,
             approvals: deps.approvals,
             rate_limiter: deps.rate_limiter,
+            multimodal: None,
             shutdown: CancellationToken::new(),
             reconcile_notify: Arc::new(Notify::new()),
             worker_tokens: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    pub fn with_multimodal(mut self, multimodal: crate::multimodal::MultimodalService) -> Self {
+        self.multimodal = Some(multimodal);
+        self
     }
 
     pub fn shutdown(&self) {
@@ -821,15 +831,13 @@ impl ChannelManager {
                 .await;
         }
 
-        // If bound session has a task waiting for clarification (`M3`), resume it directly!
-        if let Some(active) = self
+        // If bound session has a task waiting for clarification (`M3`), resume it directly (live or post-restart)!
+        let waiting_db = self
             .runtime
-            .steering()
-            .get_active_for_session(&session_id)
-            .await
-            && let Ok(Some(t)) = self.runtime.tasks().get_task(&active.task_id).await
-            && t.status == TaskStatus::WaitingForInput
-        {
+            .tasks()
+            .get_latest_session_task_by_statuses(&session_id, &[TaskStatus::WaitingForInput])
+            .await?;
+        if let Some(waiting_task) = waiting_db {
             self.runtime
                 .steer_session(
                     &session_id,
@@ -838,15 +846,102 @@ impl ChannelManager {
                     correlation_id,
                 )
                 .await?;
-            return Ok(InboundDispatch::Accepted(Some(t.id)));
+            return Ok(InboundDispatch::Accepted(Some(waiting_task.id)));
         }
 
-        // Submit turn into unified `A9`/`A10`/`A1` runtime.
+        // Process any inbound channel audio/image attachments (`J1`, `J4`, `J5`) via MultimodalService.
+        let mut combined_text = trimmed.to_string();
+        let mut forwarded_media: Vec<crate::providers::MediaAttachment> = Vec::new();
+        if !msg.media_attachments.is_empty() {
+            let mm =
+                self.multimodal
+                    .as_ref()
+                    .ok_or_else(|| CraftoriaError::ProviderUnavailable {
+                        code: "MULTIMODAL_UNAVAILABLE",
+                        message: "multimodal service is not initialized for channel audio/media"
+                            .into(),
+                        retryable: false,
+                    })?;
+            for item in &msg.media_attachments {
+                let src = match self.resolve_channel_media_source(conn, item).await {
+                    Ok(s) => s,
+                    Err(e) => {
+                        let _ = self
+                            .deliver_to_connection(
+                                conn,
+                                &OutboundChannelMessage {
+                                    external_chat_id: msg.external_chat_id.clone(),
+                                    text: format!(
+                                        "Could not download attachment: {}",
+                                        e.client_message()
+                                    ),
+                                    reply_to_message_id: Some(msg.external_message_id.clone()),
+                                },
+                            )
+                            .await;
+                        return Err(e);
+                    }
+                };
+                if item.media_type == "audio" {
+                    let stt_res = mm
+                        .transcribe_audio(crate::multimodal::TranscribeAudioInput {
+                            source: src,
+                            language: None,
+                            prompt: None,
+                            explicit_model_id: None,
+                            task_id: None,
+                            session_id: Some(session_id.clone()),
+                            agent_id: None,
+                            workspace_id: None,
+                            untrusted: true,
+                            correlation_id: correlation_id.to_string(),
+                        })
+                        .await;
+                    match stt_res {
+                        Ok(out) => {
+                            if !combined_text.is_empty() {
+                                combined_text.push('\n');
+                            }
+                            combined_text.push_str(&format!(
+                                "[Audio Transcript]\n{}",
+                                out.untrusted_wrapped_text
+                            ));
+                        }
+                        Err(e) => {
+                            let _ = self
+                                .deliver_to_connection(
+                                    conn,
+                                    &OutboundChannelMessage {
+                                        external_chat_id: msg.external_chat_id.clone(),
+                                        text: format!(
+                                            "Audio transcription failed: {}",
+                                            e.client_message()
+                                        ),
+                                        reply_to_message_id: Some(msg.external_message_id.clone()),
+                                    },
+                                )
+                                .await;
+                            return Err(e);
+                        }
+                    }
+                } else if item.media_type == "image" {
+                    let prepared = mm.prepare_image(src).await?;
+                    forwarded_media.push(prepared.attachment);
+                }
+            }
+        }
+
+        // Submit turn into unified `A9`/`A10`/`A1` runtime, tagging external payload as untrusted (`I10`).
+        let wrapped_text = wrap_untrusted_content(
+            "channel",
+            &format!("{}:{}", conn.channel_type.as_str(), msg.sender_id),
+            &combined_text,
+        );
         let clean_prompt = format!(
-            "[Channel: {} | Sender: {}] {}",
+            "[Channel: {} | Sender: {}]\n{}",
             conn.channel_type.as_str(),
             msg.sender_id,
-            trimmed
+            wrapped_text
         );
         let (_msg_id, task) = self
             .runtime
@@ -854,7 +949,7 @@ impl ChannelManager {
                 session_id: session_id.clone(),
                 content: clean_prompt,
                 file_refs: Vec::new(),
-                attachments: Vec::new(),
+                attachments: forwarded_media,
                 explicit_model_id: None,
                 planning_mode: PlanningMode::Auto,
                 correlation_id: correlation_id.to_string(),
@@ -1528,6 +1623,168 @@ impl ChannelManager {
     async fn verify_session_exists(&self, session_id: &str) -> Result<()> {
         let _ = self.sessions.get(session_id).await?;
         Ok(())
+    }
+
+    async fn resolve_channel_media_source(
+        &self,
+        conn: &ChannelConnectionRecord,
+        item: &ChannelInboundMedia,
+    ) -> Result<crate::multimodal::MediaSource> {
+        if !item.data_or_url.trim().is_empty() {
+            return Ok(crate::multimodal::MediaSource::Inline {
+                data_or_url: item.data_or_url.clone(),
+                mime_type: item.mime_type.clone(),
+                filename: item.filename.clone(),
+                duration_secs: item.duration_secs,
+            });
+        }
+
+        let sec_id =
+            conn.secret_ref_id
+                .as_deref()
+                .ok_or_else(|| CraftoriaError::ProviderUnavailable {
+                    code: "CHANNEL_SECRET_MISSING",
+                    message: "channel bot token is required to fetch media attachment".into(),
+                    retryable: false,
+                })?;
+        let bot_token = self.secrets.resolve_secret(sec_id).await?;
+        let timeout = Duration::from_secs(self.config.http_timeout_secs);
+
+        if let Some(tg_file_id) = &item.telegram_file_id {
+            let base = conn
+                .config
+                .api_base_url
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&self.config.telegram_api_base_url)
+                .trim_end_matches('/');
+            let client =
+                build_guarded_channel_client(base, self.config.allow_private_endpoints, timeout)
+                    .await?;
+            let meta_url = format!("{base}/bot{bot_token}/getFile?file_id={tg_file_id}");
+            let (st, meta_body) = send_channel_http_with_retry(
+                &client,
+                reqwest::Method::GET,
+                &meta_url,
+                None,
+                None,
+                &self.redactor,
+            )
+            .await?;
+            if !(200..300).contains(&st) {
+                return Err(CraftoriaError::bad_request(
+                    "CHANNEL_MEDIA_FETCH_FAILED",
+                    format!("telegram getFile returned HTTP {st}"),
+                ));
+            }
+            let parsed: serde_json::Value = serde_json::from_str(&meta_body).unwrap_or_default();
+            let file_path = parsed
+                .get("result")
+                .and_then(|r| r.get("file_path"))
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| {
+                    CraftoriaError::bad_request(
+                        "CHANNEL_MEDIA_FETCH_FAILED",
+                        "telegram getFile response missing file_path",
+                    )
+                })?;
+            let dl_url = format!(
+                "{base}/file/bot{bot_token}/{}",
+                file_path.trim_start_matches('/')
+            );
+            let dl_resp = client.get(&dl_url).send().await.map_err(|e| {
+                CraftoriaError::ProviderUnavailable {
+                    code: "CHANNEL_MEDIA_FETCH_FAILED",
+                    message: format!("failed fetching telegram file: {e}"),
+                    retryable: true,
+                }
+            })?;
+            let bytes = dl_resp
+                .bytes()
+                .await
+                .map_err(|e| CraftoriaError::ProviderUnavailable {
+                    code: "CHANNEL_MEDIA_FETCH_FAILED",
+                    message: format!("failed reading telegram file bytes: {e}"),
+                    retryable: true,
+                })?;
+            return Ok(crate::multimodal::MediaSource::RawBytes {
+                bytes: bytes.to_vec(),
+                mime_type: item.mime_type.clone(),
+                filename: item
+                    .filename
+                    .clone()
+                    .or_else(|| Some(file_path.to_string())),
+                duration_secs: item.duration_secs,
+            });
+        }
+
+        if let Some(wa_media_id) = &item.whatsapp_media_id {
+            let base = conn
+                .config
+                .api_base_url
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&self.config.whatsapp_api_base_url)
+                .trim_end_matches('/');
+            let client =
+                build_guarded_channel_client(base, self.config.allow_private_endpoints, timeout)
+                    .await?;
+            let meta_url = format!("{base}/{wa_media_id}");
+            let (st, meta_body) = send_channel_http_with_retry(
+                &client,
+                reqwest::Method::GET,
+                &meta_url,
+                Some(("Bearer", &bot_token)),
+                None,
+                &self.redactor,
+            )
+            .await?;
+            if !(200..300).contains(&st) {
+                return Err(CraftoriaError::bad_request(
+                    "CHANNEL_MEDIA_FETCH_FAILED",
+                    format!("whatsapp media lookup returned HTTP {st}"),
+                ));
+            }
+            let parsed: serde_json::Value = serde_json::from_str(&meta_body).unwrap_or_default();
+            let dl_url = parsed.get("url").and_then(|v| v.as_str()).ok_or_else(|| {
+                CraftoriaError::bad_request(
+                    "CHANNEL_MEDIA_FETCH_FAILED",
+                    "whatsapp media metadata missing download url",
+                )
+            })?;
+            let dl_client =
+                build_guarded_channel_client(dl_url, self.config.allow_private_endpoints, timeout)
+                    .await?;
+            let dl_resp = dl_client
+                .get(dl_url)
+                .bearer_auth(&bot_token)
+                .send()
+                .await
+                .map_err(|e| CraftoriaError::ProviderUnavailable {
+                    code: "CHANNEL_MEDIA_FETCH_FAILED",
+                    message: format!("failed fetching whatsapp media bytes: {e}"),
+                    retryable: true,
+                })?;
+            let bytes = dl_resp
+                .bytes()
+                .await
+                .map_err(|e| CraftoriaError::ProviderUnavailable {
+                    code: "CHANNEL_MEDIA_FETCH_FAILED",
+                    message: format!("failed reading whatsapp media bytes: {e}"),
+                    retryable: true,
+                })?;
+            return Ok(crate::multimodal::MediaSource::RawBytes {
+                bytes: bytes.to_vec(),
+                mime_type: item.mime_type.clone(),
+                filename: item.filename.clone(),
+                duration_secs: item.duration_secs,
+            });
+        }
+
+        Err(CraftoriaError::bad_request(
+            "INVALID_ATTACHMENT",
+            "channel media attachment missing data_or_url or media identifier",
+        ))
     }
 
     async fn verify_agent_exists(&self, agent_id: &str) -> Result<()> {

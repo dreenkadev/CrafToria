@@ -3,19 +3,29 @@ pub mod approvals;
 pub mod artifacts;
 pub mod auth;
 pub mod automation;
+pub mod backups;
+pub mod batches;
 pub mod channels;
+pub mod data_exports;
 pub mod extractors;
+pub mod goals;
 pub mod health;
 pub mod memory;
+pub mod multimodal;
 pub mod notifications;
+pub mod observability;
 pub mod openai_compat;
+pub mod plugins;
 pub mod providers;
 pub mod rate_limit;
+pub mod secrets;
 pub mod sessions;
 pub mod skills;
+pub mod system;
 pub mod tasks;
 pub mod tools;
 pub mod web_static;
+pub mod workflows;
 pub mod workspaces;
 pub mod ws;
 
@@ -27,14 +37,16 @@ use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE};
 use axum::http::{HeaderName, HeaderValue, Method, Request, Response, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::IntoResponse;
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
+use tracing::{Instrument, info_span};
 
 use crate::AppState;
 use crate::api::extractors::{AuthUser, RequestContext, api_err, client_key_from_headers};
 use crate::core::error::CraftoriaError;
 use crate::security::CallerContext;
+use crate::security::audit::AuditEntry;
 
 pub use memory::{
     ApiEnvelope, ApiErrorEnvelope, CreateMemoryRequest, MemoryMeta, MemoryResponseDto,
@@ -61,6 +73,11 @@ async fn forward_memory_route(
         }
     };
 
+    let user_id = principal.user_id.clone();
+    let req_path = parts.uri.path().to_string();
+    let req_method = parts.method.to_string();
+    let corr_id = ctx.correlation_id.clone();
+
     let caller = CallerContext::owner(principal.user_id, principal.scopes)
         .with_request_id(ctx.request_id)
         .with_correlation_id(ctx.correlation_id);
@@ -70,6 +87,20 @@ async fn forward_memory_route(
     let inner_resp = MemoryRouter::new(state.memory.clone())
         .handle_request(inner_req)
         .await;
+    if inner_resp.status() == StatusCode::FORBIDDEN {
+        let _ = state
+            .audit
+            .record(AuditEntry {
+                actor_type: "user".to_string(),
+                actor_id: Some(user_id),
+                action: "api.scope_denied".to_string(),
+                target_resource: format!("{req_method}:{req_path}"),
+                outcome: "deny".to_string(),
+                metadata: serde_json::json!({ "subsystem": "memory" }),
+                correlation_id: Some(corr_id),
+            })
+            .await;
+    }
     let (resp_parts, resp_body) = inner_resp.into_parts();
     Response::from_parts(resp_parts, axum::body::Body::from(resp_body))
 }
@@ -109,9 +140,18 @@ pub fn build_router(state: Arc<AppState>) -> Router {
     };
 
     Router::new()
-        // Health & System (`K8`)
+        // Health & System (`K8`, `L5`, `L6`, `L7`)
         .route("/health", get(health::health_liveness))
         .route("/api/v1/system/status", get(health::system_status))
+        .route(
+            "/api/v1/system/config",
+            get(system::get_system_config).patch(system::patch_system_config),
+        )
+        .route("/api/v1/export", post(system::export_bundle))
+        .route("/api/v1/import", post(system::import_bundle))
+        .route("/api/v1/sdk/contracts", get(system::get_sdk_contracts))
+        .route("/api/health/details", get(health::system_status))
+        .route("/api/v1/health/details", get(health::system_status))
         // Authentication & Device Management (`H10`, `I8`, Group U)
         .route("/api/v1/auth/status", get(auth::auth_status))
         .route("/api/v1/auth/login", post(auth::login))
@@ -241,12 +281,68 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(skills::list_skills).post(skills::create_skill),
         )
         .route(
+            "/api/v1/skills/learning-patterns",
+            get(skills::list_learning_patterns),
+        )
+        .route(
             "/api/v1/skills/{id}",
             get(skills::get_skill)
                 .patch(skills::update_skill)
                 .delete(skills::delete_skill),
         )
         .route("/api/v1/skills/{id}/validate", post(skills::validate_skill))
+        // Category M: Goals, Batches, Workflows, Data Exports & Backups (`M2`, `M5`, `M6`, `M8`, `M9`)
+        .route(
+            "/api/v1/goals",
+            get(goals::list_goals).post(goals::create_goal),
+        )
+        .route(
+            "/api/v1/goals/{id}",
+            get(goals::get_goal)
+                .patch(goals::update_goal)
+                .delete(goals::delete_goal),
+        )
+        .route("/api/v1/goals/{id}/decompose", post(goals::decompose_goal))
+        .route(
+            "/api/v1/batches",
+            get(batches::list_batches).post(batches::create_batch),
+        )
+        .route("/api/v1/batches/{id}", get(batches::get_batch))
+        .route("/api/v1/batches/{id}/cancel", post(batches::cancel_batch))
+        .route("/api/v1/batches/{id}/resume", post(batches::resume_batch))
+        .route(
+            "/api/v1/workflows",
+            get(workflows::list_workflows).post(workflows::create_workflow),
+        )
+        .route(
+            "/api/v1/workflows/{id}",
+            get(workflows::get_workflow).patch(workflows::update_workflow),
+        )
+        .route(
+            "/api/v1/workflows/{id}/execute",
+            post(workflows::execute_workflow),
+        )
+        .route("/api/v1/workflow-runs", get(workflows::list_workflow_runs))
+        .route(
+            "/api/v1/workflow-runs/{id}",
+            get(workflows::get_workflow_run),
+        )
+        .route(
+            "/api/v1/workflow-runs/{id}/cancel",
+            post(workflows::cancel_workflow_run),
+        )
+        .route(
+            "/api/v1/data-exports",
+            get(data_exports::download_data_export).post(data_exports::create_data_export),
+        )
+        .route(
+            "/api/v1/backups",
+            get(backups::list_backups).post(backups::create_backup),
+        )
+        .route(
+            "/api/v1/backups/{id}/restore",
+            post(backups::restore_backup),
+        )
         // Providers & Models (`A6`, `A7`, `L2`)
         .route(
             "/api/v1/providers",
@@ -267,6 +363,33 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(tools::list_tools).post(tools::register_tool),
         )
         .route("/api/v1/tools/{id}", patch(tools::update_tool))
+        // Plugins (`L1`)
+        .route(
+            "/api/v1/plugins",
+            get(plugins::list_plugins).post(plugins::install_plugin),
+        )
+        .route(
+            "/api/v1/plugins/{id}",
+            get(plugins::get_plugin)
+                .patch(plugins::update_plugin)
+                .delete(plugins::delete_plugin),
+        )
+        .route(
+            "/api/v1/plugins/{id}/validate",
+            post(plugins::validate_plugin),
+        )
+        .route(
+            "/api/v1/plugins/{id}/approve",
+            post(plugins::approve_plugin),
+        )
+        .route(
+            "/api/v1/plugins/{id}/activate",
+            post(plugins::activate_plugin),
+        )
+        .route(
+            "/api/v1/plugins/{id}/deactivate",
+            post(plugins::deactivate_plugin),
+        )
         .route(
             "/api/v1/mcp-servers",
             get(tools::list_mcp_servers).post(tools::create_mcp_server),
@@ -275,7 +398,17 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/processes", get(tools::list_processes))
         .route("/api/v1/processes/{id}/kill", post(tools::kill_process))
         .route("/api/v1/tool-executions", get(tools::list_tool_executions))
-        // Approvals, Permission Profiles & Audit (`I1`–`I3`, `I7`)
+        // Observability, Tracing, Logs, Errors, Usage & Metrics (`K1`–`K5`, `K9`, Group O)
+        .route("/api/v1/usage", get(observability::get_usage))
+        .route("/api/v1/metrics", get(observability::get_metrics))
+        .route("/api/v1/logs", get(observability::list_logs))
+        .route("/api/v1/errors", get(observability::list_errors))
+        .route("/api/v1/traces", get(observability::list_traces))
+        .route(
+            "/api/v1/tasks/{id}/trace",
+            get(observability::get_task_trace),
+        )
+        // Approvals, Permission Profiles, Secrets & Audit (`I1`–`I4`, `I7`)
         .route("/api/v1/approvals", get(approvals::list_approvals))
         .route(
             "/api/v1/approvals/{id}/decide",
@@ -285,6 +418,17 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/api/v1/permission-profiles",
             get(approvals::list_permission_profiles).post(approvals::create_permission_profile),
         )
+        .route(
+            "/api/v1/permission-profiles/{id}",
+            get(approvals::get_permission_profile)
+                .patch(approvals::update_permission_profile)
+                .delete(approvals::delete_permission_profile),
+        )
+        .route(
+            "/api/v1/secrets",
+            get(secrets::list_secrets).post(secrets::upsert_secret),
+        )
+        .route("/api/v1/secrets/{id}", delete(secrets::delete_secret))
         .route("/api/v1/audit-logs", get(approvals::list_audit_logs))
         // Automation, Scheduling, Event Hooks & Webhooks (`F1`–`F9`, Groups J, P, U)
         .route(
@@ -378,6 +522,27 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/api/v1/artifacts/{id}/download",
             get(artifacts::download_artifact),
         )
+        // Multimodal Media Endpoints (`J1`–`J7`)
+        .route(
+            "/api/v1/media/vision/analyze",
+            post(multimodal::analyze_vision),
+        )
+        .route(
+            "/api/v1/media/images/generate",
+            post(multimodal::generate_image),
+        )
+        .route(
+            "/api/v1/media/audio/transcribe",
+            post(multimodal::transcribe_audio),
+        )
+        .route(
+            "/api/v1/media/audio/speech",
+            post(multimodal::synthesize_speech),
+        )
+        .route(
+            "/api/v1/media/documents/extract",
+            post(multimodal::extract_document),
+        )
         // WebSocket Gateway (`H4`, `A8`)
         .route("/api/v1/ws", get(ws::ws_upgrade))
         // OpenAI-Compatible API (`L3`, `A8`)
@@ -400,10 +565,34 @@ pub fn build_router(state: Arc<AppState>) -> Router {
 
 async fn gateway_security_and_rate_limit(
     State(state): State<Arc<AppState>>,
-    req: axum::extract::Request,
+    mut req: axum::extract::Request,
     next: Next,
 ) -> Response<axum::body::Body> {
     let path = req.uri().path().to_string();
+    let method_str = req.method().to_string();
+    let req_id = req
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("req_{}", crate::core::ids::new_id()));
+    let corr_id = req
+        .headers()
+        .get("x-correlation-id")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("cor_{}", crate::core::ids::new_id()));
+    if let Ok(hv) = HeaderValue::from_str(&req_id) {
+        req.headers_mut()
+            .insert(HeaderName::from_static("x-request-id"), hv);
+    }
+    if let Ok(hv) = HeaderValue::from_str(&corr_id) {
+        req.headers_mut()
+            .insert(HeaderName::from_static("x-correlation-id"), hv);
+    }
+
     let is_api_surface =
         (path.starts_with("/api/") && path != "/api/v1/ws") || path.starts_with("/v1/");
 
@@ -418,25 +607,36 @@ async fn gateway_security_and_rate_limit(
             )
             .await;
         if !allowed {
-            let req_id = req
-                .headers()
-                .get("x-request-id")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("req_rate_limited");
             let mut resp = api_err(
                 &state,
                 CraftoriaError::RateLimited("API gateway rate limit exceeded".into()),
-                req_id,
+                &req_id,
             );
             if let Ok(hv) = HeaderValue::from_str(&wait_secs.to_string()) {
                 resp.headers_mut().insert("retry-after", hv);
+            }
+            if let Ok(hv) = HeaderValue::from_str(&corr_id) {
+                resp.headers_mut().insert("x-correlation-id", hv);
             }
             return resp;
         }
     }
 
-    let mut resp = next.run(req).await;
+    let http_span = info_span!(
+        "http.request",
+        method = %method_str,
+        path = %path,
+        request_id = %req_id,
+        correlation_id = %corr_id,
+    );
+    let mut resp = next.run(req).instrument(http_span).await;
     let headers = resp.headers_mut();
+    if let Ok(hv) = HeaderValue::from_str(&req_id) {
+        headers.insert(HeaderName::from_static("x-request-id"), hv);
+    }
+    if let Ok(hv) = HeaderValue::from_str(&corr_id) {
+        headers.insert(HeaderName::from_static("x-correlation-id"), hv);
+    }
     headers.insert(
         "x-content-type-options",
         HeaderValue::from_static("nosniff"),

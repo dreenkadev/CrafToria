@@ -11,6 +11,7 @@ use crate::api::extractors::{
     require_scope, user_agent_from_headers,
 };
 use crate::core::error::CraftoriaError;
+use crate::security::audit::AuditEntry;
 use crate::security::{IssueDeviceInput, LoginInput};
 
 #[derive(Deserialize)]
@@ -249,6 +250,31 @@ pub async fn create_device(
     if let Err(resp) = require_scope(&state, &user, "devices:write", "devices", &ctx).await {
         return resp;
     }
+    if !user.allows_requested_scopes(&body.scopes) {
+        let _ = state
+            .audit
+            .record(AuditEntry {
+                actor_type: "user".to_string(),
+                actor_id: Some(user.user_id.clone()),
+                action: "api.scope_escalation_denied".to_string(),
+                target_resource: "devices".to_string(),
+                outcome: "deny".to_string(),
+                metadata: serde_json::json!({
+                    "requested_scopes": body.scopes,
+                    "caller_scopes": user.scopes,
+                }),
+                correlation_id: Some(ctx.correlation_id.clone()),
+            })
+            .await;
+        return api_err(
+            &state,
+            CraftoriaError::forbidden(
+                "INSUFFICIENT_SCOPE",
+                "cannot issue device token with scopes broader than caller privileges",
+            ),
+            &ctx.request_id,
+        );
+    }
     let ua = user_agent_from_headers(&headers);
     match state
         .auth
@@ -294,6 +320,31 @@ pub async fn create_pairing_code(
     if let Err(resp) = require_scope(&state, &user, "devices:write", "devices:pairing", &ctx).await
     {
         return resp;
+    }
+    if !user.allows_requested_scopes(&body.scopes) {
+        let _ = state
+            .audit
+            .record(AuditEntry {
+                actor_type: "user".to_string(),
+                actor_id: Some(user.user_id.clone()),
+                action: "api.scope_escalation_denied".to_string(),
+                target_resource: "devices:pairing".to_string(),
+                outcome: "deny".to_string(),
+                metadata: serde_json::json!({
+                    "requested_scopes": body.scopes,
+                    "caller_scopes": user.scopes,
+                }),
+                correlation_id: Some(ctx.correlation_id.clone()),
+            })
+            .await;
+        return api_err(
+            &state,
+            CraftoriaError::forbidden(
+                "INSUFFICIENT_SCOPE",
+                "cannot issue pairing code with scopes broader than caller privileges",
+            ),
+            &ctx.request_id,
+        );
     }
     match state
         .auth

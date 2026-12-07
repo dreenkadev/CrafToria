@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
-use crate::core::error::Result;
+use crate::core::error::{CraftoriaError, Result};
 use crate::core::types::{DefaultRiskPolicy, RiskTier};
 use crate::storage::Database;
 
@@ -59,6 +59,10 @@ impl PermissionEvaluator {
             // Fail closed on corrupted profile JSON.
             return Ok(None);
         };
+        if validate_permission_rules(&rules).is_err() {
+            // Fail closed on corrupted/invalid pattern syntax (`I1`, `I2`).
+            return Ok(None);
+        }
 
         let policy_str: String = row.get("default_risk_policy");
         let Some(default_risk_policy) = DefaultRiskPolicy::from_db(&policy_str) else {
@@ -190,14 +194,81 @@ fn matches_any_pattern(patterns: &[String], tool_name: &str) -> bool {
     patterns.iter().any(|p| pattern_matches(p, tool_name))
 }
 
+/// Validate `allow`/`deny` tool patterns (`FR-I2-002`): reject empty strings,
+/// whitespace, control chars, `**`, or unsupported characters so policy typos fail early.
+pub fn validate_permission_rules(rules: &PermissionRules) -> Result<()> {
+    for (bucket, list) in [("allow", &rules.allow), ("deny", &rules.deny)] {
+        if list.len() > 512 {
+            return Err(CraftoriaError::validation(
+                "INVALID_RULES_JSON",
+                format!("{bucket} list exceeds 512 patterns"),
+            ));
+        }
+        for pat in list {
+            if pat.is_empty() || pat != pat.trim() || pat.len() > 128 {
+                return Err(CraftoriaError::validation(
+                    "INVALID_RULES_JSON",
+                    format!("invalid {bucket} rule pattern '{pat}'"),
+                ));
+            }
+            if pat.contains("**") || pat.matches('*').count() > 4 {
+                return Err(CraftoriaError::validation(
+                    "INVALID_RULES_JSON",
+                    format!("unsupported wildcard pattern '{pat}' in {bucket} rules"),
+                ));
+            }
+            if !pat
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':' | '*'))
+            {
+                return Err(CraftoriaError::validation(
+                    "INVALID_RULES_JSON",
+                    format!("invalid character in {bucket} rule pattern '{pat}'"),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn pattern_matches(pattern: &str, tool_name: &str) -> bool {
     if pattern == "*" || pattern == tool_name {
         return true;
     }
-    if let Some(prefix) = pattern.strip_suffix('*') {
+    if !pattern.contains('*') {
+        return false;
+    }
+    if let Some(prefix) = pattern.strip_suffix('*')
+        && !prefix.contains('*')
+    {
         return tool_name.starts_with(prefix);
     }
-    false
+    glob_matches(pattern.as_bytes(), tool_name.as_bytes())
+}
+
+fn glob_matches(pat: &[u8], text: &[u8]) -> bool {
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star_p, mut match_t) = (None, 0usize);
+    while ti < text.len() {
+        if pi < pat.len() && pat[pi] == text[ti] {
+            pi += 1;
+            ti += 1;
+        } else if pi < pat.len() && pat[pi] == b'*' {
+            star_p = Some(pi);
+            match_t = ti;
+            pi += 1;
+        } else if let Some(sp) = star_p {
+            pi = sp + 1;
+            match_t += 1;
+            ti = match_t;
+        } else {
+            return false;
+        }
+    }
+    while pi < pat.len() && pat[pi] == b'*' {
+        pi += 1;
+    }
+    pi == pat.len()
 }
 
 pub(crate) fn risk_policy_permissiveness_rank(policy: DefaultRiskPolicy) -> u8 {

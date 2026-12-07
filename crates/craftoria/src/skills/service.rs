@@ -115,6 +115,10 @@ impl SkillService {
         &self.validator
     }
 
+    pub fn db(&self) -> &Database {
+        &self.db
+    }
+
     pub fn skills_root(&self) -> &Path {
         &self.skills_root
     }

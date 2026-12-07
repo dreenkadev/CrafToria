@@ -51,4 +51,8 @@ impl EventBus {
     pub fn subscribe_stream(&self) -> broadcast::Receiver<StreamFrame> {
         self.stream_tx.subscribe()
     }
+
+    pub fn subscriber_count(&self) -> usize {
+        self.domain_tx.receiver_count()
+    }
 }

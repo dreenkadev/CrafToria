@@ -7,6 +7,7 @@ pub mod filesystem;
 pub mod git;
 pub mod logs;
 pub mod mcp;
+pub mod multimodal;
 pub mod patch;
 pub mod process;
 pub mod registry;
@@ -37,6 +38,10 @@ pub use logs::{
 };
 pub use mcp::{
     CreateMcpServerInput, McpManager, McpServerRecord, McpSyncSummary, UpdateMcpServerInput,
+};
+pub use multimodal::{
+    AnalyzeImageTool, GenerateImageTool, ProcessDocumentTool, TextToSpeechTool,
+    TranscribeAudioTool, register_category_j_tools,
 };
 pub use patch::PatchFileTool;
 pub use process::{

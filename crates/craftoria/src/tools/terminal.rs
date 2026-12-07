@@ -271,6 +271,15 @@ impl ToolHandler for TerminalTool {
             )
             .await?;
 
+        if res.signal == Some(24) {
+            return Err(CraftoriaError::forbidden(
+                "SANDBOX_RESOURCE_LIMIT_EXCEEDED",
+                format!(
+                    "terminal command exceeded CPU limit (SIGXCPU, process_id={})",
+                    res.process_id
+                ),
+            ));
+        }
         if res.timed_out {
             return Err(CraftoriaError::ProviderTimeout(format!(
                 "terminal command timed out after {timeout_secs}s (process_id={})",

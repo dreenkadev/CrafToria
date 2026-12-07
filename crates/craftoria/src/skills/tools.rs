@@ -20,7 +20,10 @@ pub fn register_skill_tools(registry: &ToolRegistry, skills: SkillService) {
     registry.register_handler(Arc::new(SkillUnloadTool {
         skills: skills.clone(),
     }));
-    registry.register_handler(Arc::new(SkillReadResourceTool { skills }));
+    registry.register_handler(Arc::new(SkillReadResourceTool {
+        skills: skills.clone(),
+    }));
+    registry.register_handler(Arc::new(ProposeSkillTool { skills }));
 }
 
 struct SkillDiscoverTool {
@@ -228,6 +231,78 @@ impl ToolHandler for SkillReadResourceTool {
 
         Ok(ToolHandlerOutput::text(
             serde_json::to_string_pretty(&resource).unwrap_or_else(|_| "{}".to_string()),
+        ))
+    }
+}
+
+struct ProposeSkillTool {
+    skills: SkillService,
+}
+
+#[derive(Deserialize)]
+struct ProposeSkillArgs {
+    content_markdown: String,
+    #[serde(default)]
+    description: Option<String>,
+}
+
+#[async_trait]
+impl ToolHandler for ProposeSkillTool {
+    fn name(&self) -> &str {
+        "propose_skill"
+    }
+
+    fn is_builtin(&self) -> bool {
+        true
+    }
+
+    async fn execute(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
+        let parsed: ProposeSkillArgs = serde_json::from_value(args)
+            .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
+
+        // Respect M1 opt-out setting (`m1.self_learning_enabled`).
+        let setting: Option<(String,)> = sqlx::query_as(
+            "SELECT value_json FROM app_settings WHERE key = 'm1.self_learning_enabled'",
+        )
+        .fetch_optional(self.skills.db().read_pool())
+        .await?;
+        let learning_enabled = setting
+            .and_then(|(raw,)| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        if !learning_enabled {
+            return Err(CraftoriaError::validation(
+                "SELF_LEARNING_DISABLED",
+                "self-learning skill proposals are disabled via m1.self_learning_enabled setting",
+            ));
+        }
+
+        let outcome = self
+            .skills
+            .propose_self_learned_skill(
+                &ctx.agent_id,
+                &ctx.task_id,
+                &parsed.content_markdown,
+                Vec::new(),
+                &ctx.correlation_id,
+            )
+            .await?;
+
+        Ok(ToolHandlerOutput::text(
+            serde_json::json!({
+                "skill_id": outcome.skill.id,
+                "name": outcome.skill.name,
+                "enabled": outcome.skill.enabled,
+                "approval_status": outcome.skill.approval_status,
+                "approval_id": outcome.approval_id,
+                "description": parsed.description,
+                "requires_approval": true,
+            })
+            .to_string(),
         ))
     }
 }

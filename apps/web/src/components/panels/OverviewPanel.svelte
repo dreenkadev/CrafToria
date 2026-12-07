@@ -68,6 +68,20 @@
       <div class="muted">{dataStore.artifacts.length} tracked artifacts</div>
     </div>
     <div class="card">
+      <div class="muted">System &amp; Health (K8)</div>
+      <div style="font-size: 20px; font-weight: 700; margin-top: 4px;">
+        <span class="badge {dataStore.systemStatus?.overall_status === 'degraded' ? 'badge-warning' : dataStore.systemStatus?.overall_status === 'unhealthy' ? 'badge-danger' : 'badge-success'}">
+          {dataStore.systemStatus?.overall_status || 'healthy'}
+        </span>
+      </div>
+      <div class="muted">
+        {dataStore.systemStatus?.ws_clients ?? 0} WS client{(dataStore.systemStatus?.ws_clients ?? 0) === 1 ? '' : 's'} ·
+        <button class="btn btn-sm" style="padding: 1px 6px; font-size: 11px;" type="button" onclick={() => onNavigate('/dashboard/observability')}>
+          Debug
+        </button>
+      </div>
+    </div>
+    <div class="card">
       <div class="muted">Unread Notifications</div>
       <div style="font-size: 24px; font-weight: 700; margin-top: 4px;">{dataStore.unreadCount}</div>
       <div class="muted">{dataStore.channels.length} messaging channels</div>

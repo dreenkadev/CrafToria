@@ -9,8 +9,8 @@ use crate::channels::adapter::{
     normalize_channel_identity, send_channel_http_with_retry, verify_hmac_sha256_hex,
 };
 use crate::channels::models::{
-    ChannelConnectionRecord, ChannelDeliveryReceipt, ChannelHealthReport, ChannelType,
-    InboundChannelMessage, OutboundChannelMessage, WebhookIngressContext,
+    ChannelConnectionRecord, ChannelDeliveryReceipt, ChannelHealthReport, ChannelInboundMedia,
+    ChannelType, InboundChannelMessage, OutboundChannelMessage, WebhookIngressContext,
     WebhookVerificationOutcome,
 };
 use crate::core::config::ChannelsConfig;
@@ -258,6 +258,7 @@ fn parse_whatsapp_cloud_payload(
                 external_message_id: msg_id,
                 text: text.trim().to_string(),
                 extra_match_ids: vec![conn.external_chat_id.clone()],
+                media_attachments: Vec::new(),
             });
         }
         return out;
@@ -305,7 +306,31 @@ fn parse_whatsapp_cloud_payload(
                     })
                     .map(str::trim)
                     .unwrap_or("");
-                if text.is_empty() {
+                let mut media_attachments = Vec::new();
+                if let Some(aud) = m.get("audio") {
+                    let media_id = aud.get("id").and_then(|v| v.as_str()).map(str::to_string);
+                    let data_or_url = aud
+                        .get("data_or_url")
+                        .or_else(|| aud.get("url"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    if media_id.is_some() || !data_or_url.is_empty() {
+                        media_attachments.push(ChannelInboundMedia {
+                            media_type: "audio".to_string(),
+                            mime_type: aud
+                                .get("mime_type")
+                                .and_then(|v| v.as_str())
+                                .map(str::to_string),
+                            data_or_url,
+                            filename: None,
+                            duration_secs: None,
+                            telegram_file_id: None,
+                            whatsapp_media_id: media_id,
+                        });
+                    }
+                }
+                if text.is_empty() && media_attachments.is_empty() {
                     continue;
                 }
                 let msg_id = m
@@ -322,6 +347,7 @@ fn parse_whatsapp_cloud_payload(
                     external_message_id: msg_id,
                     text: text.to_string(),
                     extra_match_ids: vec![phone_id.clone(), from_raw.to_string()],
+                    media_attachments,
                 });
             }
         }

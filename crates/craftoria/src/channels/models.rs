@@ -113,6 +113,17 @@ pub struct UpdateChannelInput {
 }
 
 #[derive(Debug, Clone)]
+pub struct ChannelInboundMedia {
+    pub media_type: String,
+    pub mime_type: Option<String>,
+    pub data_or_url: String,
+    pub filename: Option<String>,
+    pub duration_secs: Option<u64>,
+    pub telegram_file_id: Option<String>,
+    pub whatsapp_media_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct InboundChannelMessage {
     pub channel_type: ChannelType,
     pub external_chat_id: String,
@@ -121,6 +132,7 @@ pub struct InboundChannelMessage {
     pub external_message_id: String,
     pub text: String,
     pub extra_match_ids: Vec<String>,
+    pub media_attachments: Vec<ChannelInboundMedia>,
 }
 
 #[derive(Debug, Clone)]

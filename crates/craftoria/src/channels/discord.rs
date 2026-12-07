@@ -16,8 +16,8 @@ use crate::channels::adapter::{
     verify_hmac_sha256_hex,
 };
 use crate::channels::models::{
-    ChannelConnectionRecord, ChannelDeliveryReceipt, ChannelHealthReport, ChannelType,
-    InboundChannelMessage, OutboundChannelMessage, WebhookIngressContext,
+    ChannelConnectionRecord, ChannelDeliveryReceipt, ChannelHealthReport, ChannelInboundMedia,
+    ChannelType, InboundChannelMessage, OutboundChannelMessage, WebhookIngressContext,
     WebhookVerificationOutcome,
 };
 use crate::core::config::ChannelsConfig;
@@ -78,10 +78,64 @@ impl DiscordAdapter {
             .to_string();
         let content = d
             .get("content")
-            .and_then(|v| v.as_str())?
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
             .trim()
             .to_string();
-        if content.is_empty() {
+        let mut media_attachments = Vec::new();
+        if let Some(atts) = d.get("attachments").and_then(|v| v.as_array()) {
+            for att in atts {
+                let ct = att
+                    .get("content_type")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_ascii_lowercase());
+                let url_or_data = att
+                    .get("data_or_url")
+                    .or_else(|| att.get("url"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if url_or_data.is_empty() {
+                    continue;
+                }
+                let filename = att
+                    .get("filename")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                let is_audio = ct.as_deref().is_some_and(|c| c.starts_with("audio/"))
+                    || filename.as_deref().is_some_and(|n| {
+                        let l = n.to_ascii_lowercase();
+                        l.ends_with(".wav")
+                            || l.ends_with(".ogg")
+                            || l.ends_with(".mp3")
+                            || l.ends_with(".m4a")
+                    });
+                let is_image = ct.as_deref().is_some_and(|c| c.starts_with("image/"))
+                    || filename.as_deref().is_some_and(|n| {
+                        let l = n.to_ascii_lowercase();
+                        l.ends_with(".png")
+                            || l.ends_with(".jpg")
+                            || l.ends_with(".jpeg")
+                            || l.ends_with(".webp")
+                    });
+                if is_audio || is_image {
+                    media_attachments.push(ChannelInboundMedia {
+                        media_type: if is_audio {
+                            "audio".to_string()
+                        } else {
+                            "image".to_string()
+                        },
+                        mime_type: ct,
+                        data_or_url: url_or_data,
+                        filename,
+                        duration_secs: att.get("duration_secs").and_then(|v| v.as_u64()),
+                        telegram_file_id: None,
+                        whatsapp_media_id: None,
+                    });
+                }
+            }
+        }
+        if content.is_empty() && media_attachments.is_empty() {
             return None;
         }
         let msg_id = d
@@ -98,6 +152,7 @@ impl DiscordAdapter {
             external_message_id: msg_id,
             text: content,
             extra_match_ids: vec![channel_id],
+            media_attachments,
         })
     }
 
@@ -529,5 +584,6 @@ fn parse_discord_interaction(payload: &Value) -> Option<InboundChannelMessage> {
         external_message_id: int_id,
         text,
         extra_match_ids: vec![channel_id],
+        media_attachments: Vec::new(),
     })
 }

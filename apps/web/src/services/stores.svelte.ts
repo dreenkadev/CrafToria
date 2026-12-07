@@ -88,6 +88,9 @@ class PrefStore {
   setUiMode(next: UiMode): void {
     this.uiMode = next;
     writeStorage('craftoria.uiMode', next);
+    void api.updateSystemConfig({ ui_mode: next }).catch(() => {
+      // keep local preference even when offline / unauthenticated
+    });
   }
 
   toggleUiMode(): void {
@@ -98,6 +101,9 @@ class PrefStore {
     this.reducedMotion = next;
     writeStorage('craftoria.reducedMotion', String(next));
     this.applyToDocument();
+    void api.updateSystemConfig({ animations_enabled: !next }).catch(() => {
+      // keep local preference even when offline / unauthenticated
+    });
   }
 
   applyToDocument(): void {
@@ -323,6 +329,11 @@ class DataStore {
 
     if (ev === 'notification.created' || ev === 'system.notification_created') {
       void this.refreshNotifications();
+      return;
+    }
+
+    if (ev === 'system.health_changed' || ev === 'error.recorded') {
+      void api.systemStatus().then((r) => (this.systemStatus = r.data)).catch(() => {});
       return;
     }
 
