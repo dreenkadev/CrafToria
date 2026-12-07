@@ -208,10 +208,24 @@ impl ToolHandler for TerminalTool {
         true
     }
 
+    fn execution_timeout(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs(905))
+    }
+
     async fn execute(
         &self,
         ctx: &ToolContext,
         args: serde_json::Value,
+    ) -> Result<ToolHandlerOutput> {
+        self.execute_cancellable(ctx, args, CancellationToken::new())
+            .await
+    }
+
+    async fn execute_cancellable(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+        cancel: CancellationToken,
     ) -> Result<ToolHandlerOutput> {
         let parsed: TerminalArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
@@ -250,7 +264,6 @@ impl ToolHandler for TerminalTool {
             .unwrap_or(self.default_timeout_secs)
             .clamp(1, 900);
         let (program, prog_args) = resolve_shell_or_direct(&parsed.command, &parsed.args);
-        let cancel = CancellationToken::new();
 
         let res = self
             .processes

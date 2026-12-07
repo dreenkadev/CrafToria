@@ -759,7 +759,10 @@ async fn d6_real_headless_firefox_bidi_smoke_if_installed() {
         )
         .await
         .expect("Firefox BiDi navigate");
-    let extracted = browser.extract(&sid, None).await.expect("Firefox extract");
+    let extracted = browser
+        .extract(&ctx.task_id, &sid, None)
+        .await
+        .expect("Firefox extract");
     assert!(
         extracted["content"]
             .as_str()

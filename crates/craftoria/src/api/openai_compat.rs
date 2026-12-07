@@ -360,17 +360,23 @@ pub async fn chat_completions(
 
         let redactor = state.redactor.clone();
         tokio::spawn(async move {
+            let mut stream_redactor =
+                crate::security::redaction::StreamingSecretRedactor::new(redactor);
             let mut sent_done = false;
             while let Some(chunk) = chunk_rx.recv().await {
                 match chunk {
                     StreamChunk::TextDelta(delta) => {
+                        let safe = stream_redactor.push(&delta);
+                        if safe.is_empty() {
+                            continue;
+                        }
                         let payload = serde_json::json!({
                             "id": cmpl_id,
                             "object": "chat.completion.chunk",
                             "model": model_label,
                             "choices": [{
                                 "index": 0,
-                                "delta": { "content": redactor.redact_str(&delta) },
+                                "delta": { "content": safe },
                                 "finish_reason": null
                             }]
                         });
@@ -383,6 +389,26 @@ pub async fn chat_completions(
                         }
                     }
                     StreamChunk::Done { finish_reason } => {
+                        let tail = stream_redactor.finish();
+                        if !tail.is_empty() {
+                            let tail_payload = serde_json::json!({
+                                "id": cmpl_id,
+                                "object": "chat.completion.chunk",
+                                "model": model_label,
+                                "choices": [{
+                                    "index": 0,
+                                    "delta": { "content": tail },
+                                    "finish_reason": null
+                                }]
+                            });
+                            if sse_tx
+                                .send(Ok(Event::default().data(tail_payload.to_string())))
+                                .await
+                                .is_err()
+                            {
+                                return;
+                            }
+                        }
                         sent_done = true;
                         let payload = serde_json::json!({
                             "id": cmpl_id,

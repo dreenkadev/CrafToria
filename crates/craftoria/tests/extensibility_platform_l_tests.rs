@@ -1330,7 +1330,12 @@ async fn l7_extension_sdk_contracts_harness_version_check_and_migration() {
     for entry in std::fs::read_dir(&mig_dir).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with("0013_") {
+        let ver = name
+            .split('_')
+            .next()
+            .and_then(|p| p.parse::<u32>().ok())
+            .unwrap_or(u32::MAX);
+        if ver >= 13 {
             continue;
         }
         std::fs::copy(entry.path(), pre_v13_dir.path().join(&name)).unwrap();

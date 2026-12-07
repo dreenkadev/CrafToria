@@ -94,6 +94,30 @@ async fn run_data_export(
         Ok(list) => list,
         Err(e) => return api_err(state, e, &ctx.request_id),
     };
+    if resolved.contains(&DataExportEntity::Messages)
+        && let Err(resp) =
+            require_scope(state, user, "sessions:read", "data_exports:messages", ctx).await
+    {
+        return resp;
+    }
+    if resolved.contains(&DataExportEntity::Memories)
+        && let Err(resp) =
+            require_scope(state, user, "memories:read", "data_exports:memories", ctx).await
+    {
+        return resp;
+    }
+    if resolved.contains(&DataExportEntity::UsageRecords)
+        && let Err(resp) = require_scope(
+            state,
+            user,
+            "observability:read",
+            "data_exports:usage_records",
+            ctx,
+        )
+        .await
+    {
+        return resp;
+    }
     if resolved.contains(&DataExportEntity::AuditLogs)
         && let Err(resp) =
             require_scope(state, user, "audit:read", "data_exports:audit_logs", ctx).await

@@ -130,6 +130,16 @@ impl ChannelAdapter for WhatsappAdapter {
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(conn.external_chat_id.as_str());
+        if phone_id.is_empty()
+            || !phone_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return Err(CraftoriaError::validation(
+                "INVALID_CHANNEL_ID",
+                "whatsapp phone_number_id contains invalid URL characters",
+            ));
+        }
         let url = format!("{base}/{phone_id}/messages");
         let recipient = normalize_channel_identity(ChannelType::Whatsapp, &msg.external_chat_id);
 

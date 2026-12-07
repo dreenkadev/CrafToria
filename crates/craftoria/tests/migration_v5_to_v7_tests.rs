@@ -1232,6 +1232,7 @@ async fn upgraded_v7_db_enforces_ef_foreign_keys_check_constraints_and_cascades(
                 in_loop_messages: vec![],
                 explicit_model_id: Some("mod_legacy".into()),
                 file_refs: vec!["README.md".into()],
+                attachments: vec![],
                 max_iterations: Some(8),
                 is_subagent: false,
             },

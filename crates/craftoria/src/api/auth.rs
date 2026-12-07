@@ -54,13 +54,17 @@ pub async fn login(
     ctx: RequestContext,
     ApiJson(body): ApiJson<LoginBody>,
 ) -> Response {
-    let client_ip = client_key_from_headers(&headers);
-    let rate_key = format!(
-        "login:{client_ip}:{}",
-        body.username.trim().to_ascii_lowercase()
-    );
+    let client_ip = client_key_from_headers(&headers, &state.config.server.trusted_proxies);
+    let normalized_user = body.username.trim().to_ascii_lowercase();
+    let rate_key = format!("login:{client_ip}:{normalized_user}");
+    let user_lock_key = format!("login_user:{normalized_user}");
 
-    if let Some(wait_secs) = state.rate_limiter.check_login_lockout(&rate_key).await {
+    if let Some(wait_secs) = state
+        .rate_limiter
+        .check_login_lockout(&rate_key)
+        .await
+        .or(state.rate_limiter.check_login_lockout(&user_lock_key).await)
+    {
         state
             .auth
             .audit_auth_failure(
@@ -124,10 +128,14 @@ pub async fn login(
     {
         Ok(issued) => {
             state.rate_limiter.clear_login_failures(&rate_key).await;
+            state
+                .rate_limiter
+                .clear_login_failures(&user_lock_key)
+                .await;
             let cookie = build_session_cookie(
                 &issued.token,
                 (state.config.server.session_ttl_hours * 3600).max(3600),
-                is_https_headers(&headers),
+                is_https_headers(&headers, &state.config.server.trusted_proxies),
             );
             let mut resp = if body.device_type == "browser" {
                 ok_json(
@@ -153,6 +161,10 @@ pub async fn login(
                 .rate_limiter
                 .record_login_failure(&rate_key, state.config.server.login_rate_limit_burst)
                 .await;
+            state
+                .rate_limiter
+                .record_login_failure(&user_lock_key, state.config.server.login_rate_limit_burst)
+                .await;
             api_err(&state, CraftoriaError::Unauthorized(msg), &ctx.request_id)
         }
         Err(e) => api_err(&state, e, &ctx.request_id),
@@ -175,7 +187,11 @@ pub async fn logout(
         return api_err(&state, e, &ctx.request_id);
     }
 
-    let clear_cookie = build_session_cookie("", 0, is_https_headers(&headers));
+    let clear_cookie = build_session_cookie(
+        "",
+        0,
+        is_https_headers(&headers, &state.config.server.trusted_proxies),
+    );
     let mut resp = StatusCode::NO_CONTENT.into_response();
     if let Ok(hv) = HeaderValue::from_str(&clear_cookie) {
         resp.headers_mut().insert(SET_COOKIE, hv);
@@ -378,7 +394,7 @@ pub async fn redeem_pairing_code(
     ctx: RequestContext,
     ApiJson(body): ApiJson<RedeemPairingCodeBody>,
 ) -> Response {
-    let client_ip = client_key_from_headers(&headers);
+    let client_ip = client_key_from_headers(&headers, &state.config.server.trusted_proxies);
     let (allowed, wait_secs) = state
         .rate_limiter
         .allow(
@@ -424,7 +440,7 @@ pub async fn redeem_pairing_code(
             let cookie = build_session_cookie(
                 &issued.token,
                 (state.config.server.session_ttl_hours * 3600).max(3600),
-                is_https_headers(&headers),
+                is_https_headers(&headers, &state.config.server.trusted_proxies),
             );
             let mut resp = if issued.device.device_type == "browser" {
                 ok_json(

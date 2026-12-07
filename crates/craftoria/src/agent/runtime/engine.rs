@@ -669,8 +669,9 @@ impl AgentRuntimeEngine {
                 ckpt.explicit_model_id,
                 PlanningMode::Skip,
                 ckpt.file_refs,
-                Vec::new(),
+                ckpt.attachments,
                 ckpt.max_iterations,
+                ckpt.in_loop_messages,
             )
             .await;
         } else {
@@ -679,7 +680,7 @@ impl AgentRuntimeEngine {
                 ckpt.explicit_model_id,
                 PlanningMode::Skip,
                 ckpt.file_refs,
-                Vec::new(),
+                ckpt.attachments,
                 ckpt.max_iterations,
                 ckpt.is_subagent,
                 ckpt.in_loop_messages,
@@ -730,8 +731,9 @@ impl AgentRuntimeEngine {
                 ckpt.explicit_model_id,
                 PlanningMode::Auto,
                 ckpt.file_refs,
-                Vec::new(),
+                ckpt.attachments,
                 ckpt.max_iterations,
+                ckpt.in_loop_messages,
             )
             .await;
         } else {
@@ -740,7 +742,7 @@ impl AgentRuntimeEngine {
                 ckpt.explicit_model_id,
                 PlanningMode::Auto,
                 ckpt.file_refs,
-                Vec::new(),
+                ckpt.attachments,
                 ckpt.max_iterations,
                 ckpt.is_subagent,
                 ckpt.in_loop_messages,
@@ -749,6 +751,72 @@ impl AgentRuntimeEngine {
         }
 
         Ok(updated)
+    }
+
+    /// Returns true if a worker loop is currently live in memory for `task_id`.
+    pub async fn is_task_active(&self, task_id: &str) -> bool {
+        self.steering.get_by_task(task_id).await.is_some()
+    }
+
+    /// If a task survived a backend restart in `AWAITING_APPROVAL` and its approval was
+    /// subsequently decided (moving the task to `RUNNING` in SQLite without an active in-memory
+    /// waiter), re-hydrate a worker from its durable checkpoint so the task never strands (`F-07`).
+    pub async fn resume_post_restart_decided_task(
+        &self,
+        task_id: &str,
+        decision: &str,
+        _correlation_id: &str,
+    ) -> Result<bool> {
+        if self.is_task_active(task_id).await {
+            return Ok(false);
+        }
+        let Some(task) = self.tasks.get_task(task_id).await? else {
+            return Ok(false);
+        };
+        if task.status != TaskStatus::Running
+            || task.prompt_redacted.starts_with("[WORKFLOW APPROVAL GATE]")
+        {
+            return Ok(false);
+        }
+        let mut ckpt = self
+            .tasks
+            .load_checkpoint(task_id)
+            .await?
+            .unwrap_or_default();
+        if decision == "denied" {
+            ckpt.in_loop_messages.push(ProviderMessage {
+                role: MessageRole::User,
+                content: "[SYSTEM NOTICE] A pending tool approval for this task was DENIED by the operator after restart. Do not re-attempt the denied action without explicit user instruction.".to_string(),
+                tool_call_id: None,
+                tool_calls: Vec::new(),
+                attachments: Vec::new(),
+            });
+        }
+        if task.parent_task_id.is_some() {
+            self.spawn_subagent_worker(
+                task.id,
+                ckpt.explicit_model_id,
+                PlanningMode::Skip,
+                ckpt.file_refs,
+                ckpt.attachments,
+                ckpt.max_iterations,
+                ckpt.in_loop_messages,
+            )
+            .await;
+        } else {
+            self.spawn_worker(
+                task.id,
+                ckpt.explicit_model_id,
+                PlanningMode::Skip,
+                ckpt.file_refs,
+                ckpt.attachments,
+                ckpt.max_iterations,
+                ckpt.is_subagent,
+                ckpt.in_loop_messages,
+            )
+            .await;
+        }
+        Ok(true)
     }
 
     pub async fn cancel_task(&self, task_id: &str, correlation_id: &str) -> Result<TaskRecord> {
@@ -1271,6 +1339,7 @@ impl AgentRuntimeEngine {
         file_refs: Vec<String>,
         attachments: Vec<MediaAttachment>,
         max_iterations: Option<u32>,
+        initial_in_loop_messages: Vec<ProviderMessage>,
     ) {
         let permit = match self.subagent_sem.clone().acquire_owned().await {
             Ok(p) => p,
@@ -1285,7 +1354,7 @@ impl AgentRuntimeEngine {
                 attachments,
                 max_iterations,
                 true,
-                Vec::new(),
+                initial_in_loop_messages,
             )
             .await
         {
@@ -1303,6 +1372,7 @@ impl AgentRuntimeEngine {
         file_refs: Vec<String>,
         attachments: Vec<MediaAttachment>,
         max_iterations: Option<u32>,
+        initial_in_loop_messages: Vec<ProviderMessage>,
     ) {
         let engine = self.clone();
         tokio::spawn(async move {
@@ -1314,6 +1384,7 @@ impl AgentRuntimeEngine {
                     file_refs,
                     attachments,
                     max_iterations,
+                    initial_in_loop_messages,
                 )
                 .await;
         });
@@ -1335,6 +1406,13 @@ impl AgentRuntimeEngine {
             Some(t) => t,
             None => return Ok(()),
         };
+        // Never execute a task that was already cancelled/completed/failed while waiting in queue (`F-07`).
+        if matches!(
+            task.status,
+            TaskStatus::Cancelled | TaskStatus::Completed | TaskStatus::Failed
+        ) {
+            return Ok(());
+        }
 
         let span_started_at =
             chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
@@ -1373,15 +1451,47 @@ impl AgentRuntimeEngine {
 
         self.steering.unregister(&task.id).await;
         self.context.unload_task_skills(&task.id).await;
-        let latest_task = self.tasks.get_task(&task.id).await.ok().flatten();
-        let final_agent_status = match latest_task.as_ref() {
-            Some(latest) => match latest.status {
-                TaskStatus::Paused => AgentStatus::Paused,
-                TaskStatus::WaitingForInput | TaskStatus::AwaitingApproval => AgentStatus::Waiting,
-                TaskStatus::Failed => AgentStatus::Failed,
-                _ => AgentStatus::Idle,
-            },
-            None => AgentStatus::Idle,
+        self.tool_executor.cleanup_for_task(&task.id).await;
+        let mut latest_task = self.tasks.get_task(&task.id).await.ok().flatten();
+        if let Err(ref err) = res
+            && let Some(ref latest) = latest_task
+            && matches!(
+                latest.status,
+                TaskStatus::Created | TaskStatus::Planning | TaskStatus::Running
+            )
+        {
+            let _ = self
+                .fail_task(
+                    &task.id,
+                    &task.correlation_id,
+                    "RUNTIME_LOOP_ERROR",
+                    &err.client_message(),
+                )
+                .await;
+            latest_task = self.tasks.get_task(&task.id).await.ok().flatten();
+        }
+        let other_active: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM tasks WHERE agent_id = ? AND id != ? AND status IN ('PLANNING', 'RUNNING')",
+        )
+        .bind(&task.agent_id)
+        .bind(&task.id)
+        .fetch_one(self.tasks.db().read_pool())
+        .await
+        .unwrap_or(0);
+        let final_agent_status = if other_active > 0 {
+            AgentStatus::Running
+        } else {
+            match latest_task.as_ref() {
+                Some(latest) => match latest.status {
+                    TaskStatus::Paused => AgentStatus::Paused,
+                    TaskStatus::WaitingForInput | TaskStatus::AwaitingApproval => {
+                        AgentStatus::Waiting
+                    }
+                    TaskStatus::Failed => AgentStatus::Failed,
+                    _ => AgentStatus::Idle,
+                },
+                None => AgentStatus::Idle,
+            }
         };
         let span_status = match latest_task.as_ref().map(|t| t.status) {
             Some(TaskStatus::Cancelled) => TraceSpanStatus::Cancelled,
@@ -1570,6 +1680,7 @@ impl AgentRuntimeEngine {
                                     in_loop_messages: in_loop_messages.clone(),
                                     explicit_model_id: explicit_model_id.clone(),
                                     file_refs: file_refs.clone(),
+                                    attachments: attachments.clone(),
                                     max_iterations: max_iterations_override,
                                     is_subagent,
                                 },
@@ -1671,10 +1782,35 @@ impl AgentRuntimeEngine {
             };
 
             let primary_model = &candidates[0].model;
+            let resolved_user_id = {
+                let owner_uid: Option<String> =
+                    sqlx::query_scalar("SELECT id FROM users ORDER BY created_at ASC LIMIT 1")
+                        .fetch_optional(self.tasks.db().read_pool())
+                        .await
+                        .ok()
+                        .flatten();
+                match owner_uid {
+                    Some(uid) => {
+                        let has_user_mems: i64 = sqlx::query_scalar(
+                            "SELECT COUNT(*) FROM memories WHERE scope_type = 'user' AND scope_id = ? AND superseded_by IS NULL",
+                        )
+                        .bind(&uid)
+                        .fetch_one(self.tasks.db().read_pool())
+                        .await
+                        .unwrap_or(0);
+                        if has_user_mems > 0 {
+                            uid
+                        } else {
+                            "default".to_string()
+                        }
+                    }
+                    None => "default".to_string(),
+                }
+            };
             let assembled = self
                 .context
                 .assemble(ContextAssemblyInput {
-                    user_id: "default",
+                    user_id: &resolved_user_id,
                     session_id: task.session_id.as_deref(),
                     task_id: &task.id,
                     agent_id: &agent.id,
@@ -1784,6 +1920,7 @@ impl AgentRuntimeEngine {
                             in_loop_messages: in_loop_messages.clone(),
                             explicit_model_id: explicit_model_id.clone(),
                             file_refs: file_refs.clone(),
+                            attachments: attachments.clone(),
                             max_iterations: max_iterations_override,
                             is_subagent,
                         },
@@ -1862,6 +1999,7 @@ impl AgentRuntimeEngine {
                                     in_loop_messages: in_loop_messages.clone(),
                                     explicit_model_id: explicit_model_id.clone(),
                                     file_refs: file_refs.clone(),
+                                    attachments: attachments.clone(),
                                     max_iterations: max_iterations_override,
                                     is_subagent,
                                 },
@@ -2113,6 +2251,7 @@ impl AgentRuntimeEngine {
                                         in_loop_messages: in_loop_messages.clone(),
                                         explicit_model_id: explicit_model_id.clone(),
                                         file_refs: file_refs.clone(),
+                                        attachments: attachments.clone(),
                                         max_iterations: max_iterations_override,
                                         is_subagent,
                                     },
@@ -2155,7 +2294,7 @@ impl AgentRuntimeEngine {
                                 serde_json::json!({
                                     "category": "input",
                                     "task_id": task.id,
-                                    "question": question,
+                                    "question": scrubbed_q,
                                 }),
                             ));
 
@@ -2258,6 +2397,7 @@ impl AgentRuntimeEngine {
                         in_loop_messages: in_loop_messages.clone(),
                         explicit_model_id: explicit_model_id.clone(),
                         file_refs: file_refs.clone(),
+                        attachments: attachments.clone(),
                         max_iterations: max_iterations_override,
                         is_subagent,
                     },

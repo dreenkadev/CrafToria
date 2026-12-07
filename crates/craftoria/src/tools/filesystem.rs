@@ -130,6 +130,14 @@ impl ToolHandler for ReadFileTool {
                 format!("'{}' is a directory; use list_dir instead", parsed.path),
             ));
         }
+        const MAX_FILE_READ_TOOL_DISK_BYTES: u64 = 16 * 1024 * 1024;
+        if meta.len() > MAX_FILE_READ_TOOL_DISK_BYTES {
+            return Err(CraftoriaError::PayloadTooLarge(format!(
+                "file '{}' ({} bytes) exceeds 16 MiB file_read safety limit",
+                parsed.path,
+                meta.len()
+            )));
+        }
 
         let bytes = tokio::fs::read(&safe_path).await.map_err(|e| {
             CraftoriaError::Internal(format!("failed to read file '{}': {e}", parsed.path))
@@ -225,7 +233,10 @@ impl ToolHandler for ListDirTool {
                 }
                 let entry_path = entry.path();
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if is_protected_db_file(&name) || name.starts_with(".craftoria_tmp_") {
+                if is_protected_db_file(&name)
+                    || name.starts_with(".craftoria_tmp_")
+                    || crate::security::path_guard::is_protected_path(&entry_path, &canonical_root)
+                {
                     continue;
                 }
 
@@ -610,6 +621,7 @@ impl ToolHandler for SearchFilesTool {
                     if is_skipped_search_dir(fname)
                         || is_protected_db_file(fname)
                         || fname.starts_with(".craftoria_tmp_")
+                        || crate::security::path_guard::is_protected_path(&child, &canonical_root)
                     {
                         continue;
                     }

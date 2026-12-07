@@ -195,7 +195,26 @@ impl ExecutionPlan {
             }
         }
 
-        Ok(Self { steps })
+        let plan = Self { steps };
+        // Enforce plan dependency ordering on every submitted plan (`F-25`):
+        // a step cannot be marked Completed or InProgress if any prerequisite is not Completed.
+        for s in &plan.steps {
+            if matches!(
+                s.status,
+                PlanStepStatus::Completed | PlanStepStatus::InProgress
+            ) && !plan.can_complete_step(&s.step_id)
+            {
+                return Err(CraftoriaError::validation(
+                    "PLAN_DEPENDENCY_UNSATISFIED",
+                    format!(
+                        "step '{}' cannot be {:?} while prerequisite steps are not completed",
+                        s.step_id, s.status
+                    ),
+                ));
+            }
+        }
+
+        Ok(plan)
     }
 
     pub fn can_complete_step(&self, step_id: &str) -> bool {

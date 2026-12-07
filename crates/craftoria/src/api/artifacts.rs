@@ -125,6 +125,17 @@ pub async fn create_artifact(
                 .await
         }
         (None, Some(src_rel)) => {
+            if let Err(resp) = require_scope(
+                &state,
+                &user,
+                "workspaces:read",
+                "artifacts:source_workspace",
+                &ctx,
+            )
+            .await
+            {
+                return resp;
+            }
             let Some(ws_id) = body.workspace_id.as_deref() else {
                 return api_err(
                     &state,

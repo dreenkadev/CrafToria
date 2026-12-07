@@ -42,6 +42,16 @@ pub async fn install_plugin(
     if let Err(resp) = require_scope(&state, &user, "plugins:write", "plugins", &ctx).await {
         return resp;
     }
+    if body.source_dir.is_some() {
+        return api_err(
+            &state,
+            crate::core::error::CraftoriaError::forbidden(
+                "PLUGIN_SOURCE_DIR_FORBIDDEN",
+                "source_dir host copy is only permitted via local CLI installation",
+            ),
+            &ctx.request_id,
+        );
+    }
     match state
         .plugins
         .install_plugin(body, &user.user_id, &ctx.correlation_id)
@@ -94,6 +104,18 @@ pub async fn update_plugin(
         &ctx,
     )
     .await
+    {
+        return resp;
+    }
+    if body.sandbox_policy.is_some()
+        && let Err(resp) = require_scope(
+            &state,
+            &user,
+            "approvals:decide",
+            &format!("plugin:{id}:sandbox_policy"),
+            &ctx,
+        )
+        .await
     {
         return resp;
     }
@@ -239,6 +261,18 @@ pub async fn activate_plugin(
             }
         }
     };
+    if confirm
+        && let Err(resp) = require_scope(
+            &state,
+            &user,
+            "approvals:decide",
+            &format!("plugin:{id}:approve"),
+            &ctx,
+        )
+        .await
+    {
+        return resp;
+    }
     match state
         .plugins
         .activate_plugin(&id, confirm, &user.user_id, &ctx.correlation_id)

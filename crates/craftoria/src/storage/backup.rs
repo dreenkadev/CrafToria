@@ -46,13 +46,14 @@ pub struct BackupSummary {
     pub integrity_ok: bool,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct BackupScope {
     pub label: Option<String>,
     pub workspaces: Vec<(String, PathBuf)>,
     pub artifacts_dir: Option<PathBuf>,
     pub skills_dir: Option<PathBuf>,
     pub config_snapshot: Option<Value>,
+    pub redactor: Option<SecretRedactor>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -187,7 +188,8 @@ impl BackupService {
         }
 
         if let Some(ref cfg) = scope.config_snapshot {
-            let redactor = SecretRedactor::new();
+            let fallback_redactor = SecretRedactor::new();
+            let redactor = scope.redactor.as_ref().unwrap_or(&fallback_redactor);
             let scrubbed = redactor.redact_json(cfg);
             let cfg_bytes = serde_json::to_vec_pretty(&scrubbed).map_err(|e| {
                 CraftoriaError::Internal(format!("serialize backup config snapshot: {e}"))
@@ -234,13 +236,24 @@ impl BackupService {
         })?;
         let archive_checksum = sha256_hex(&tar_bytes);
 
-        std::fs::copy(&tmp_tar_path, output_path).map_err(|e| {
+        let atomic_out = PathBuf::from(format!("{}.{}.tmp", output_path.display(), new_id()));
+        if let Err(e) = std::fs::write(&atomic_out, &tar_bytes) {
             let _ = std::fs::remove_dir_all(&staging_dir);
-            CraftoriaError::Storage(format!(
-                "write backup archive '{}': {e}",
+            return Err(CraftoriaError::Storage(format!(
+                "write temp backup archive '{}': {e}",
+                atomic_out.display()
+            )));
+        }
+        set_mode_0600(&atomic_out);
+        if let Err(e) = std::fs::rename(&atomic_out, output_path) {
+            let _ = std::fs::remove_file(&atomic_out);
+            let _ = std::fs::remove_dir_all(&staging_dir);
+            return Err(CraftoriaError::Storage(format!(
+                "commit backup archive '{}': {e}",
                 output_path.display()
-            ))
-        })?;
+            )));
+        }
+        set_mode_0600(output_path);
         let _ = std::fs::remove_dir_all(&staging_dir);
 
         let mut integrity_ok = true;
@@ -392,12 +405,20 @@ impl BackupService {
         }
 
         // Write extracted DB to temp path and run `PRAGMA integrity_check` + core table probe.
+        struct TempDirGuard(PathBuf);
+        impl Drop for TempDirGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
         let temp_dir = std::env::temp_dir().join(format!("craftoria_verify_{}", new_id()));
         std::fs::create_dir_all(&temp_dir)
             .map_err(|e| CraftoriaError::Storage(format!("create verify temp dir: {e}")))?;
+        let _temp_guard = TempDirGuard(temp_dir.clone());
         let temp_db = temp_dir.join("verify.db");
         std::fs::write(&temp_db, db_bytes)
             .map_err(|e| CraftoriaError::Storage(format!("write temp verify DB: {e}")))?;
+        set_mode_0600(&temp_db);
 
         let opts = SqliteConnectOptions::from_str(&format!("sqlite://{}", temp_db.display()))
             .map_err(|e| CraftoriaError::Storage(format!("sqlite verify options: {e}")))?
@@ -413,7 +434,6 @@ impl BackupService {
         .await
         .unwrap_or(0);
         pool.close().await;
-        let _ = std::fs::remove_dir_all(&temp_dir);
 
         if !check.eq_ignore_ascii_case("ok") {
             return Err(CraftoriaError::validation(
@@ -492,6 +512,7 @@ impl BackupService {
             std::fs::copy(target_db_path, &bak).map_err(|e| {
                 CraftoriaError::Storage(format!("preserve pre-restore backup: {e}"))
             })?;
+            set_mode_0600(&bak);
         }
 
         for ext in ["-wal", "-shm"] {
@@ -505,15 +526,27 @@ impl BackupService {
             Path::new(&format!("{}.restoring.tmp", target_db_path.display())).to_path_buf();
         std::fs::write(&tmp_restore, db_bytes)
             .map_err(|e| CraftoriaError::Storage(format!("write temp restore DB: {e}")))?;
+        set_mode_0600(&tmp_restore);
         std::fs::rename(&tmp_restore, target_db_path)
             .map_err(|e| CraftoriaError::Storage(format!("swap restored DB file: {e}")))?;
+        set_mode_0600(target_db_path);
 
-        // Restore non-DB scoped directories (never writing outside allowed roots).
+        // Merge any workspaces recorded inside the restored DB so CLI & deleted-workspace restores work (`F-05`).
+        let mut merged_workspaces = targets.workspaces.clone();
+        if let Ok(db_ws) = Self::load_workspaces_from_db_file(target_db_path).await {
+            for (ws_id, ws_root) in db_ws {
+                if !merged_workspaces.iter().any(|(id, _)| id == &ws_id) {
+                    merged_workspaces.push((ws_id, ws_root));
+                }
+            }
+        }
+
+        // Restore non-DB scoped directories (never writing outside allowed roots or following symlinks).
         for (entry_path, data) in &entries {
             if let Some(rest) = entry_path.strip_prefix("workspaces/") {
                 if let Some((ws_id, rel)) = rest.split_once('/')
                     && let Some((_, dest_root)) =
-                        targets.workspaces.iter().find(|(id, _)| id == ws_id)
+                        merged_workspaces.iter().find(|(id, _)| id == ws_id)
                 {
                     write_restored_file_safe(dest_root, rel, data)?;
                 }
@@ -531,6 +564,118 @@ impl BackupService {
         let mut summary = verified;
         summary.status = "restored".to_string();
         Ok(summary)
+    }
+
+    /// Online restore against a live `Database` instance without unlinking the open SQLite inode (`F-05`).
+    pub async fn restore_live_backup(
+        db: &Database,
+        archive_path: &Path,
+        target_db_path: &Path,
+        targets: &RestoreScopeTargets,
+        max_supported_schema: Option<i64>,
+        expected_archive_sha256: Option<&str>,
+    ) -> Result<BackupSummary> {
+        let verified = Self::verify_backup_checked(
+            archive_path,
+            max_supported_schema,
+            expected_archive_sha256,
+        )
+        .await?;
+        let archive_owned = archive_path.to_path_buf();
+        let entries = tokio::task::spawn_blocking(move || -> Result<Vec<(String, Vec<u8>)>> {
+            let tar_bytes = std::fs::read(&archive_owned)
+                .map_err(|e| CraftoriaError::Storage(format!("read archive: {e}")))?;
+            read_ustar_archive(&tar_bytes)
+        })
+        .await
+        .map_err(|e| CraftoriaError::Internal(format!("backup read join error: {e}")))??;
+
+        let db_bytes = entries
+            .iter()
+            .find(|(n, _)| n == "craftoria.db")
+            .map(|(_, b)| b.as_slice())
+            .ok_or_else(|| {
+                CraftoriaError::validation("BACKUP_MISSING_DB", "archive missing craftoria.db")
+            })?;
+
+        struct TempDirGuard(PathBuf);
+        impl Drop for TempDirGuard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let stage_dir = std::env::temp_dir().join(format!("craftoria_live_restore_{}", new_id()));
+        std::fs::create_dir_all(&stage_dir)
+            .map_err(|e| CraftoriaError::Storage(format!("create restore stage dir: {e}")))?;
+        let _stage_guard = TempDirGuard(stage_dir.clone());
+        let staged_db = stage_dir.join("restore_src.db");
+        std::fs::write(&staged_db, db_bytes)
+            .map_err(|e| CraftoriaError::Storage(format!("write staged restore DB: {e}")))?;
+        set_mode_0600(&staged_db);
+
+        // Atomically replace live SQLite contents in place (zero split-brain / zero unlinked inode).
+        db.restore_live_from_file(&staged_db, target_db_path)
+            .await?;
+
+        // Collect workspace roots from restored DB as well as caller-supplied targets.
+        let mut merged_workspaces = targets.workspaces.clone();
+        if let Ok(rows) =
+            sqlx::query_as::<_, (String, String)>("SELECT id, root_path FROM workspaces")
+                .fetch_all(db.read_pool())
+                .await
+        {
+            for (ws_id, root) in rows {
+                if !merged_workspaces.iter().any(|(id, _)| id == &ws_id) {
+                    merged_workspaces.push((ws_id, PathBuf::from(root)));
+                }
+            }
+        }
+
+        let artifacts_dir = targets.artifacts_dir.clone();
+        let skills_dir = targets.skills_dir.clone();
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            for (entry_path, data) in &entries {
+                if let Some(rest) = entry_path.strip_prefix("workspaces/") {
+                    if let Some((ws_id, rel)) = rest.split_once('/')
+                        && let Some((_, dest_root)) =
+                            merged_workspaces.iter().find(|(id, _)| id == ws_id)
+                    {
+                        write_restored_file_safe(dest_root, rel, data)?;
+                    }
+                } else if let Some(rel) = entry_path.strip_prefix("artifacts/")
+                    && let Some(ref dest_root) = artifacts_dir
+                {
+                    write_restored_file_safe(dest_root, rel, data)?;
+                } else if let Some(rel) = entry_path.strip_prefix("skills/")
+                    && let Some(ref dest_root) = skills_dir
+                {
+                    write_restored_file_safe(dest_root, rel, data)?;
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| CraftoriaError::Internal(format!("restore files join error: {e}")))??;
+
+        let mut summary = verified;
+        summary.status = "restored".to_string();
+        Ok(summary)
+    }
+
+    pub async fn load_workspaces_from_db_file(db_path: &Path) -> Result<Vec<(String, PathBuf)>> {
+        let opts = SqliteConnectOptions::from_str(&format!("sqlite://{}", db_path.display()))
+            .map_err(|e| CraftoriaError::Storage(format!("sqlite options: {e}")))?
+            .read_only(true);
+        let pool = SqlitePool::connect_with(opts).await?;
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT id, root_path FROM workspaces")
+            .fetch_all(&pool)
+            .await
+            .unwrap_or_default();
+        pool.close().await;
+        Ok(rows
+            .into_iter()
+            .map(|(id, p)| (id, PathBuf::from(p)))
+            .collect())
     }
 
     pub async fn list_records(db: &Database) -> Result<Vec<BackupRecordRow>> {
@@ -597,12 +742,22 @@ fn row_to_backup_record(r: sqlx::sqlite::SqliteRow) -> BackupRecordRow {
 
 fn is_forbidden_secret_relpath(rel: &str) -> bool {
     let lower = rel.to_ascii_lowercase();
+    let fname = Path::new(&lower)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
     lower.contains("secrets.vault")
         || lower.contains("secrets.master.key")
         || lower.contains("master.key")
         || lower.ends_with(".vault")
-        || lower.ends_with("/.env")
-        || lower == ".env"
+        || lower.ends_with(".pem")
+        || lower.ends_with(".key")
+        || lower.contains("/.ssh/")
+        || lower.starts_with(".ssh/")
+        || fname == ".env"
+        || fname.starts_with(".env.")
+        || fname == "id_rsa"
+        || fname == "id_ed25519"
 }
 
 fn validate_safe_archive_entry_name(name: &str) -> Result<()> {
@@ -696,15 +851,45 @@ fn write_restored_file_safe(dest_root: &Path, rel: &str, data: &[u8]) -> Result<
     if clean_rel.as_os_str().is_empty() {
         return Ok(());
     }
-    let full = dest_root.join(&clean_rel);
-    if let Some(parent) = full.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| CraftoriaError::Storage(format!("create restore dir: {e}")))?;
+    std::fs::create_dir_all(dest_root)
+        .map_err(|e| CraftoriaError::Storage(format!("create restore root: {e}")))?;
+    let canon_root = std::fs::canonicalize(dest_root)
+        .map_err(|e| CraftoriaError::Storage(format!("canonicalize restore root: {e}")))?;
+
+    // Reject symlinks along every path component before creating dirs or writing (`F-15`).
+    let mut cur = canon_root.clone();
+    let comps: Vec<_> = clean_rel.components().collect();
+    for (idx, comp) in comps.iter().enumerate() {
+        cur.push(comp);
+        if let Ok(meta) = std::fs::symlink_metadata(&cur)
+            && meta.file_type().is_symlink()
+        {
+            return Err(CraftoriaError::forbidden(
+                "BACKUP_SYMLINK_ESCAPE",
+                format!("refusing to restore through symlink '{}'", cur.display()),
+            ));
+        }
+        if idx + 1 < comps.len() {
+            std::fs::create_dir_all(&cur)
+                .map_err(|e| CraftoriaError::Storage(format!("create restore dir: {e}")))?;
+        }
     }
-    std::fs::write(&full, data).map_err(|e| {
-        CraftoriaError::Storage(format!("write restored file '{}': {e}", full.display()))
+    std::fs::write(&cur, data).map_err(|e| {
+        CraftoriaError::Storage(format!("write restored file '{}': {e}", cur.display()))
     })?;
     Ok(())
+}
+
+fn set_mode_0600(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -803,6 +988,15 @@ fn read_ustar_archive(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
         let size = usize::from_str_radix(&size_str, 8).map_err(|e| {
             CraftoriaError::validation("BACKUP_CORRUPT_TAR", format!("invalid tar size: {e}"))
         })?;
+        // Guard against crafted tar headers claiming multi-GB allocations (`F-15`).
+        const MAX_TAR_ENTRY_BYTES: usize = 256 * 1024 * 1024;
+        let remaining = (bytes.len() as u64).saturating_sub(cursor.position());
+        if size > MAX_TAR_ENTRY_BYTES || (size as u64) > remaining {
+            return Err(CraftoriaError::validation(
+                "BACKUP_CORRUPT_TAR",
+                format!("tar entry '{full_name}' size {size} exceeds archive bounds ({remaining})"),
+            ));
+        }
 
         let mut data = vec![0u8; size];
         cursor.read_exact(&mut data).map_err(|e| {

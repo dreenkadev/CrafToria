@@ -249,19 +249,31 @@ impl DataExportService {
         max_rows: usize,
     ) -> Result<Vec<Map<String, Value>>> {
         let mut out = Vec::new();
-        let mut offset = 0usize;
+        let mut cursor: Option<(String, String)> = None;
 
         while out.len() < max_rows {
             let chunk_limit = DEFAULT_CHUNK_SIZE.min(max_rows - out.len());
             let batch = self
-                .fetch_entity_page(entity, req, chunk_limit, offset)
+                .fetch_entity_page(entity, req, chunk_limit, cursor.as_ref())
                 .await?;
             let fetched = batch.len();
+            if let Some(last) = batch.last() {
+                let last_ts = last
+                    .get("created_at")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let last_id = last
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                cursor = Some((last_ts, last_id));
+            }
             out.extend(batch);
             if fetched < chunk_limit {
                 break;
             }
-            offset += fetched;
         }
         Ok(out)
     }
@@ -271,7 +283,7 @@ impl DataExportService {
         entity: DataExportEntity,
         req: &DataExportRequest,
         limit: usize,
-        offset: usize,
+        cursor: Option<&(String, String)>,
     ) -> Result<Vec<Map<String, Value>>> {
         let mut qb = sqlx::QueryBuilder::new("");
         match entity {
@@ -291,7 +303,6 @@ impl DataExportService {
                     qb.push(" AND task_id = ");
                     qb.push_bind(tid);
                 }
-                qb.push(" ORDER BY created_at ASC, id ASC");
             }
             DataExportEntity::Tasks => {
                 qb.push("SELECT id, session_id, agent_id, workspace_id, goal_id, workflow_run_id, batch_id, status, prompt_redacted, result_summary, created_at, updated_at, completed_at FROM tasks WHERE 1=1");
@@ -317,7 +328,6 @@ impl DataExportService {
                     qb.push(" AND id = ");
                     qb.push_bind(tid);
                 }
-                qb.push(" ORDER BY created_at ASC, id ASC");
             }
             DataExportEntity::TaskEvents => {
                 qb.push("SELECT id, task_id, seq_no, event_type, from_status, to_status, payload_json, correlation_id, created_at FROM task_events WHERE 1=1");
@@ -331,7 +341,6 @@ impl DataExportService {
                     qb.push(" AND task_id = ");
                     qb.push_bind(tid);
                 }
-                qb.push(" ORDER BY created_at ASC, seq_no ASC");
             }
             DataExportEntity::ToolExecutions => {
                 qb.push("SELECT id, task_id, agent_id, tool_id, args_redacted_json, output_redacted, error_text, status, duration_ms, correlation_id, created_at FROM tool_executions WHERE 1=1");
@@ -349,7 +358,6 @@ impl DataExportService {
                     qb.push(" AND agent_id = ");
                     qb.push_bind(aid);
                 }
-                qb.push(" ORDER BY created_at ASC, id ASC");
             }
             DataExportEntity::Memories => {
                 qb.push("SELECT id, scope_type, scope_id, content_redacted, tags_json, source_session_id, trust_level, superseded_by, expires_at, created_at, updated_at FROM memories WHERE 1=1");
@@ -366,7 +374,6 @@ impl DataExportService {
                     qb.push(" AND scope_type = 'agent' AND scope_id = ");
                     qb.push_bind(aid);
                 }
-                qb.push(" ORDER BY created_at ASC, id ASC");
             }
             DataExportEntity::UsageRecords => {
                 qb.push("SELECT id, task_id, session_id, agent_id, provider_id, model_id, input_tokens, output_tokens, estimated_cost_micro_usd, is_estimated, created_at FROM usage_records WHERE 1=1");
@@ -388,7 +395,6 @@ impl DataExportService {
                     qb.push(" AND task_id = ");
                     qb.push_bind(tid);
                 }
-                qb.push(" ORDER BY created_at ASC, id ASC");
             }
             DataExportEntity::AuditLogs => {
                 qb.push("SELECT id, actor_type, actor_id, action, target_resource, outcome, metadata_redacted_json, correlation_id, created_at FROM audit_logs WHERE 1=1");
@@ -402,13 +408,20 @@ impl DataExportService {
                     qb.push(" AND actor_id = ");
                     qb.push_bind(aid);
                 }
-                qb.push(" ORDER BY created_at ASC, id ASC");
             }
         }
-        qb.push(" LIMIT ");
+        // Keyset pagination `(created_at, id)` avoids O(N^2) OFFSET scans (`F-31`).
+        if let Some((last_ts, last_id)) = cursor {
+            qb.push(" AND (created_at > ");
+            qb.push_bind(last_ts);
+            qb.push(" OR (created_at = ");
+            qb.push_bind(last_ts);
+            qb.push(" AND id > ");
+            qb.push_bind(last_id);
+            qb.push("))");
+        }
+        qb.push(" ORDER BY created_at ASC, id ASC LIMIT ");
         qb.push_bind(limit as i64);
-        qb.push(" OFFSET ");
-        qb.push_bind(offset as i64);
 
         let rows = qb.build().fetch_all(self.db.read_pool()).await?;
         let cols: &[&str] = match entity {

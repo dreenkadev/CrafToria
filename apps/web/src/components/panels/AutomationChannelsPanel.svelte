@@ -179,7 +179,7 @@
           <div class="row">
             <strong>{ch.name || ch.channel_type}</strong>
             <span class="badge">{ch.channel_type} ({ch.config.mode})</span>
-            <span class="badge {ch.health_status === 'connected' ? 'badge-success' : 'badge-warning'}">
+            <span class="badge {ch.health_status === 'healthy' ? 'badge-success' : 'badge-warning'}">
               {ch.health_status}
             </span>
           </div>
@@ -237,7 +237,7 @@
     {#each jobs as job}
       <div class="row" style="justify-content: space-between; border-top: 1px solid var(--border-default); padding-top: 6px;">
         <span>{String(job.name || job.id)}</span>
-        <span class="badge">{String(job.trigger_type || 'cron')}</span>
+        <span class="badge">{String(job.job_type || 'recurring')}</span>
       </div>
     {:else}
       <div class="muted">No scheduled automation jobs registered.</div>

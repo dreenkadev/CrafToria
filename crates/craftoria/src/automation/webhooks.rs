@@ -435,6 +435,18 @@ impl WebhookService {
         );
 
         let mut tx = self.repo.db().begin_write().await?;
+        // Atomic x-delivery-id deduplication inside the SQLite write lock (`F-21`).
+        if let Some(ref did) = delivery_id
+            && let Some(cached) = self
+                .repo
+                .get_webhook_delivery_in_tx(&mut tx, &webhook.id, did)
+                .await?
+            && let Ok(mut prev) = serde_json::from_value::<WebhookIngressOutcome>(cached)
+        {
+            prev.deduplicated = true;
+            return Ok(prev);
+        }
+
         let mut events_to_publish = Vec::new();
         let mut outcome = WebhookIngressOutcome {
             webhook_id: webhook.id.clone(),
@@ -448,6 +460,26 @@ impl WebhookService {
 
         match webhook.target_type {
             WebhookTargetType::AgentTask => {
+                let agent_row =
+                    sqlx::query("SELECT enabled, status, workspace_id FROM agents WHERE id = ?")
+                        .bind(&webhook.target_id)
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                let Some(ar) = agent_row else {
+                    return Err(CraftoriaError::not_found(
+                        "AGENT_NOT_FOUND",
+                        format!("target agent '{}' not found", webhook.target_id),
+                    ));
+                };
+                if ar.get::<i64, _>("enabled") != 1
+                    || ar.get::<String, _>("status") == crate::core::AgentStatus::Disabled.as_str()
+                {
+                    return Err(CraftoriaError::conflict(
+                        "AGENT_DISABLED",
+                        format!("target agent '{}' is disabled", webhook.target_id),
+                    ));
+                }
+                let agent_workspace_id: Option<String> = ar.get("workspace_id");
                 let (task, task_evt) = self
                     .runtime
                     .tasks()
@@ -456,7 +488,7 @@ impl WebhookService {
                         CreateTaskRowInput {
                             session_id: None,
                             agent_id: webhook.target_id.clone(),
-                            workspace_id: None,
+                            workspace_id: agent_workspace_id,
                             goal_id: None,
                             parent_task_id: None,
                             correlation_id: correlation_id.to_string(),
@@ -628,10 +660,39 @@ pub fn compute_hmac_signature(secret: &str, payload: &[u8]) -> String {
     format!("sha256={}", hex::encode(mac.finalize().into_bytes()))
 }
 
+/// Compute replay-resistant timestamp-bound HMAC-SHA256 (`v1=<hex>` over `"{timestamp}.{payload}"`, `F-27`).
+pub fn compute_timestamped_hmac_signature(secret: &str, timestamp: &str, payload: &[u8]) -> String {
+    let mut mac = HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts any key size");
+    mac.update(timestamp.as_bytes());
+    mac.update(b".");
+    mac.update(payload);
+    format!("v1={}", hex::encode(mac.finalize().into_bytes()))
+}
+
 fn verify_webhook_auth(headers: &HeaderMap, raw_body: &[u8], secret: &str) -> bool {
     if let Some(sig) = header_str(headers, "x-craftoria-signature")
         .or_else(|| header_str(headers, "x-hub-signature-256"))
     {
+        // Preferred replay-resistant `v1=` signature binds `x-craftoria-timestamp` + body (`F-27`).
+        if let Some(v1_hex) = sig.strip_prefix("v1=") {
+            let Some(ts_raw) = header_str(headers, "x-craftoria-timestamp")
+                .or_else(|| header_str(headers, "x-webhook-timestamp"))
+            else {
+                return false;
+            };
+            if let Ok(sig_bytes) = hex::decode(v1_hex.trim())
+                && let Ok(mut mac) = HmacSha256::new_from_slice(secret.as_bytes())
+            {
+                mac.update(ts_raw.as_bytes());
+                mac.update(b".");
+                mac.update(raw_body);
+                if mac.verify_slice(&sig_bytes).is_ok() {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         let hex_part = sig.strip_prefix("sha256=").unwrap_or(&sig);
         if let Ok(sig_bytes) = hex::decode(hex_part.trim())
             && let Ok(mut mac) = HmacSha256::new_from_slice(secret.as_bytes())

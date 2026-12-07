@@ -272,6 +272,9 @@ pub struct ServerConfig {
     pub session_ttl_hours: i64,
     #[serde(default = "default_pairing_code_ttl_secs")]
     pub pairing_code_ttl_secs: u64,
+    /// Explicit reverse-proxy IPs allowed to supply `X-Forwarded-For` / `X-Forwarded-Proto` (`F-14`, `F-35`).
+    #[serde(default)]
+    pub trusted_proxies: Vec<String>,
 }
 
 fn default_login_rate_limit_per_min() -> u32 {
@@ -510,6 +513,7 @@ impl Default for AppConfig {
                 api_rate_limit_burst: default_api_rate_limit_burst(),
                 session_ttl_hours: default_session_ttl_hours(),
                 pairing_code_ttl_secs: default_pairing_code_ttl_secs(),
+                trusted_proxies: Vec::new(),
             },
             database: DatabaseConfig {
                 path: PathBuf::from("data/craftoria.db"),

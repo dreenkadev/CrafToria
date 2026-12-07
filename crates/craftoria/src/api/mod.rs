@@ -593,11 +593,13 @@ async fn gateway_security_and_rate_limit(
             .insert(HeaderName::from_static("x-correlation-id"), hv);
     }
 
-    let is_api_surface =
-        (path.starts_with("/api/") && path != "/api/v1/ws") || path.starts_with("/v1/");
+    let is_api_surface = path.starts_with("/api/") || path.starts_with("/v1/");
 
     if is_api_surface {
-        let client_key = format!("api:{}", client_key_from_headers(req.headers()));
+        let client_key = format!(
+            "api:{}",
+            client_key_from_headers(req.headers(), &state.config.server.trusted_proxies)
+        );
         let (allowed, wait_secs) = state
             .rate_limiter
             .allow(

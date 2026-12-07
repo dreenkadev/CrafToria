@@ -1868,7 +1868,12 @@ async fn j_authz_scopes_and_migration_v10_to_v11_preservation() {
     for entry in std::fs::read_dir(&workspace_mig_dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
-        if !name.starts_with("0011_") {
+        let ver = name
+            .split('_')
+            .next()
+            .and_then(|p| p.parse::<u32>().ok())
+            .unwrap_or(u32::MAX);
+        if ver < 11 {
             std::fs::copy(&path, pre_dir.join(name)).unwrap();
         }
     }

@@ -1708,7 +1708,12 @@ async fn g_migration_v7_to_v8_upgrade_and_fk_integrity_preserves_existing_data()
     for entry in std::fs::read_dir(&src_migs).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with("0008") {
+        let ver = name
+            .split('_')
+            .next()
+            .and_then(|p| p.parse::<u32>().ok())
+            .unwrap_or(u32::MAX);
+        if ver < 8 {
             std::fs::copy(entry.path(), migs_v7_dir.join(&name)).unwrap();
         }
     }

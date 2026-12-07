@@ -481,18 +481,31 @@ impl ImportExportService {
         // 1. Permission Profiles (`I1`)
         let mut profile_id_map: HashMap<String, String> = HashMap::new();
         for p in &bundle.permission_profiles {
-            if p.is_builtin {
-                profile_id_map.insert(p.id.clone(), p.id.clone());
-                continue;
-            }
-            let existing: Option<(String,)> =
-                sqlx::query_as("SELECT id FROM permission_profiles WHERE name = ? OR id = ?")
-                    .bind(&p.name)
-                    .bind(&p.id)
-                    .fetch_optional(self.db.read_pool())
-                    .await?;
+            let existing: Option<(String, i64)> = sqlx::query_as(
+                "SELECT id, is_builtin FROM permission_profiles WHERE name = ? OR id = ?",
+            )
+            .bind(&p.name)
+            .bind(&p.id)
+            .fetch_optional(self.db.read_pool())
+            .await?;
 
-            if let Some((ex_id,)) = existing {
+            if let Some((ex_id, ex_is_builtin)) = existing {
+                if ex_is_builtin == 1 {
+                    if matches!(input.conflict_policy, ConflictPolicy::Overwrite) && !p.is_builtin {
+                        return Err(CraftoriaError::forbidden(
+                            "BUILTIN_RESOURCE_IMMUTABLE",
+                            format!("cannot overwrite built-in permission profile '{}'", p.name),
+                        ));
+                    }
+                    profile_id_map.insert(p.id.clone(), ex_id);
+                    report.skipped.push(format!("profile:{}", p.name));
+                    continue;
+                }
+                if p.is_builtin {
+                    profile_id_map.insert(p.id.clone(), ex_id);
+                    report.skipped.push(format!("profile:{}", p.name));
+                    continue;
+                }
                 match input.conflict_policy {
                     ConflictPolicy::Skip => {
                         profile_id_map.insert(p.id.clone(), ex_id);
@@ -502,8 +515,8 @@ impl ImportExportService {
                     ConflictPolicy::Overwrite => {
                         let rules_str = serde_json::to_string(&p.rules).unwrap_or_default();
                         let mut tx = self.db.begin_write().await?;
-                        sqlx::query(
-                            "UPDATE permission_profiles SET description = ?, rules_json = ?, default_risk_policy = ?, updated_at = ? WHERE id = ?",
+                        let res = sqlx::query(
+                            "UPDATE permission_profiles SET description = ?, rules_json = ?, default_risk_policy = ?, updated_at = ? WHERE id = ? AND is_builtin = 0",
                         )
                         .bind(&p.description)
                         .bind(&rules_str)
@@ -513,6 +526,15 @@ impl ImportExportService {
                         .execute(&mut *tx)
                         .await?;
                         tx.commit().await?;
+                        if res.rows_affected() == 0 {
+                            return Err(CraftoriaError::forbidden(
+                                "BUILTIN_RESOURCE_IMMUTABLE",
+                                format!(
+                                    "cannot overwrite built-in permission profile '{}'",
+                                    p.name
+                                ),
+                            ));
+                        }
                         profile_id_map.insert(p.id.clone(), ex_id);
                         report.imported_profiles += 1;
                         report.overwritten.push(format!("profile:{}", p.name));
@@ -520,6 +542,9 @@ impl ImportExportService {
                     }
                     ConflictPolicy::Rename => {}
                 }
+            } else if p.is_builtin {
+                profile_id_map.insert(p.id.clone(), p.id.clone());
+                continue;
             }
 
             let new_pid = format!("prof_{}", new_id());
@@ -566,14 +591,26 @@ impl ImportExportService {
         let existing_roles = self.agents.list_roles().await?;
         let mut role_id_map: HashMap<String, String> = HashMap::new();
         for r in &bundle.agent_roles {
-            if r.is_builtin {
-                role_id_map.insert(r.id.clone(), r.id.clone());
-                continue;
-            }
             if let Some(ex) = existing_roles
                 .iter()
                 .find(|er| er.name == r.name || er.id == r.id)
             {
+                if ex.is_builtin {
+                    if matches!(input.conflict_policy, ConflictPolicy::Overwrite) && !r.is_builtin {
+                        return Err(CraftoriaError::forbidden(
+                            "BUILTIN_RESOURCE_IMMUTABLE",
+                            format!("cannot overwrite built-in agent role '{}'", r.name),
+                        ));
+                    }
+                    role_id_map.insert(r.id.clone(), ex.id.clone());
+                    report.skipped.push(format!("role:{}", r.name));
+                    continue;
+                }
+                if r.is_builtin {
+                    role_id_map.insert(r.id.clone(), ex.id.clone());
+                    report.skipped.push(format!("role:{}", r.name));
+                    continue;
+                }
                 match input.conflict_policy {
                     ConflictPolicy::Skip => {
                         role_id_map.insert(r.id.clone(), ex.id.clone());
@@ -607,6 +644,9 @@ impl ImportExportService {
                     }
                     ConflictPolicy::Rename => {}
                 }
+            } else if r.is_builtin {
+                role_id_map.insert(r.id.clone(), r.id.clone());
+                continue;
             }
 
             let new_name = if existing_roles.iter().any(|er| er.name == r.name) {

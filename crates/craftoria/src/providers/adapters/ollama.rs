@@ -6,7 +6,7 @@ use serde::Deserialize;
 use tokio::sync::mpsc;
 
 use crate::core::ids::new_id;
-use crate::core::types::ProviderType;
+use crate::core::types::{MessageRole, ProviderType};
 use crate::providers::adapters::openai::{map_http_error, map_reqwest_error};
 use crate::providers::adapters::{
     AdapterCallContext, AdapterCapabilities, ProviderAdapter, verify_outbound_target,
@@ -17,12 +17,12 @@ use crate::providers::types::{
 };
 
 pub struct OllamaAdapter {
-    client: reqwest::Client,
+    _client: reqwest::Client,
 }
 
 impl OllamaAdapter {
     pub fn new(client: reqwest::Client) -> Self {
-        Self { client }
+        Self { _client: client }
     }
 
     fn build_body(&self, req: &NormalizedChatRequest) -> serde_json::Value {
@@ -57,6 +57,28 @@ impl OllamaAdapter {
                         images.into_iter().map(serde_json::Value::String).collect(),
                     );
                 }
+                if m.role == MessageRole::Assistant && !m.tool_calls.is_empty() {
+                    obj["tool_calls"] = serde_json::Value::Array(
+                        m.tool_calls
+                            .iter()
+                            .map(|tc| {
+                                serde_json::json!({
+                                    "id": tc.id,
+                                    "type": "function",
+                                    "function": {
+                                        "name": tc.name,
+                                        "arguments": tc.arguments
+                                    }
+                                })
+                            })
+                            .collect(),
+                    );
+                }
+                if m.role == MessageRole::Tool
+                    && let Some(ref tc_id) = m.tool_call_id
+                {
+                    obj["tool_call_id"] = serde_json::Value::String(tc_id.clone());
+                }
                 obj
             })
             .collect();
@@ -66,6 +88,17 @@ impl OllamaAdapter {
             "messages": messages,
             "stream": req.stream,
         });
+
+        let mut options = serde_json::Map::new();
+        if let Some(temp) = req.temperature {
+            options.insert("temperature".to_string(), serde_json::json!(temp));
+        }
+        if let Some(max_toks) = req.max_tokens {
+            options.insert("num_predict".to_string(), serde_json::json!(max_toks));
+        }
+        if !options.is_empty() {
+            body["options"] = serde_json::Value::Object(options);
+        }
 
         if !req.tools.is_empty() {
             let tools: Vec<serde_json::Value> = req
@@ -115,11 +148,11 @@ impl ProviderAdapter for OllamaAdapter {
         req.stream = false;
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/api/chat");
-        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
-            .await?;
+        let client =
+            verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
+                .await?;
 
-        let resp = self
-            .client
+        let resp = client
             .post(&endpoint)
             .timeout(ctx.timeout)
             .json(&self.build_body(&req))
@@ -152,11 +185,11 @@ impl ProviderAdapter for OllamaAdapter {
         req.stream = true;
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/api/chat");
-        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
-            .await?;
+        let client =
+            verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
+                .await?;
 
-        let resp = self
-            .client
+        let resp = client
             .post(&endpoint)
             .timeout(ctx.timeout)
             .json(&self.build_body(&req))
@@ -244,12 +277,12 @@ impl ProviderAdapter for OllamaAdapter {
     async fn health_check(&self, ctx: &AdapterCallContext) -> Result<u64, ProviderError> {
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/api/tags");
-        verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
-            .await?;
+        let client =
+            verify_outbound_target(&endpoint, ProviderType::Ollama, ctx.allow_private_endpoints)
+                .await?;
 
         let started = Instant::now();
-        let resp = self
-            .client
+        let resp = client
             .get(&endpoint)
             .timeout(ctx.timeout)
             .send()

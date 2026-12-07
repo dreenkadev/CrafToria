@@ -17,12 +17,12 @@ use crate::providers::types::{
 };
 
 pub struct AnthropicAdapter {
-    client: reqwest::Client,
+    _client: reqwest::Client,
 }
 
 impl AnthropicAdapter {
     pub fn new(client: reqwest::Client) -> Self {
-        Self { client }
+        Self { _client: client }
     }
 
     fn build_body(&self, req: &NormalizedChatRequest) -> serde_json::Value {
@@ -77,14 +77,28 @@ impl AnthropicAdapter {
                     }
                 }
                 MessageRole::Tool => {
-                    messages.push(serde_json::json!({
-                        "role": "user",
-                        "content": [{
-                            "type": "tool_result",
-                            "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
-                            "content": m.content
-                        }]
-                    }));
+                    let result_block = serde_json::json!({
+                        "type": "tool_result",
+                        "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
+                        "content": m.content
+                    });
+                    // Coalesce consecutive tool results into a single `user` message as required by Anthropic Messages API (`F-20`).
+                    if let Some(last) = messages.last_mut()
+                        && last.get("role").and_then(|v| v.as_str()) == Some("user")
+                        && let Some(arr) = last.get_mut("content").and_then(|v| v.as_array_mut())
+                        && arr
+                            .first()
+                            .and_then(|b| b.get("type"))
+                            .and_then(|v| v.as_str())
+                            == Some("tool_result")
+                    {
+                        arr.push(result_block);
+                    } else {
+                        messages.push(serde_json::json!({
+                            "role": "user",
+                            "content": [result_block]
+                        }));
+                    }
                 }
                 MessageRole::Assistant => {
                     if m.tool_calls.is_empty() {
@@ -172,7 +186,7 @@ impl ProviderAdapter for AnthropicAdapter {
         req.stream = false;
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/v1/messages");
-        verify_outbound_target(
+        let client = verify_outbound_target(
             &endpoint,
             ProviderType::Anthropic,
             ctx.allow_private_endpoints,
@@ -184,8 +198,7 @@ impl ProviderAdapter for AnthropicAdapter {
             .as_deref()
             .ok_or_else(|| ProviderError::AuthInvalid("Anthropic API key missing".into()))?;
 
-        let resp = self
-            .client
+        let resp = client
             .post(&endpoint)
             .timeout(ctx.timeout)
             .header("x-api-key", api_key)
@@ -244,7 +257,7 @@ impl ProviderAdapter for AnthropicAdapter {
         req.stream = true;
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/v1/messages");
-        verify_outbound_target(
+        let client = verify_outbound_target(
             &endpoint,
             ProviderType::Anthropic,
             ctx.allow_private_endpoints,
@@ -256,8 +269,7 @@ impl ProviderAdapter for AnthropicAdapter {
             .as_deref()
             .ok_or_else(|| ProviderError::AuthInvalid("Anthropic API key missing".into()))?;
 
-        let resp = self
-            .client
+        let resp = client
             .post(&endpoint)
             .timeout(ctx.timeout)
             .header("x-api-key", api_key)
@@ -304,6 +316,27 @@ impl ProviderAdapter for AnthropicAdapter {
                 };
                 let ev_type = ev.get("type").and_then(|v| v.as_str()).unwrap_or("");
                 match ev_type {
+                    "error" => {
+                        let err_msg = ev
+                            .pointer("/error/message")
+                            .and_then(|v| v.as_str())
+                            .or_else(|| ev.get("message").and_then(|v| v.as_str()))
+                            .unwrap_or("Anthropic stream returned an error event");
+                        let err_type = ev
+                            .pointer("/error/type")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("api_error");
+                        if err_type == "overloaded_error" || err_type == "rate_limit_error" {
+                            return Err(ProviderError::RateLimited {
+                                retry_after_ms: None,
+                                message: err_msg.to_string(),
+                            });
+                        }
+                        return Err(ProviderError::ServerError {
+                            status: 502,
+                            message: format!("{err_type}: {err_msg}"),
+                        });
+                    }
                     "message_start" => {
                         if let Some(u) = ev
                             .pointer("/message/usage/input_tokens")
@@ -424,7 +457,7 @@ impl ProviderAdapter for AnthropicAdapter {
     async fn health_check(&self, ctx: &AdapterCallContext) -> Result<u64, ProviderError> {
         let base = ctx.base_url.trim_end_matches('/');
         let endpoint = format!("{base}/v1/models");
-        verify_outbound_target(
+        let client = verify_outbound_target(
             &endpoint,
             ProviderType::Anthropic,
             ctx.allow_private_endpoints,
@@ -437,8 +470,7 @@ impl ProviderAdapter for AnthropicAdapter {
             .ok_or_else(|| ProviderError::AuthInvalid("Anthropic API key missing".into()))?;
 
         let started = Instant::now();
-        let resp = self
-            .client
+        let resp = client
             .get(&endpoint)
             .timeout(ctx.timeout)
             .header("x-api-key", api_key)

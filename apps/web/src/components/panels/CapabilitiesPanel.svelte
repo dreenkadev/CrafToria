@@ -257,7 +257,7 @@
       <div class="card col">
         <strong>Memory Entries ({memories.length})</strong>
         {#each memories.slice(0, 10) as mem}
-          <div class="muted">{String(mem.summary || mem.key || mem.id)}</div>
+          <div class="muted">{String(mem.content || mem.summary || mem.key || mem.id)}</div>
         {:else}
           <div class="muted">No stored user memories yet.</div>
         {/each}

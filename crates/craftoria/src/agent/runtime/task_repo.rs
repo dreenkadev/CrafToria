@@ -40,6 +40,8 @@ pub struct TaskCheckpoint {
     pub in_loop_messages: Vec<ProviderMessage>,
     pub explicit_model_id: Option<String>,
     pub file_refs: Vec<String>,
+    #[serde(default)]
+    pub attachments: Vec<crate::providers::MediaAttachment>,
     pub max_iterations: Option<u32>,
     pub is_subagent: bool,
 }
@@ -1282,6 +1284,15 @@ impl TaskRepository {
                 }
             }
 
+            tx.commit().await?;
+        }
+
+        // Always recover orphaned running tool executions, stuck running agents,
+        // active workflow runs, and running batches on startup even if `tasks` had no
+        // CREATED/PLANNING/RUNNING rows (e.g. task crashed after terminal write or while
+        // awaiting approval / driving a workflow/batch) (`F-07`, `K6`).
+        {
+            let mut tx = self.db.begin_write().await?;
             sqlx::query(
                 "UPDATE tool_executions SET status = 'failed', error_text = 'interrupted by backend restart' WHERE status = 'running'",
             )
@@ -1289,9 +1300,28 @@ impl TaskRepository {
             .await?;
 
             sqlx::query(
-                "UPDATE agents SET status = 'idle', updated_at = ? WHERE status = 'running'",
+                "UPDATE agents SET status = 'idle', updated_at = ? WHERE status = 'running' AND enabled = 1",
             )
             .bind(&now)
+            .execute(&mut *tx)
+            .await?;
+
+            let interrupted_err = serde_json::json!({
+                "code": "WORKFLOW_INTERRUPTED_BY_RESTART",
+                "message": "workflow run interrupted by backend restart"
+            })
+            .to_string();
+            sqlx::query(
+                "UPDATE workflow_runs SET status = 'failed', error_json = COALESCE(error_json, ?), completed_at = COALESCE(completed_at, ?), pending_approval_id = NULL WHERE status IN ('running', 'awaiting_approval')",
+            )
+            .bind(&interrupted_err)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await?;
+
+            sqlx::query(
+                "UPDATE batches SET status = 'paused', paused_reason = COALESCE(paused_reason, 'interrupted by backend restart') WHERE status = 'running'",
+            )
             .execute(&mut *tx)
             .await?;
 

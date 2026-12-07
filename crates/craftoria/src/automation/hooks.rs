@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use serde_json::Value;
-use tokio::sync::{RwLock, broadcast};
+use tokio::sync::{RwLock, Semaphore, broadcast};
 use tracing::{error, info, warn};
 
 use crate::agent::WorkflowService;
@@ -29,9 +29,9 @@ pub struct EventHookService {
     audit: AuditLogger,
     events: EventBus,
     config: AutomationConfig,
-    /// Maps `event_id -> hook_depth` so multi-hop event chains across notifications/workflows/tasks
+    /// Maps `event_id -> hook_depth` with bounded FIFO eviction so multi-hop event chains
     /// cannot bypass `max_depth` even when intermediate events don't carry `hook_depth` in payload.
-    causation_depths: Arc<RwLock<HashMap<String, u32>>>,
+    causation_depths: Arc<RwLock<(HashMap<String, u32>, VecDeque<String>)>>,
     workflows: Option<WorkflowService>,
 }
 
@@ -49,7 +49,7 @@ impl EventHookService {
             audit,
             events,
             config,
-            causation_depths: Arc::new(RwLock::new(HashMap::new())),
+            causation_depths: Arc::new(RwLock::new((HashMap::new(), VecDeque::new()))),
             workflows: None,
         }
     }
@@ -225,10 +225,18 @@ impl EventHookService {
         let current_depth = self.resolve_event_depth(envelope).await;
         {
             let mut guard = self.causation_depths.write().await;
-            if guard.len() >= 4096 {
-                guard.clear();
+            let (map, order) = &mut *guard;
+            if !map.contains_key(&envelope.event_id) {
+                while map.len() >= 4096 {
+                    if let Some(oldest) = order.pop_front() {
+                        map.remove(&oldest);
+                    } else {
+                        break;
+                    }
+                }
+                order.push_back(envelope.event_id.clone());
             }
-            guard.insert(envelope.event_id.clone(), current_depth);
+            map.insert(envelope.event_id.clone(), current_depth);
         }
 
         let hooks = self
@@ -392,7 +400,7 @@ impl EventHookService {
 
         let mut causation_depth = 0u32;
         if let Some(ref cid) = envelope.causation_id {
-            if let Some(d) = self.causation_depths.read().await.get(cid).copied() {
+            if let Some(d) = self.causation_depths.read().await.0.get(cid).copied() {
                 causation_depth = d;
             } else if let Ok(Some((d,))) = sqlx::query_as::<_, (i64,)>(
                 "SELECT depth FROM hook_executions WHERE trigger_event_id = ? ORDER BY depth DESC LIMIT 1",
@@ -427,13 +435,21 @@ impl EventHookService {
                             hook.name, envelope.event_type, envelope.aggregate_id
                         )
                     });
+                let agent_workspace_id: Option<String> =
+                    sqlx::query_scalar("SELECT workspace_id FROM agents WHERE id = ?")
+                        .bind(&hook.target_id)
+                        .fetch_optional(self.repo.db().read_pool())
+                        .await
+                        .ok()
+                        .flatten()
+                        .flatten();
                 let task = self
                     .runtime
                     .submit_task_with_origin(
                         SubmitTaskInput {
                             agent_id: hook.target_id.clone(),
                             session_id: None,
-                            workspace_id: None,
+                            workspace_id: agent_workspace_id,
                             goal_id: None,
                             prompt,
                             file_refs: Vec::new(),
@@ -594,6 +610,7 @@ pub fn spawn_hook_listener(
     shutdown: tokio_util::sync::CancellationToken,
 ) {
     tokio::spawn(async move {
+        let concurrency = Arc::new(Semaphore::new(32));
         loop {
             tokio::select! {
                 _ = shutdown.cancelled() => break,
@@ -601,7 +618,11 @@ pub fn spawn_hook_listener(
                     match msg {
                         Ok(envelope) => {
                             let svc = service.clone();
+                            let sem = concurrency.clone();
                             tokio::spawn(async move {
+                                let Ok(_permit) = sem.acquire_owned().await else {
+                                    return;
+                                };
                                 if let Err(err) = svc.process_event(&envelope).await {
                                     warn!(
                                         event_type = %envelope.event_type,

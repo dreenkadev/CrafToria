@@ -77,6 +77,12 @@ pub struct TestHarness {
     pub mocks: HashMap<String, MockProviderAdapter>,
 }
 
+impl Drop for TestHarness {
+    fn drop(&mut self) {
+        self.state.cancel_background_workers();
+    }
+}
+
 impl TestHarness {
     pub async fn new(require_auth: bool) -> Self {
         let temp_dir = TempDir::new().expect("tempdir");

@@ -60,6 +60,10 @@ impl ToolHandler for DelegateTaskTool {
         true
     }
 
+    fn execution_timeout(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs(360))
+    }
+
     async fn execute(
         &self,
         ctx: &ToolContext,
@@ -146,6 +150,10 @@ impl ToolHandler for DelegateParallelTool {
 
     fn is_builtin(&self) -> bool {
         true
+    }
+
+    fn execution_timeout(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs(360))
     }
 
     async fn execute(

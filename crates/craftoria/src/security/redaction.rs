@@ -197,6 +197,67 @@ impl SecretRedactor {
             other => other.clone(),
         }
     }
+
+    pub fn max_secret_tail_bytes(&self) -> usize {
+        let max_reg = self
+            .registered
+            .read()
+            .expect("redactor lock poisoned")
+            .iter()
+            .map(|s| s.len())
+            .max()
+            .unwrap_or(0);
+        // Keep enough tail overlap to catch split token patterns (e.g. sk-..., Bearer ..., JWT) + registered secrets.
+        max_reg.max(64).min(512)
+    }
+}
+
+/// Sliding-window streaming secret redactor preventing cross-chunk secret leaks (`F-17`).
+pub struct StreamingSecretRedactor {
+    redactor: SecretRedactor,
+    pending: String,
+    tail_keep: usize,
+}
+
+impl StreamingSecretRedactor {
+    pub fn new(redactor: SecretRedactor) -> Self {
+        let tail_keep = redactor.max_secret_tail_bytes();
+        Self {
+            redactor,
+            pending: String::new(),
+            tail_keep,
+        }
+    }
+
+    pub fn push(&mut self, chunk: &str) -> String {
+        if chunk.is_empty() {
+            return String::new();
+        }
+        self.pending.push_str(chunk);
+        // Always redact accumulated window before slicing off safe prefix.
+        self.pending = self.redactor.redact_str(&self.pending);
+        if self.pending.len() <= self.tail_keep {
+            return String::new();
+        }
+        let mut split_at = self.pending.len() - self.tail_keep;
+        while split_at > 0 && !self.pending.is_char_boundary(split_at) {
+            split_at -= 1;
+        }
+        if split_at == 0 {
+            return String::new();
+        }
+        let emit = self.pending[..split_at].to_string();
+        self.pending = self.pending[split_at..].to_string();
+        emit
+    }
+
+    pub fn finish(&mut self) -> String {
+        if self.pending.is_empty() {
+            return String::new();
+        }
+        let rest = std::mem::take(&mut self.pending);
+        self.redactor.redact_str(&rest)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -559,6 +620,12 @@ impl EncryptedVaultSecretStore {
             master_key_env_name,
             explicit_master_key,
         )?;
+        // Register the vault master key hex (and explicit override) with SecretRedactor (`F-09`)
+        // so it can never leak via logs, tool outputs, errors, or backups.
+        redactor.register_secret(&hex::encode(raw_key_bytes));
+        if let Some(explicit) = explicit_master_key {
+            redactor.register_secret(explicit);
+        }
         let unbound = aead::UnboundKey::new(&aead::AES_256_GCM, &raw_key_bytes).map_err(|_| {
             CraftoriaError::Config("SECRET_KEY_INVALID: invalid AES-256 key".into())
         })?;

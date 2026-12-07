@@ -298,18 +298,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             ConfigCliCommand::Show { json } => {
-                let state = AppState::initialize(config.clone(), CraftoriaPorts::default()).await?;
+                let state =
+                    AppState::initialize_cli(config.clone(), CraftoriaPorts::default()).await?;
                 let snap = state
                     .config_store
                     .build_public_config_snapshot(&state.config)
                     .await;
-                state.automation.shutdown();
+                state.shutdown_tools().await;
                 state.db.shutdown().await;
                 let snap = snap?;
                 if json {
                     println!("{}", serde_json::to_string_pretty(&snap)?);
                 } else {
-                    println!("{}", toml::to_string_pretty(&state.config)?);
+                    match toml::to_string_pretty(&snap) {
+                        Ok(t) => println!("{t}"),
+                        Err(_) => println!("{}", serde_json::to_string_pretty(&snap)?),
+                    }
                 }
             }
         },
@@ -334,7 +338,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     );
                 }
             } else {
-                let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+                let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
                 let health = state
                     .monitor
                     .evaluate_health(
@@ -357,7 +361,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         &state.events,
                     )
                     .await?;
-                state.automation.shutdown();
+                state.shutdown_tools().await;
                 state.db.shutdown().await;
                 let payload = serde_json::json!({
                     "overall_status": health.overall_status,
@@ -404,7 +408,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 } else {
-                    let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+                    let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
                     let parsed_st = status
                         .as_deref()
                         .map(|s| {
@@ -417,7 +421,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .tasks()
                         .list_tasks(parsed_st, None, None, None, limit)
                         .await;
-                    state.automation.shutdown();
+                    state.shutdown_tools().await;
                     state.db.shutdown().await;
                     let tasks = tasks?;
                     if json {
@@ -441,9 +445,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .await?;
                     println!("{}", serde_json::to_string_pretty(&res["data"])?);
                 } else {
-                    let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+                    let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
                     let task = state.runtime.tasks().get_task(&id).await;
-                    state.automation.shutdown();
+                    state.shutdown_tools().await;
                     state.db.shutdown().await;
                     let task = task?.ok_or_else(|| format!("task '{id}' not found"))?;
                     if json {
@@ -482,7 +486,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         );
                     }
                 } else {
-                    let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+                    let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
                     let submitted = state
                         .runtime
                         .submit_task(SubmitTaskInput {
@@ -501,25 +505,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             is_subagent: false,
                         })
                         .await;
-                    state.automation.shutdown();
+                    let mut final_task = submitted?;
+                    // Wait for local CLI task execution to reach a settled state before shutting down (`F-07`).
+                    let deadline =
+                        tokio::time::Instant::now() + std::time::Duration::from_secs(300);
+                    while tokio::time::Instant::now() < deadline {
+                        if let Ok(Some(cur)) = state.runtime.tasks().get_task(&final_task.id).await
+                        {
+                            final_task = cur;
+                            if matches!(
+                                final_task.status,
+                                craftoria::core::TaskStatus::Completed
+                                    | craftoria::core::TaskStatus::Failed
+                                    | craftoria::core::TaskStatus::Cancelled
+                                    | craftoria::core::TaskStatus::Paused
+                                    | craftoria::core::TaskStatus::WaitingForInput
+                                    | craftoria::core::TaskStatus::AwaitingApproval
+                            ) {
+                                break;
+                            }
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    }
+                    state.shutdown_tools().await;
                     state.db.shutdown().await;
-                    let task = submitted?;
+                    let task = final_task;
                     if json {
                         println!("{}", serde_json::to_string_pretty(&task)?);
                     } else {
                         println!(
-                            "Submitted task {} (status={})",
+                            "Task {} finished (status={})",
                             task.id,
                             task.status.as_str()
                         );
+                        if let Some(ref summary) = task.result_summary {
+                            println!("{summary}");
+                        }
                     }
                 }
             }
         },
         Commands::Plugin { action } => {
-            let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+            let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
             let res = craftoria::plugins::run_plugin_cli(&state.plugins, action).await;
-            state.automation.shutdown();
+            state.shutdown_tools().await;
             state.db.shutdown().await;
             res?;
         }
@@ -540,13 +569,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .await?;
                 res["data"].clone()
             } else {
-                let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+                let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
                 let corr = format!("cor_cli_{}", new_id());
                 let res = state
                     .import_export
                     .export_bundle(ExportBundleInput { resources }, "cli_owner", &corr)
                     .await;
-                state.automation.shutdown();
+                state.shutdown_tools().await;
                 state.db.shutdown().await;
                 serde_json::to_value(res?)?
             };
@@ -590,7 +619,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     remote_post_json(&srv, "/api/v1/import", token.as_deref(), &payload).await?;
                 res["data"].clone()
             } else {
-                let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+                let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
                 let corr = format!("cor_cli_{}", new_id());
                 let res = state
                     .import_export
@@ -604,7 +633,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         &corr,
                     )
                     .await;
-                state.automation.shutdown();
+                state.shutdown_tools().await;
                 state.db.shutdown().await;
                 serde_json::to_value(res?)?
             };
@@ -624,7 +653,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 label,
                 json,
             } => {
-                let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+                let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
                 let workspaces = state
                     .workspaces_svc
                     .list_workspaces()
@@ -644,10 +673,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     artifacts_dir: Some(state.config.effective_artifacts_dir()),
                     skills_dir: Some(state.config.effective_skills_dir()),
                     config_snapshot: cfg_snap,
+                    redactor: Some(state.redactor.clone()),
                 };
                 let summary =
                     BackupService::create_full_backup(&state.db, &output, verify, &scope).await;
-                state.automation.shutdown();
+                state.shutdown_tools().await;
                 state.db.shutdown().await;
                 let summary = summary?;
                 if json {
@@ -731,7 +761,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     );
                 }
             };
-            let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+            let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
             let corr = format!("cor_cli_export_{}", new_id());
             let req = DataExportRequest {
                 entities,
@@ -748,7 +778,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .data_export
                 .export_data(&req, "cli_owner", &corr)
                 .await;
-            state.automation.shutdown();
+            state.shutdown_tools().await;
             state.db.shutdown().await;
             let outcome = outcome?;
             std::fs::write(&output, &outcome.body)?;
@@ -777,7 +807,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             password,
             device_name,
         } => {
-            let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+            let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
             let user_id = state.auth.ensure_owner_user(&username, &password).await?;
             let (token, device_id, session_id) = state
                 .auth
@@ -787,29 +817,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("Device ID:        {device_id}");
             println!("Session ID:       {session_id}");
             println!("Bearer Token:     {token}");
-            state.automation.shutdown();
+            state.shutdown_tools().await;
             state.db.shutdown().await;
         }
         Commands::Skill { action } => {
-            let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+            let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
             let res = craftoria::skills::run_skill_cli(&state.skills, action).await;
-            state.automation.shutdown();
+            state.shutdown_tools().await;
             state.db.shutdown().await;
             res?;
         }
         Commands::Agent { action } => {
-            let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+            let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
             let res = craftoria::agent::run_agent_cli(&state.agents, action).await;
-            state.automation.shutdown();
+            state.shutdown_tools().await;
             state.db.shutdown().await;
             res?;
         }
         Commands::Auth { action } => match action {
             AuthCliCommand::ResetPassword { username, password } => {
-                let state = AppState::initialize(config, CraftoriaPorts::default()).await?;
+                let state = AppState::initialize_cli(config, CraftoriaPorts::default()).await?;
                 let corr = format!("cor_cli_{}", new_id());
                 let res = state.auth.reset_password(&username, &password, &corr).await;
-                state.automation.shutdown();
+                state.shutdown_tools().await;
                 state.db.shutdown().await;
                 let revoked = res?;
                 println!("Password updated for '{username}'. Revoked {revoked} active session(s).");
@@ -817,9 +847,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         Commands::Security { action } => match action {
             SecurityCliCommand::Check => {
-                let state = AppState::initialize(config.clone(), CraftoriaPorts::default()).await?;
+                let state =
+                    AppState::initialize_cli(config.clone(), CraftoriaPorts::default()).await?;
                 let report = run_security_check(&state).await;
-                state.automation.shutdown();
+                state.shutdown_tools().await;
                 state.db.shutdown().await;
                 report?;
             }

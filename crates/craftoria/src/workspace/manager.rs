@@ -629,22 +629,56 @@ fn validate_workspace_root_path(raw_path: &str, db_path: &Path) -> Result<PathBu
         )
     })?;
 
-    // Reject registering filesystem root `/` or Craftoria's own database directory.
+    // Reject registering filesystem root `/`, sensitive OS directories, or any path overlapping
+    // Craftoria's own database/data directory (ancestor, equal, or descendant).
     if canonical_root.parent().is_none() {
         return Err(CraftoriaError::forbidden(
             "INVALID_WORKSPACE_PATH",
             "cannot register filesystem root as a workspace",
         ));
     }
+    for forbidden_prefix in ["/etc", "/proc", "/sys", "/dev", "/boot", "/root"] {
+        let p = Path::new(forbidden_prefix);
+        if canonical_root == p || canonical_root.starts_with(p) {
+            return Err(CraftoriaError::forbidden(
+                "PROTECTED_PATH_VIOLATION",
+                format!(
+                    "cannot register protected system path '{}' as a workspace",
+                    canonical_root.display()
+                ),
+            ));
+        }
+    }
     if let Some(db_parent) = db_path.parent()
         && !db_parent.as_os_str().is_empty()
         && let Ok(canon_db_parent) = std::fs::canonicalize(db_parent)
-        && canonical_root == canon_db_parent
     {
-        return Err(CraftoriaError::forbidden(
-            "PROTECTED_PATH_VIOLATION",
-            "cannot register Craftoria database directory as a workspace",
-        ));
+        if canonical_root == canon_db_parent || canon_db_parent.starts_with(&canonical_root) {
+            return Err(CraftoriaError::forbidden(
+                "PROTECTED_PATH_VIOLATION",
+                "cannot register Craftoria database/data directory or an ancestor of it as a workspace",
+            ));
+        }
+        for managed in [
+            "backups",
+            "plugins",
+            "checkpoints",
+            "artifacts",
+            "skills",
+            ".craftoria",
+            "logs",
+            "vault",
+        ] {
+            let managed_path = canon_db_parent.join(managed);
+            if canonical_root == managed_path || canonical_root.starts_with(&managed_path) {
+                return Err(CraftoriaError::forbidden(
+                    "PROTECTED_PATH_VIOLATION",
+                    format!(
+                        "cannot register Craftoria managed directory '{managed}' as a workspace"
+                    ),
+                ));
+            }
+        }
     }
 
     Ok(canonical_root)

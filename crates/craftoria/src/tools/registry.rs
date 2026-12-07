@@ -181,11 +181,24 @@ pub trait ToolHandler: Send + Sync {
     fn is_builtin(&self) -> bool {
         false
     }
+    /// Optional per-tool timeout override for long-running built-ins like `delegate_task` (`F-08`).
+    fn execution_timeout(&self) -> Option<std::time::Duration> {
+        None
+    }
     async fn execute(
         &self,
         ctx: &ToolContext,
         args: serde_json::Value,
     ) -> Result<ToolHandlerOutput>;
+    /// Cooperative cancellation entry point used by `ToolExecutor` (`F-08`).
+    async fn execute_cancellable(
+        &self,
+        ctx: &ToolContext,
+        args: serde_json::Value,
+        _cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<ToolHandlerOutput> {
+        self.execute(ctx, args).await
+    }
 }
 
 /// Centralized `D1` / `D10` / `M7` Tool Registry pairing persisted SQLite `tools` metadata
@@ -735,16 +748,21 @@ impl ToolHandler for DiscoverToolsTool {
         let parsed: DiscoverToolsArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
 
-        // Resolve caller agent's permission profile fail-closed (`D9` / `I1`).
-        let profile_id_opt: Option<String> =
-            sqlx::query_scalar("SELECT permission_profile_id FROM agents WHERE id = ?1")
-                .bind(&ctx.agent_id)
-                .fetch_optional(self.registry.db().read_pool())
-                .await?;
+        // Resolve caller agent's permission profile & role allowed_tools fail-closed (`D9`, `I1`, `F-24`).
+        let agent_meta: Option<(String, String)> = sqlx::query_as(
+            "SELECT a.permission_profile_id, r.allowed_tools_json FROM agents a JOIN agent_roles r ON r.id = a.role_id WHERE a.id = ?1",
+        )
+        .bind(&ctx.agent_id)
+        .fetch_optional(self.registry.db().read_pool())
+        .await?;
 
-        let profile = match profile_id_opt {
-            Some(pid) => self.registry.permissions().load_profile(&pid).await?,
-            None => None,
+        let (profile, role_allowed) = match agent_meta {
+            Some((pid, allowed_json)) => {
+                let prof = self.registry.permissions().load_profile(&pid).await?;
+                let allowed: Vec<String> = serde_json::from_str(&allowed_json).unwrap_or_default();
+                (prof, Some(allowed))
+            }
+            None => (None, None),
         };
 
         let tools = self
@@ -763,6 +781,12 @@ impl ToolHandler for DiscoverToolsTool {
         let items: Vec<serde_json::Value> = tools
             .into_iter()
             .filter(|t| self.registry.get_handler(&t.name).is_some())
+            .filter(|t| match &role_allowed {
+                Some(list) if !list.is_empty() && !list.iter().any(|x| x == "*") => {
+                    list.iter().any(|x| x == &t.name)
+                }
+                _ => true,
+            })
             .map(|t| {
                 let mut obj = serde_json::json!({
                     "name": t.name,

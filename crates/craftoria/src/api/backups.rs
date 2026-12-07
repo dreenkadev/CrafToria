@@ -89,6 +89,7 @@ pub async fn create_backup(
         artifacts_dir: Some(state.config.effective_artifacts_dir()),
         skills_dir: Some(state.config.effective_skills_dir()),
         config_snapshot: cfg_snap,
+        redactor: Some(state.redactor.clone()),
     };
 
     match BackupService::create_full_backup(&state.db, &output_path, true, &scope).await {
@@ -191,7 +192,8 @@ pub async fn restore_backup(
         skills_dir: Some(state.config.effective_skills_dir()),
     };
 
-    match BackupService::restore_full_backup(
+    match BackupService::restore_live_backup(
+        &state.db,
         &PathBuf::from(&record.archive_path),
         &target_db_path,
         &targets,

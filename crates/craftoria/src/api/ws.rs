@@ -450,14 +450,11 @@ fn can_subscribe_topic(principal: &AuthPrincipal, topic: &str) -> bool {
     }
     match topic {
         "*" => false,
-        "tasks" | "subagents" | "automation" => {
-            principal.has_scope("tasks:read") || principal.has_scope("automation:read")
-        }
+        "tasks" | "subagents" => principal.has_scope("tasks:read"),
+        "automation" => principal.has_scope("automation:read"),
         "agents" => principal.has_scope("agents:read") || principal.has_scope("tasks:read"),
-        "workspaces" => principal.has_scope("workspaces:read") || principal.has_scope("tasks:read"),
-        "artifacts" => {
-            principal.has_scope("artifacts:read") || principal.has_scope("workspaces:read")
-        }
+        "workspaces" => principal.has_scope("workspaces:read"),
+        "artifacts" => principal.has_scope("artifacts:read"),
         "notifications" => principal.has_scope("notifications:read"),
         "system" => principal.has_scope("system:read"),
         "observability" => {
@@ -534,29 +531,48 @@ fn domain_event_matches_topics(
     if (ev.event_type.starts_with("task.")
         || ev.event_type.starts_with("tool.")
         || ev.event_type.starts_with("agent.")
-        || ev.event_type.starts_with("subagent.")
-        || ev.event_type.starts_with("job.")
-        || ev.event_type.starts_with("scheduler.")
-        || ev.event_type.starts_with("heartbeat."))
-        && (topics.contains("tasks") || topics.contains("automation"))
+        || ev.event_type.starts_with("subagent."))
+        && topics.contains("tasks")
+        && principal.has_scope("tasks:read")
     {
         return true;
     }
-    if ev.event_type.starts_with("subagent.") && topics.contains("subagents") {
+    if (ev.event_type.starts_with("job.")
+        || ev.event_type.starts_with("scheduler.")
+        || ev.event_type.starts_with("heartbeat."))
+        && (topics.contains("automation") && principal.has_scope("automation:read")
+            || topics.contains("tasks") && principal.has_scope("tasks:read"))
+    {
         return true;
     }
-    if ev.event_type.starts_with("agent.") && topics.contains("agents") {
+    if ev.event_type.starts_with("subagent.")
+        && topics.contains("subagents")
+        && principal.has_scope("tasks:read")
+    {
         return true;
     }
-    if (ev.event_type.starts_with("approval.")
-        || ev.event_type.starts_with("notification.")
+    if ev.event_type.starts_with("agent.")
+        && topics.contains("agents")
+        && (principal.has_scope("agents:read") || principal.has_scope("tasks:read"))
+    {
+        return true;
+    }
+    if ev.event_type.starts_with("approval.")
+        && (topics.contains("notifications") || topics.contains("tasks"))
+        && (principal.has_scope("approvals:read") || principal.has_scope("notifications:read"))
+    {
+        return true;
+    }
+    if (ev.event_type.starts_with("notification.")
         || ev.event_type == "system.notification_created")
         && (topics.contains("notifications") || topics.contains("tasks"))
+        && principal.has_scope("notifications:read")
     {
         return true;
     }
     if ev.event_type.starts_with("workspace.")
         && (topics.contains("workspaces") || topics.contains("tasks"))
+        && principal.has_scope("workspaces:read")
     {
         return true;
     }
@@ -564,11 +580,13 @@ fn domain_event_matches_topics(
         && (topics.contains("artifacts")
             || topics.contains("workspaces")
             || topics.contains("tasks"))
+        && (principal.has_scope("artifacts:read") || principal.has_scope("workspaces:read"))
     {
         return true;
     }
     if (ev.event_type.starts_with("system.") || ev.event_type.starts_with("security."))
         && topics.contains("system")
+        && principal.has_scope("system:read")
     {
         return true;
     }
@@ -578,16 +596,19 @@ fn domain_event_matches_topics(
         || ev.event_type.starts_with("task.")
         || ev.event_type.starts_with("tool."))
         && topics.contains("observability")
+        && (principal.has_scope("observability:read") || principal.has_scope("system:read"))
     {
         return true;
     }
     if (ev.event_type.starts_with("world.") || ev.event_type.starts_with("progression."))
         && topics.contains("world")
+        && (principal.has_scope("world:read") || principal.has_scope("system:read"))
     {
         return true;
     }
     if let Some(sid) = ev.payload.get("session_id").and_then(|v| v.as_str())
         && topics.contains(&format!("session:{sid}"))
+        && principal.has_scope("sessions:read")
     {
         return true;
     }
@@ -602,11 +623,14 @@ fn stream_frame_matches_topics(
     if topics.is_empty() || topics.contains("*") {
         return principal.has_scope("*");
     }
-    if topics.contains("tasks") {
+    if topics.contains("tasks")
+        && (principal.has_scope("tasks:read") && principal.has_scope("sessions:read"))
+    {
         return true;
     }
     if let Some(sid) = sf.session_id()
         && topics.contains(&format!("session:{sid}"))
+        && principal.has_scope("sessions:read")
     {
         return true;
     }

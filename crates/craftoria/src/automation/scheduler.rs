@@ -449,7 +449,12 @@ impl SchedulerService {
         }
 
         let outcome = self
-            .execute_job_slot(job_id, true, correlation_id)
+            .execute_job_slot_inner(
+                job_id,
+                true,
+                idempotency_key.map(|k| (scope.as_str(), k)),
+                correlation_id,
+            )
             .await?
             .ok_or_else(|| {
                 CraftoriaError::not_found(
@@ -457,15 +462,6 @@ impl SchedulerService {
                     format!("scheduled job '{job_id}' not found"),
                 )
             })?;
-
-        if let Some(key) = idempotency_key {
-            let mut tx = self.repo.db().begin_write().await?;
-            let cached = serde_json::json!({ "data": outcome });
-            self.repo
-                .store_idempotency_in_tx(&mut tx, &scope, key, job_id, 202, &cached)
-                .await?;
-            tx.commit().await?;
-        }
 
         Ok(outcome)
     }
@@ -807,10 +803,33 @@ impl SchedulerService {
         manual_trigger: bool,
         correlation_id: &str,
     ) -> Result<Option<JobTriggerOutcome>> {
+        self.execute_job_slot_inner(job_id, manual_trigger, None, correlation_id)
+            .await
+    }
+
+    async fn execute_job_slot_inner(
+        &self,
+        job_id: &str,
+        manual_trigger: bool,
+        manual_idempotency: Option<(&str, &str)>,
+        correlation_id: &str,
+    ) -> Result<Option<JobTriggerOutcome>> {
         let now_dt = Utc::now();
         let now_iso = now_dt.to_rfc3339_opts(SecondsFormat::Millis, true);
 
         let mut tx = self.repo.db().begin_write().await?;
+        // Atomic idempotency check inside the SQLite write lock so concurrent manual triggers
+        // with the same Idempotency-Key never double-dispatch (`F-21`).
+        if let Some((scope, key)) = manual_idempotency
+            && let Some((_, cached)) = self
+                .repo
+                .check_idempotency_in_tx(&mut tx, scope, key, job_id)
+                .await?
+            && let Ok(outcome) = serde_json::from_value::<JobTriggerOutcome>(cached["data"].clone())
+        {
+            return Ok(Some(outcome));
+        }
+
         let Some(mut job) = self.repo.get_job_in_tx(&mut tx, job_id).await? else {
             return Ok(None);
         };
@@ -915,12 +934,27 @@ impl SchedulerService {
             let hb = self
                 .run_heartbeat_tick(&job.target_id, Some(&job.payload_json), correlation_id)
                 .await?;
-            return Ok(Some(JobTriggerOutcome {
+            let outcome = JobTriggerOutcome {
                 job_id: job.id,
                 task_id: hb.task_id,
                 workflow_run_id: None,
                 status: format!("{:?}", hb.status).to_lowercase(),
-            }));
+            };
+            if let Some((scope, key)) = manual_idempotency {
+                let mut itx = self.repo.db().begin_write().await?;
+                self.repo
+                    .store_idempotency_in_tx(
+                        &mut itx,
+                        scope,
+                        key,
+                        job_id,
+                        202,
+                        &serde_json::json!({ "data": &outcome }),
+                    )
+                    .await?;
+                itx.commit().await?;
+            }
+            return Ok(Some(outcome));
         }
 
         // Prepare AgentTask or Workflow dispatch inside the SAME SQLite write transaction (`F7`).
@@ -931,10 +965,11 @@ impl SchedulerService {
 
         match job.target_type {
             JobTargetType::AgentTask => {
-                let agent_row = sqlx::query("SELECT enabled, status FROM agents WHERE id = ?")
-                    .bind(&job.target_id)
-                    .fetch_optional(&mut *tx)
-                    .await?;
+                let agent_row =
+                    sqlx::query("SELECT enabled, status, workspace_id FROM agents WHERE id = ?")
+                        .bind(&job.target_id)
+                        .fetch_optional(&mut *tx)
+                        .await?;
                 let Some(ar) = agent_row else {
                     let msg = format!("target agent '{}' not found", job.target_id);
                     let mut fail_evts = Vec::new();
@@ -980,6 +1015,7 @@ impl SchedulerService {
                     return Err(CraftoriaError::validation("AGENT_DISABLED", msg));
                 }
 
+                let agent_workspace_id: Option<String> = ar.get("workspace_id");
                 let prompt = job
                     .payload_json
                     .get("prompt")
@@ -990,7 +1026,8 @@ impl SchedulerService {
                     .payload_json
                     .get("workspace_id")
                     .and_then(Value::as_str)
-                    .map(str::to_string);
+                    .map(str::to_string)
+                    .or(agent_workspace_id);
                 let session_id = job
                     .payload_json
                     .get("session_id")
@@ -1209,14 +1246,39 @@ impl SchedulerService {
         events_to_publish.push(trig_evt);
         events_to_publish.push(started_evt);
 
+        let outcome = JobTriggerOutcome {
+            job_id: job.id.clone(),
+            task_id: spawned_task.as_ref().map(|t| t.0.clone()),
+            workflow_run_id: workflow_run_id.clone(),
+            status: "CREATED".to_string(),
+        };
+        if let Some((scope, key)) = manual_idempotency {
+            self.repo
+                .store_idempotency_in_tx(
+                    &mut tx,
+                    scope,
+                    key,
+                    job_id,
+                    202,
+                    &serde_json::json!({ "data": &outcome }),
+                )
+                .await?;
+        }
+
         tx.commit().await?;
 
         for evt in events_to_publish {
             self.events.publish(evt);
         }
 
-        let task_id_out = spawned_task.as_ref().map(|t| t.0.clone());
         if let Some((tid, model_id, planning_mode, max_iter)) = spawned_task {
+            if !manual_trigger {
+                self.spawn_job_task_retry_observer(
+                    job.id.clone(),
+                    tid.clone(),
+                    correlation_id.to_string(),
+                );
+            }
             self.runtime
                 .spawn_existing_task(tid, model_id, planning_mode, Vec::new(), max_iter)
                 .await;
@@ -1235,12 +1297,87 @@ impl SchedulerService {
                 .await;
         }
 
-        Ok(Some(JobTriggerOutcome {
-            job_id: job.id,
-            task_id: task_id_out,
-            workflow_run_id,
-            status: "CREATED".to_string(),
-        }))
+        Ok(Some(outcome))
+    }
+
+    /// Observes the asynchronous outcome of a scheduled job's task so transient task failures
+    /// reschedule bounded retries on the job (`F8`, `F-21`).
+    fn spawn_job_task_retry_observer(
+        &self,
+        job_id: String,
+        task_id: String,
+        correlation_id: String,
+    ) {
+        let sched = self.clone();
+        let mut rx = self.events.subscribe();
+        tokio::spawn(async move {
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3600);
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep_until(deadline) => break,
+                    ev = rx.recv() => {
+                        match ev {
+                            Ok(env) if env.aggregate_id == task_id => {
+                                if env.event_type == "task.completed" || env.event_type == "task.cancelled" {
+                                    break;
+                                }
+                                if env.event_type == "task.failed" {
+                                    let err_code = env
+                                        .payload
+                                        .get("code")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("TASK_FAILED");
+                                    let err_msg = env
+                                        .payload
+                                        .get("message")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("scheduled job task failed");
+                                    if let Ok(mut tx) = sched.repo.db().begin_write().await {
+                                        if let Ok(Some(mut j)) = sched.repo.get_job_in_tx(&mut tx, &job_id).await {
+                                            // Only re-schedule if not manually paused/disabled.
+                                            if j.status != JobStatus::Paused && j.status != JobStatus::Disabled {
+                                                if let Ok(evts) = sched
+                                                    .record_dispatch_failure_in_tx(
+                                                        &mut tx,
+                                                        &mut j,
+                                                        Utc::now(),
+                                                        err_code,
+                                                        err_msg,
+                                                        &correlation_id,
+                                                    )
+                                                    .await
+                                                {
+                                                    if tx.commit().await.is_ok() {
+                                                        for e in evts {
+                                                            sched.events.publish(e);
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    break;
+                                }
+                            }
+                            Ok(_) => {}
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                if let Ok(Some(t)) = sched.runtime.tasks().get_task(&task_id).await {
+                                    if matches!(
+                                        t.status,
+                                        crate::core::TaskStatus::Completed
+                                            | crate::core::TaskStatus::Cancelled
+                                            | crate::core::TaskStatus::Failed
+                                    ) {
+                                        break;
+                                    }
+                                }
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                        }
+                    }
+                }
+            }
+        });
     }
 
     async fn record_dispatch_failure_in_tx(
@@ -1340,11 +1477,43 @@ impl SchedulerService {
     }
 }
 
-pub(crate) fn extract_entry_step_id(def: &Value) -> Option<String> {
+/// Selects the entry step for pre-creating an initial task ONLY when the workflow has
+/// a single unconditional root `agent_task` step. Any workflow with a leading
+/// `approval_gate`, multiple root steps, conditional root step, or non-agent root step
+/// returns `None` so `WorkflowService` drives the full DAG and enforces all gates (`F-08`).
+fn select_safe_single_entry_step(def: &Value) -> Option<&Value> {
     let steps = def.get("steps").and_then(Value::as_array)?;
-    let first = steps
+    let roots: Vec<&Value> = steps
         .iter()
-        .find(|s| s.get("agent_id").and_then(Value::as_str).is_some())?;
+        .filter(|s| {
+            s.get("depends_on")
+                .and_then(Value::as_array)
+                .is_none_or(|deps| deps.is_empty())
+        })
+        .collect();
+    if roots.len() != 1 {
+        return None;
+    }
+    let root = roots[0];
+    let step_type = root
+        .get("step_type")
+        .and_then(Value::as_str)
+        .unwrap_or("agent_task");
+    if step_type != "agent_task" {
+        return None;
+    }
+    if root.get("condition").is_some_and(|c| !c.is_null()) {
+        return None;
+    }
+    let agent_id = root.get("agent_id").and_then(Value::as_str)?;
+    if agent_id.trim().is_empty() {
+        return None;
+    }
+    Some(root)
+}
+
+pub(crate) fn extract_entry_step_id(def: &Value) -> Option<String> {
+    let first = select_safe_single_entry_step(def)?;
     first.get("id").and_then(Value::as_str).map(str::to_string)
 }
 
@@ -1352,10 +1521,7 @@ pub(crate) fn extract_entry_workflow_step(
     def: &Value,
     payload: &Value,
 ) -> Option<(String, String)> {
-    let steps = def.get("steps").and_then(Value::as_array)?;
-    let first = steps
-        .iter()
-        .find(|s| s.get("agent_id").and_then(Value::as_str).is_some())?;
+    let first = select_safe_single_entry_step(def)?;
     let agent_id = first.get("agent_id")?.as_str()?.to_string();
     let step_id = first.get("id").and_then(Value::as_str).unwrap_or("step_1");
     let prompt = payload

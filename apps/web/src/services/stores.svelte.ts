@@ -229,7 +229,7 @@ class DataStore {
       wsClient.onMessage((frame) => {
         this.handleWsFrame(frame);
       });
-      wsClient.subscribeTopics(['tasks', 'notifications', 'system', 'approvals', 'world']);
+      wsClient.subscribeTopics(['tasks', 'notifications', 'system', 'world']);
     }
     wsClient.connect();
   }
@@ -344,7 +344,19 @@ class DataStore {
       return;
     }
 
-    if (ev === 'task.stream.delta' || ev === 'task.delta') {
+    if (ev === 'stream.started') {
+      const sessionId = String(p.session_id || '');
+      const taskId = String(p.task_id || '');
+      if (sessionId) {
+        this.liveStreamBySession = {
+          ...this.liveStreamBySession,
+          [sessionId]: { taskId, text: '', toolActivity: null, active: true },
+        };
+      }
+      return;
+    }
+
+    if (ev === 'stream.text_delta' || ev === 'task.stream.delta' || ev === 'task.delta') {
       const sessionId = String(p.session_id || '');
       const taskId = String(p.task_id || '');
       const delta = String(p.delta || p.content || '');
@@ -363,6 +375,34 @@ class DataStore {
       return;
     }
 
+    if (ev === 'stream.tool_call_started' || ev === 'tool.execution_started') {
+      const sessionId = String(p.session_id || '');
+      if (sessionId) {
+        const cur = this.liveStreamBySession[sessionId] || {
+          taskId: String(p.task_id || ''),
+          text: '',
+          toolActivity: null,
+          active: true,
+        };
+        this.liveStreamBySession = {
+          ...this.liveStreamBySession,
+          [sessionId]: { ...cur, toolActivity: String(p.tool_name || 'Running tool...'), active: true },
+        };
+      }
+      return;
+    }
+
+    if (ev === 'stream.completed' || ev === 'stream.error' || ev === 'stream.cancelled') {
+      const sessionId = String(p.session_id || '');
+      if (sessionId) {
+        const next = { ...this.liveStreamBySession };
+        delete next[sessionId];
+        this.liveStreamBySession = next;
+        if (this.onSessionUpdateCallback) this.onSessionUpdateCallback(sessionId);
+      }
+      return;
+    }
+
     if (ev.startsWith('task.')) {
       const sessionId = typeof p.session_id === 'string' ? p.session_id : '';
       if (sessionId) {
@@ -371,21 +411,13 @@ class DataStore {
           delete next[sessionId];
           this.liveStreamBySession = next;
           if (this.onSessionUpdateCallback) this.onSessionUpdateCallback(sessionId);
-        } else if (ev === 'tool.started' || ev === 'task.tool_started') {
-          const cur = this.liveStreamBySession[sessionId];
-          if (cur) {
-            this.liveStreamBySession = {
-              ...this.liveStreamBySession,
-              [sessionId]: { ...cur, toolActivity: String(p.tool_name || 'Running tool...') },
-            };
-          }
         }
       }
       void this.refreshTasks();
       void api.listAgents().then((r) => (this.agents = r.data)).catch(() => {});
     }
 
-    if (ev === 'session.message.created' || ev === 'session.updated') {
+    if (ev === 'conversation.message_added' || ev === 'session.message.created' || ev === 'session.updated') {
       const sessionId = typeof p.session_id === 'string' ? p.session_id : '';
       void this.refreshSessions();
       if (sessionId && this.onSessionUpdateCallback) {

@@ -135,6 +135,22 @@ pub struct CraftoriaPorts {
 
 impl AppState {
     pub async fn initialize(config: AppConfig, ports: CraftoriaPorts) -> Result<Arc<Self>> {
+        Self::initialize_with_mode(config, ports, true).await
+    }
+
+    /// Lightweight initialization for one-shot CLI subcommands (`F-07`):
+    /// skips K6 crash recovery (which would pause another live server's tasks),
+    /// skips MCP external server connections, and skips spawning background daemon
+    /// workers (scheduler, hooks, notifications, channels, observability monitor).
+    pub async fn initialize_cli(config: AppConfig, ports: CraftoriaPorts) -> Result<Arc<Self>> {
+        Self::initialize_with_mode(config, ports, false).await
+    }
+
+    async fn initialize_with_mode(
+        config: AppConfig,
+        ports: CraftoriaPorts,
+        start_daemons: bool,
+    ) -> Result<Arc<Self>> {
         config.validate()?;
         let db = Database::connect(&config.database).await?;
         let events = EventBus::new(config.runtime.event_bus_capacity);
@@ -163,8 +179,10 @@ impl AppState {
             }
         };
         let audit = AuditLogger::new(db.clone(), redactor.clone());
-        let auth = AuthService::new(db.clone(), audit.clone()).with_events(events.clone());
         let rate_limiter = GatewayRateLimiter::default();
+        let auth = AuthService::new(db.clone(), audit.clone())
+            .with_events(events.clone())
+            .with_rate_limiter(rate_limiter.clone());
         let permissions = PermissionEvaluator::new(db.clone());
         let approvals =
             ApprovalService::new(db.clone(), events.clone(), audit.clone(), redactor.clone())
@@ -210,7 +228,8 @@ impl AppState {
             config.tools.browser_driver_url.clone(),
             config.tools.browser_binary.clone(),
             Some(config.effective_artifacts_dir()),
-        );
+        )
+        .with_events(events.clone());
         let checkpoints = CheckpointService::new(
             db.clone(),
             events.clone(),
@@ -271,7 +290,9 @@ impl AppState {
             events.clone(),
             Duration::from_secs(config.tools.mcp_request_timeout_secs),
         );
-        let _ = mcp_manager.connect_enabled_servers().await;
+        if start_daemons {
+            let _ = mcp_manager.connect_enabled_servers().await;
+        }
         let execution_logs = ExecutionLogService::new(db.clone());
 
         let skills_service = SkillService::new(
@@ -327,10 +348,12 @@ impl AppState {
             config.observability.persist_logs_to_db,
             &config.observability.log_persist_min_level,
         );
-        logs.spawn_db_persister(
-            observability_shutdown.clone(),
-            &config.observability.log_persist_min_level,
-        );
+        if start_daemons {
+            logs.spawn_db_persister(
+                observability_shutdown.clone(),
+                &config.observability.log_persist_min_level,
+            );
+        }
         let errors = ErrorTracker::new(db.clone(), redactor.clone(), events.clone());
         let traces = TraceService::new(
             db.clone(),
@@ -380,21 +403,25 @@ impl AppState {
         .with_observability(errors.clone(), traces.clone());
 
         let task_repo = TaskRepository::new(db.clone(), events.clone(), redactor.clone());
-        let recovery_summary = task_repo
-            .recover_interrupted_on_startup_with_policy(
-                &config.observability.startup_recovery_policy,
-            )
-            .await?;
-        let recovered =
-            recovery_summary.paused_task_ids.len() + recovery_summary.auto_resume_task_ids.len();
-        if recovered > 0 {
-            tracing::warn!(
-                paused_tasks = recovery_summary.paused_task_ids.len(),
-                auto_resume_tasks = recovery_summary.auto_resume_task_ids.len(),
-                policy = %config.observability.startup_recovery_policy,
-                "K6 startup recovery processed orphaned tasks"
-            );
-        }
+        let recovery_summary = if start_daemons {
+            let summary = task_repo
+                .recover_interrupted_on_startup_with_policy(
+                    &config.observability.startup_recovery_policy,
+                )
+                .await?;
+            let recovered = summary.paused_task_ids.len() + summary.auto_resume_task_ids.len();
+            if recovered > 0 {
+                tracing::warn!(
+                    paused_tasks = summary.paused_task_ids.len(),
+                    auto_resume_tasks = summary.auto_resume_task_ids.len(),
+                    policy = %config.observability.startup_recovery_policy,
+                    "K6 startup recovery processed orphaned tasks"
+                );
+            }
+            summary
+        } else {
+            agent::runtime::task_repo::RecoveryStartupSummary::default()
+        };
 
         let planner = PlannerService::new(task_repo.clone(), fallback_executor.clone());
         let compactor = ContextCompactor::new(
@@ -457,18 +484,6 @@ impl AppState {
         .with_observability(errors.clone(), traces.clone())
         .with_self_learning(self_learning.clone());
 
-        for tid in &recovery_summary.auto_resume_task_ids {
-            if let Err(e) = runtime
-                .resume_task(
-                    tid,
-                    &format!("cor_k6_autoresume_{}", crate::core::ids::new_id()),
-                )
-                .await
-            {
-                tracing::warn!(task_id = %tid, error = %e, "K6 auto-resume skipped safely");
-            }
-        }
-
         let orchestrator = OrchestratorService::new(
             runtime.clone(),
             audit.clone(),
@@ -500,22 +515,26 @@ impl AppState {
             config.automation.clone(),
         )
         .with_workflows(workflows.clone());
-        let reconciled_jobs = automation
-            .start_background_workers(
-                &events,
-                Duration::from_millis(config.automation.scheduler_poll_interval_ms),
-            )
-            .await?;
-        if reconciled_jobs > 0 {
-            tracing::info!(
-                reconciled_jobs = reconciled_jobs,
-                "F7 startup reconciliation updated persisted scheduled jobs"
-            );
+        if start_daemons {
+            let reconciled_jobs = automation
+                .start_background_workers(
+                    &events,
+                    Duration::from_millis(config.automation.scheduler_poll_interval_ms),
+                )
+                .await?;
+            if reconciled_jobs > 0 {
+                tracing::info!(
+                    reconciled_jobs = reconciled_jobs,
+                    "F7 startup reconciliation updated persisted scheduled jobs"
+                );
+            }
         }
 
         let notifications_shutdown = tokio_util::sync::CancellationToken::new();
         let notifications = NotificationService::new(db.clone(), events.clone(), redactor.clone());
-        notifications.spawn_event_bridge(notifications_shutdown.clone());
+        if start_daemons {
+            notifications.spawn_event_bridge(notifications_shutdown.clone());
+        }
 
         let channels = ChannelManager::new(ChannelManagerDeps {
             db: db.clone(),
@@ -531,7 +550,25 @@ impl AppState {
             rate_limiter: rate_limiter.clone(),
         })
         .with_multimodal(multimodal.clone());
-        channels.spawn_workers(&notifications);
+        if start_daemons {
+            channels.spawn_workers(&notifications);
+        }
+
+        // Run K6 auto-resume ONLY after multi-agent tools, automation workers, notifications,
+        // and channel bridges are fully wired (`F-07`).
+        if start_daemons {
+            for tid in &recovery_summary.auto_resume_task_ids {
+                if let Err(e) = runtime
+                    .resume_task(
+                        tid,
+                        &format!("cor_k6_autoresume_{}", crate::core::ids::new_id()),
+                    )
+                    .await
+                {
+                    tracing::warn!(task_id = %tid, error = %e, "K6 auto-resume skipped safely");
+                }
+            }
+        }
 
         let state = Arc::new(Self {
             config: config.clone(),
@@ -590,11 +627,36 @@ impl AppState {
             observability_shutdown: observability_shutdown.clone(),
         });
 
-        spawn_observability_monitor(
-            Arc::downgrade(&state),
-            observability_shutdown,
-            &config.observability,
-        );
+        if start_daemons {
+            crate::storage::spawn_outbox_maintenance(
+                state.db.clone(),
+                observability_shutdown.clone(),
+            );
+            // Periodic TTL sweep for expired memories (`F-31`).
+            {
+                let mem_svc = state.memory.clone();
+                let mem_shutdown = observability_shutdown.clone();
+                tokio::spawn(async move {
+                    let mut interval = tokio::time::interval(Duration::from_secs(600));
+                    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                    interval.tick().await; // skip immediate tick at startup
+                    let sys_caller = crate::security::CallerContext::owner("system", ["*"]);
+                    loop {
+                        tokio::select! {
+                            _ = mem_shutdown.cancelled() => break,
+                            _ = interval.tick() => {
+                                let _ = crate::memory::MemoryRuntimePort::purge_expired(&mem_svc, &sys_caller).await;
+                            }
+                        }
+                    }
+                });
+            }
+            spawn_observability_monitor(
+                Arc::downgrade(&state),
+                observability_shutdown,
+                &config.observability,
+            );
+        }
 
         Ok(state)
     }
@@ -603,12 +665,20 @@ impl AppState {
         api::build_router(self.clone())
     }
 
-    /// Gracefully terminate channels, notifications, observability, automation workers, active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`, `F1`–`F7`, `H5`–`H8`, `K4`, `K8`).
-    pub async fn shutdown_tools(&self) {
+    /// Synchronously signal all background daemon workers to stop (safe to call from `Drop`).
+    pub fn cancel_background_workers(&self) {
         self.channels.shutdown();
         self.notifications_shutdown.cancel();
         self.observability_shutdown.cancel();
         self.automation.shutdown();
+    }
+
+    /// Gracefully terminate active runtime tasks, workflows, batches, channels, notifications, observability, automation workers, active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`, `F1`–`F7`, `H5`–`H8`, `K4`, `K8`).
+    pub async fn shutdown_tools(&self) {
+        self.runtime.steering().cancel_all().await;
+        self.workflows.shutdown_all().await;
+        self.batches.shutdown_all().await;
+        self.cancel_background_workers();
         self.mcp_manager.shutdown_all().await;
         let _ = self.browser_manager.close_all().await;
         let _ = self.process_manager.kill_all().await;

@@ -109,6 +109,7 @@ impl ChannelManager {
         let cancel = self.shutdown.clone();
         tokio::spawn(async move {
             let mut rx = mgr.events.subscribe();
+            let outbound_sem = Arc::new(tokio::sync::Semaphore::new(16));
             loop {
                 tokio::select! {
                     _ = cancel.cancelled() => break,
@@ -116,7 +117,15 @@ impl ChannelManager {
                         match ev {
                             Ok(envelope) => {
                                 if matches!(envelope.event_type.as_str(), "task.completed" | "task.failed") {
-                                    mgr.handle_task_terminal_event(&envelope).await;
+                                    // Offload HTTP outbound delivery so slow external APIs never block or lag the EventBus (`F-30`).
+                                    let m = mgr.clone();
+                                    let sem = outbound_sem.clone();
+                                    tokio::spawn(async move {
+                                        let Ok(_permit) = sem.acquire_owned().await else {
+                                            return;
+                                        };
+                                        m.handle_task_terminal_event(&envelope).await;
+                                    });
                                 }
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
@@ -131,12 +140,22 @@ impl ChannelManager {
         let cancel_alerts = self.shutdown.clone();
         let mut alert_rx = notifications.subscribe_channel_alerts();
         tokio::spawn(async move {
+            let alert_sem = Arc::new(tokio::sync::Semaphore::new(16));
             loop {
                 tokio::select! {
                     _ = cancel_alerts.cancelled() => break,
                     item = alert_rx.recv() => {
                         match item {
-                            Ok(alert) => mgr_alerts.deliver_channel_alert(&alert).await,
+                            Ok(alert) => {
+                                let m = mgr_alerts.clone();
+                                let sem = alert_sem.clone();
+                                tokio::spawn(async move {
+                                    let Ok(_permit) = sem.acquire_owned().await else {
+                                        return;
+                                    };
+                                    m.deliver_channel_alert(&alert).await;
+                                });
+                            }
                             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                         }
@@ -982,25 +1001,47 @@ impl ChannelManager {
 
         match cmd.as_str() {
             "/sessions" => {
-                let (items, _) = self.sessions.list(None, None, None, 10).await?;
-                if items.is_empty() {
-                    return Ok(Some("No sessions found.".to_string()));
+                // Scope `/sessions` strictly to sessions associated with this channel connection (`F-16`).
+                let mut allowed_ids: Vec<String> = sqlx::query_scalar(
+                    r#"
+                    SELECT DISTINCT t.session_id
+                    FROM channel_task_routes r
+                    JOIN tasks t ON t.id = r.task_id
+                    WHERE r.channel_connection_id = ? AND t.session_id IS NOT NULL
+                    ORDER BY r.created_at DESC
+                    LIMIT 10
+                    "#,
+                )
+                .bind(&conn.id)
+                .fetch_all(self.db.read_pool())
+                .await
+                .unwrap_or_default();
+                if let Some(ref cur_sid) = conn.session_id
+                    && !allowed_ids.contains(cur_sid)
+                {
+                    allowed_ids.insert(0, cur_sid.clone());
                 }
-                let lines: Vec<String> = items
-                    .into_iter()
-                    .map(|s| {
+                if allowed_ids.is_empty() {
+                    return Ok(Some("No sessions found for this channel.".to_string()));
+                }
+                let mut lines = Vec::new();
+                for sid in allowed_ids {
+                    if let Ok(s) = self.sessions.get(&sid).await {
                         let marker = if conn.session_id.as_deref() == Some(s.id.as_str()) {
                             "*"
                         } else {
                             "-"
                         };
-                        format!(
+                        lines.push(format!(
                             "{marker} {} ({})",
                             s.id,
                             s.title.as_deref().unwrap_or("Untitled")
-                        )
-                    })
-                    .collect();
+                        ));
+                    }
+                }
+                if lines.is_empty() {
+                    return Ok(Some("No sessions found for this channel.".to_string()));
+                }
                 Ok(Some(format!("Sessions:\n{}", lines.join("\n"))))
             }
             "/session" => {
@@ -1008,6 +1049,26 @@ impl ChannelManager {
                     return Ok(Some(format!(
                         "Active session: {}",
                         conn.session_id.as_deref().unwrap_or("(none)")
+                    )));
+                }
+                let is_bound_to_channel = conn.session_id.as_deref() == Some(rest)
+                    || sqlx::query_scalar::<_, i64>(
+                        r#"
+                        SELECT COUNT(*)
+                        FROM channel_task_routes r
+                        JOIN tasks t ON t.id = r.task_id
+                        WHERE r.channel_connection_id = ? AND t.session_id = ?
+                        "#,
+                    )
+                    .bind(&conn.id)
+                    .bind(rest)
+                    .fetch_one(self.db.read_pool())
+                    .await
+                    .unwrap_or(0)
+                        > 0;
+                if !is_bound_to_channel {
+                    return Ok(Some(format!(
+                        "Session '{rest}' is not authorized for this channel."
                     )));
                 }
                 if self.sessions.get(rest).await.is_err() {
@@ -1091,6 +1152,46 @@ impl ChannelManager {
                 } else {
                     ApprovalDecision::Denied
                 };
+                // Enforce channel ownership of the approval's originating task/session (`F-16`).
+                let approval_task_id: Option<String> =
+                    sqlx::query_scalar("SELECT task_id FROM approvals WHERE id = ?")
+                        .bind(apr_id)
+                        .fetch_optional(self.db.read_pool())
+                        .await
+                        .ok()
+                        .flatten();
+                let authorized_for_channel = if let Some(ref tid) = approval_task_id {
+                    let via_route = sqlx::query_scalar::<_, i64>(
+                        "SELECT COUNT(*) FROM channel_task_routes WHERE channel_connection_id = ? AND task_id = ?",
+                    )
+                    .bind(&conn.id)
+                    .bind(tid)
+                    .fetch_one(self.db.read_pool())
+                    .await
+                    .unwrap_or(0)
+                        > 0;
+                    let via_session = if let Some(ref sid) = conn.session_id {
+                        sqlx::query_scalar::<_, i64>(
+                            "SELECT COUNT(*) FROM tasks WHERE id = ? AND session_id = ?",
+                        )
+                        .bind(tid)
+                        .bind(sid)
+                        .fetch_one(self.db.read_pool())
+                        .await
+                        .unwrap_or(0)
+                            > 0
+                    } else {
+                        false
+                    };
+                    via_route || via_session
+                } else {
+                    false
+                };
+                if !authorized_for_channel {
+                    return Ok(Some(format!(
+                        "Approval '{apr_id}' is not associated with this channel."
+                    )));
+                }
                 match self
                     .approvals
                     .decide(
@@ -1102,7 +1203,19 @@ impl ChannelManager {
                     )
                     .await
                 {
-                    Ok(rec) => Ok(Some(format!("Approval {} marked {}.", rec.id, rec.status))),
+                    Ok(rec) => {
+                        if rec.action_type == "tool_call" {
+                            let _ = self
+                                .runtime
+                                .resume_post_restart_decided_task(
+                                    &rec.task_id,
+                                    &rec.status,
+                                    correlation_id,
+                                )
+                                .await;
+                        }
+                        Ok(Some(format!("Approval {} marked {}.", rec.id, rec.status)))
+                    }
                     Err(e) => Ok(Some(format!("Approval failed: {}", e.client_message()))),
                 }
             }
@@ -1150,7 +1263,7 @@ impl ChannelManager {
             .and_then(|v| v.as_str())
             .unwrap_or(&ev.aggregate_id);
 
-        let route_row = sqlx::query(
+        let mut route_row = sqlx::query(
             r#"
             SELECT task_id, channel_connection_id, external_chat_id, reply_to_message_id, session_id
             FROM channel_task_routes
@@ -1162,6 +1275,23 @@ impl ChannelManager {
         .await
         .ok()
         .flatten();
+
+        // Guard against a fast-completing task racing ahead of `record_task_route` commit (`F-21`).
+        if route_row.is_none() {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            route_row = sqlx::query(
+                r#"
+                SELECT task_id, channel_connection_id, external_chat_id, reply_to_message_id, session_id
+                FROM channel_task_routes
+                WHERE task_id = ? AND delivered_at IS NULL
+                "#,
+            )
+            .bind(task_id)
+            .fetch_optional(self.db.read_pool())
+            .await
+            .ok()
+            .flatten();
+        }
 
         let Some(row) = route_row else {
             return;
@@ -1389,8 +1519,11 @@ impl ChannelManager {
             let child_tok = self.shutdown.child_token();
             guard.insert(id.clone(), child_tok.clone());
             let mgr = self.clone();
+            let id_for_cleanup = id.clone();
             tokio::spawn(async move {
                 mgr.run_channel_worker(conn, child_tok).await;
+                // Remove exited worker token so supervisor can respawn if still enabled (`F-21`).
+                mgr.worker_tokens.lock().await.remove(&id_for_cleanup);
             });
         }
     }
@@ -1651,6 +1784,12 @@ impl ChannelManager {
         let timeout = Duration::from_secs(self.config.http_timeout_secs);
 
         if let Some(tg_file_id) = &item.telegram_file_id {
+            if !is_safe_channel_url_token(tg_file_id) {
+                return Err(CraftoriaError::validation(
+                    "INVALID_CHANNEL_MEDIA_ID",
+                    "telegram file_id contains unsafe URL characters",
+                ));
+            }
             let base = conn
                 .config
                 .api_base_url
@@ -1688,6 +1827,12 @@ impl ChannelManager {
                         "telegram getFile response missing file_path",
                     )
                 })?;
+            if file_path.contains("..") || file_path.contains('?') || file_path.contains('#') {
+                return Err(CraftoriaError::validation(
+                    "INVALID_CHANNEL_MEDIA_ID",
+                    "telegram file_path contains unsafe path characters",
+                ));
+            }
             let dl_url = format!(
                 "{base}/file/bot{bot_token}/{}",
                 file_path.trim_start_matches('/')
@@ -1699,16 +1844,9 @@ impl ChannelManager {
                     retryable: true,
                 }
             })?;
-            let bytes = dl_resp
-                .bytes()
-                .await
-                .map_err(|e| CraftoriaError::ProviderUnavailable {
-                    code: "CHANNEL_MEDIA_FETCH_FAILED",
-                    message: format!("failed reading telegram file bytes: {e}"),
-                    retryable: true,
-                })?;
+            let bytes = read_capped_media_bytes(dl_resp, 25 * 1024 * 1024).await?;
             return Ok(crate::multimodal::MediaSource::RawBytes {
-                bytes: bytes.to_vec(),
+                bytes,
                 mime_type: item.mime_type.clone(),
                 filename: item
                     .filename
@@ -1719,6 +1857,12 @@ impl ChannelManager {
         }
 
         if let Some(wa_media_id) = &item.whatsapp_media_id {
+            if !is_safe_channel_url_token(wa_media_id) {
+                return Err(CraftoriaError::validation(
+                    "INVALID_CHANNEL_MEDIA_ID",
+                    "whatsapp media_id contains unsafe URL characters",
+                ));
+            }
             let base = conn
                 .config
                 .api_base_url
@@ -1765,16 +1909,9 @@ impl ChannelManager {
                     message: format!("failed fetching whatsapp media bytes: {e}"),
                     retryable: true,
                 })?;
-            let bytes = dl_resp
-                .bytes()
-                .await
-                .map_err(|e| CraftoriaError::ProviderUnavailable {
-                    code: "CHANNEL_MEDIA_FETCH_FAILED",
-                    message: format!("failed reading whatsapp media bytes: {e}"),
-                    retryable: true,
-                })?;
+            let bytes = read_capped_media_bytes(dl_resp, 25 * 1024 * 1024).await?;
             return Ok(crate::multimodal::MediaSource::RawBytes {
-                bytes: bytes.to_vec(),
+                bytes,
                 mime_type: item.mime_type.clone(),
                 filename: item.filename.clone(),
                 duration_secs: item.duration_secs,
@@ -1802,6 +1939,42 @@ pub enum InboundDispatch {
     Accepted(Option<String>),
     RejectedAllowlist,
     Deduplicated,
+}
+
+fn is_safe_channel_url_token(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 256
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        && !s.contains("..")
+}
+
+async fn read_capped_media_bytes(mut resp: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>> {
+    if let Some(len) = resp.content_length()
+        && len as usize > max_bytes
+    {
+        return Err(CraftoriaError::PayloadTooLarge(format!(
+            "channel media attachment ({len} bytes) exceeds {max_bytes}-byte limit"
+        )));
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| CraftoriaError::ProviderUnavailable {
+            code: "CHANNEL_MEDIA_FETCH_FAILED",
+            message: format!("failed streaming channel media bytes: {e}"),
+            retryable: true,
+        })?
+    {
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(CraftoriaError::PayloadTooLarge(format!(
+                "channel media attachment exceeds {max_bytes}-byte limit"
+            )));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone)]

@@ -1007,7 +1007,8 @@ async fn h6_discord_ed25519_gateway_ws_bot_ignore_and_chunking() {
 
     // 1. Ed25519 signed Discord Interaction PING & invalid signature check
     let ping_body = br#"{"type":1}"#;
-    let ts = "1700000000";
+    let ts_str = chrono::Utc::now().timestamp().to_string();
+    let ts = ts_str.as_str();
     let mut signed_payload = ts.as_bytes().to_vec();
     signed_payload.extend_from_slice(ping_body);
     let sig_hex = hex::encode(keypair.sign(&signed_payload).as_ref());

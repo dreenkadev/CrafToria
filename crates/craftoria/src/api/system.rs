@@ -88,6 +88,35 @@ pub async fn export_bundle(
     if let Err(resp) = require_scope(&state, &user, "config:read", "export", &ctx).await {
         return resp;
     }
+    let wants_all =
+        body.resources.is_empty() || body.resources.iter().any(|r| r.eq_ignore_ascii_case("all"));
+    let wants = |k: &str| wants_all || body.resources.iter().any(|r| r.eq_ignore_ascii_case(k));
+    if wants("permission_profiles") || wants("profiles") {
+        if let Err(resp) =
+            require_scope(&state, &user, "permissions:read", "export:profiles", &ctx).await
+        {
+            return resp;
+        }
+    }
+    if wants("agent_roles") || wants("roles") || wants("agents") {
+        if let Err(resp) = require_scope(&state, &user, "agents:read", "export:agents", &ctx).await
+        {
+            return resp;
+        }
+    }
+    if wants("skills") {
+        if let Err(resp) = require_scope(&state, &user, "skills:read", "export:skills", &ctx).await
+        {
+            return resp;
+        }
+    }
+    if wants("workflows") {
+        if let Err(resp) =
+            require_scope(&state, &user, "workflows:read", "export:workflows", &ctx).await
+        {
+            return resp;
+        }
+    }
     match state
         .import_export
         .export_bundle(body, &user.user_id, &ctx.correlation_id)
@@ -107,6 +136,32 @@ pub async fn import_bundle(
 ) -> Response {
     if let Err(resp) = require_scope(&state, &user, "config:write", "import", &ctx).await {
         return resp;
+    }
+    if !body.bundle.permission_profiles.is_empty() {
+        if let Err(resp) =
+            require_scope(&state, &user, "permissions:write", "import:profiles", &ctx).await
+        {
+            return resp;
+        }
+    }
+    if !body.bundle.agent_roles.is_empty() || !body.bundle.agents.is_empty() {
+        if let Err(resp) = require_scope(&state, &user, "agents:write", "import:agents", &ctx).await
+        {
+            return resp;
+        }
+    }
+    if !body.bundle.skills.is_empty() {
+        if let Err(resp) = require_scope(&state, &user, "skills:write", "import:skills", &ctx).await
+        {
+            return resp;
+        }
+    }
+    if !body.bundle.workflows.is_empty() {
+        if let Err(resp) =
+            require_scope(&state, &user, "workflows:write", "import:workflows", &ctx).await
+        {
+            return resp;
+        }
     }
     match state
         .import_export

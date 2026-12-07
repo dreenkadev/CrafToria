@@ -170,6 +170,9 @@ impl SsrfPolicy {
         extra_headers: Option<&HeaderMap>,
     ) -> Result<GuardedHttpResponse> {
         let mut current_url = raw_url.to_string();
+        let initial_origin = url::Url::parse(raw_url)
+            .ok()
+            .and_then(|u| url_origin_key(&u));
 
         for hop in 0..=self.max_redirects {
             let pinned = self.validate_and_resolve_url(&current_url).await?;
@@ -178,7 +181,13 @@ impl SsrfPolicy {
                 .get(pinned.url.clone())
                 .header(reqwest::header::USER_AGENT, "CraftoriaAgent/0.1");
             if let Some(hdrs) = extra_headers {
-                req = req.headers(hdrs.clone());
+                let same_origin =
+                    initial_origin.is_some() && initial_origin == url_origin_key(&pinned.url);
+                if same_origin {
+                    req = req.headers(hdrs.clone());
+                } else {
+                    req = req.headers(strip_sensitive_headers(hdrs));
+                }
             }
 
             let resp = req.send().await.map_err(|e| {
@@ -336,7 +345,15 @@ pub fn is_link_local_or_metadata(ip: IpAddr) -> bool {
             if let Some(mapped) = v6.to_ipv4_mapped() {
                 return mapped.is_link_local();
             }
-            (v6.segments()[0] & 0xffc0) == 0xfe80
+            if let Some(compat) = v6.to_ipv4()
+                && !v6.is_loopback()
+                && !v6.is_unspecified()
+            {
+                return compat.is_link_local();
+            }
+            let segs = v6.segments();
+            // Link-local fe80::/10 or AWS IPv6 IMDS fd00:ec2::254
+            (segs[0] & 0xffc0) == 0xfe80 || segs == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254]
         }
     }
 }
@@ -365,13 +382,70 @@ pub fn is_blocked_ip(ip: IpAddr) -> bool {
             if let Some(mapped) = v6.to_ipv4_mapped() {
                 return is_blocked_ip(IpAddr::V4(mapped));
             }
+            if let Some(compat) = v6.to_ipv4()
+                && !v6.is_loopback()
+                && !v6.is_unspecified()
+            {
+                return is_blocked_ip(IpAddr::V4(compat));
+            }
+            let segs = v6.segments();
+            // NAT64 well-known prefix 64:ff9b::/96 (check embedded IPv4)
+            if segs[0] == 0x0064
+                && segs[1] == 0xff9b
+                && segs[2] == 0
+                && segs[3] == 0
+                && segs[4] == 0
+                && segs[5] == 0
+            {
+                let v4 = std::net::Ipv4Addr::new(
+                    (segs[6] >> 8) as u8,
+                    (segs[6] & 0xff) as u8,
+                    (segs[7] >> 8) as u8,
+                    (segs[7] & 0xff) as u8,
+                );
+                return is_blocked_ip(IpAddr::V4(v4));
+            }
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
-                || (v6.segments()[0] & 0xfe00) == 0xfc00
-                || (v6.segments()[0] & 0xffc0) == 0xfe80
+                // Unique local fc00::/7
+                || (segs[0] & 0xfe00) == 0xfc00
+                // Link-local fe80::/10
+                || (segs[0] & 0xffc0) == 0xfe80
+                // Deprecated site-local fec0::/10
+                || (segs[0] & 0xffc0) == 0xfec0
+                // 6to4 2002::/16 (embeds arbitrary IPv4)
+                || segs[0] == 0x2002
+                // Teredo 2001:0000::/32
+                || (segs[0] == 0x2001 && segs[1] == 0x0000)
         }
     }
+}
+
+pub(crate) fn url_origin_key(url: &Url) -> Option<(String, String, u16)> {
+    let host = trim_ipv6_brackets(url.host_str()?).to_ascii_lowercase();
+    let port = url.port_or_known_default().unwrap_or(0);
+    Some((url.scheme().to_ascii_lowercase(), host, port))
+}
+
+pub(crate) fn strip_sensitive_headers(hdrs: &HeaderMap) -> HeaderMap {
+    let mut cleaned = HeaderMap::new();
+    for (k, v) in hdrs {
+        let lower = k.as_str().to_ascii_lowercase();
+        if lower == "authorization"
+            || lower == "proxy-authorization"
+            || lower == "cookie"
+            || lower == "x-api-key"
+            || lower == "x-subscription-token"
+            || lower.contains("token")
+            || lower.contains("secret")
+            || lower.contains("key")
+        {
+            continue;
+        }
+        cleaned.append(k.clone(), v.clone());
+    }
+    cleaned
 }
 
 #[cfg(test)]

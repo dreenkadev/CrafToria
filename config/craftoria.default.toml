@@ -14,6 +14,15 @@ api_rate_limit_per_min = 600
 api_rate_limit_burst = 120
 session_ttl_hours = 168
 pairing_code_ttl_secs = 300
+trusted_proxies = []
+
+[secrets]
+master_key_env = "CRAFTORIA_MASTER_KEY"
+
+[workspace]
+max_file_read_bytes = 2097152
+checkpoint_retention_max_per_workspace = 50
+git_timeout_secs = 30
 
 [database]
 path = "data/craftoria.db"
@@ -51,6 +60,7 @@ web_fetch_max_bytes = 2097152
 web_timeout_secs = 30
 search_provider = "duckduckgo"
 mcp_request_timeout_secs = 30
+sandbox_strict = false
 
 [skills]
 tier1_max_description_chars = 240

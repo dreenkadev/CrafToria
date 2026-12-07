@@ -12,7 +12,7 @@
   let loadingMsgs = $state(false);
   let composerText = $state('');
   let selectedModelId = $state('');
-  let planningMode = $state<'normal' | 'plan'>('normal');
+  let planningMode = $state<'auto' | 'required'>('auto');
   let attachments = $state<Array<{ type: 'file_ref'; path: string }>>([]);
   let showFilePicker = $state(false);
   let pickerPath = $state('');
@@ -189,7 +189,14 @@
     newWorkspaceId = dataStore.workspaces[0]?.id ?? '';
     unsubWs = wsClient.onMessage((frame) => {
       const sid = String(frame.payload?.session_id || '');
-      if (sid && sid === activeSession?.id && (frame.event.startsWith('session.') || frame.event === 'task.completed' || frame.event === 'task.failed')) {
+      if (
+        sid &&
+        sid === activeSession?.id &&
+        (frame.event.startsWith('session.') ||
+          frame.event === 'conversation.message_added' ||
+          frame.event === 'task.completed' ||
+          frame.event === 'task.failed')
+      ) {
         void loadMessages(sid);
       }
     });
@@ -252,10 +259,10 @@
         </select>
         <button
           type="button"
-          class="btn btn-sm {planningMode === 'plan' ? 'btn-primary' : ''}"
-          onclick={() => (planningMode = planningMode === 'plan' ? 'normal' : 'plan')}
+          class="btn btn-sm {planningMode === 'required' ? 'btn-primary' : ''}"
+          onclick={() => (planningMode = planningMode === 'required' ? 'auto' : 'required')}
         >
-          {planningMode === 'plan' ? 'Plan Mode: ON' : 'Plan Mode'}
+          {planningMode === 'required' ? 'Plan Mode: ON' : 'Plan Mode'}
         </button>
       </div>
     </div>

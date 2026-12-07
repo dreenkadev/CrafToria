@@ -456,7 +456,7 @@ impl CheckpointService {
                    snapshot_path, affected_paths_json, manifest_sha256, rolled_back_at, created_at
             FROM checkpoints
             WHERE workspace_id = ?
-            ORDER BY rowid DESC
+            ORDER BY created_at DESC, id DESC
             LIMIT ?
             "#,
         )
@@ -505,6 +505,14 @@ impl CheckpointService {
     ) -> Result<RollbackOutcome> {
         let plan = self.build_rollback_plan(checkpoint_id).await?;
         if !plan.preview.integrity_valid {
+            // Persist corrupted status so future inspections and UI reflect the verified failure.
+            if let Ok(mut tx) = self.db.begin_write().await {
+                let _ = sqlx::query("UPDATE checkpoints SET status = 'corrupted' WHERE id = ?")
+                    .bind(checkpoint_id)
+                    .execute(&mut *tx)
+                    .await;
+                let _ = tx.commit().await;
+            }
             return Err(CraftoriaError::conflict(
                 "CHECKPOINT_CORRUPTED",
                 "checkpoint snapshot data is missing or failed SHA-256 integrity verification",
@@ -689,7 +697,7 @@ impl CheckpointService {
     async fn build_rollback_plan(&self, checkpoint_id: &str) -> Result<PreparedRollbackPlan> {
         let target_row = sqlx::query(
             r#"
-            SELECT rowid, id, task_id, workspace_id, snapshot_path, status, manifest_sha256
+            SELECT id, task_id, workspace_id, snapshot_path, status, manifest_sha256, created_at
             FROM checkpoints WHERE id = ?
             "#,
         )
@@ -703,7 +711,8 @@ impl CheckpointService {
             )
         })?;
 
-        let target_rowid: i64 = target_row.get("rowid");
+        let target_created_at: String = target_row.get("created_at");
+        let target_id: String = target_row.get("id");
         let workspace_id: String = target_row.get("workspace_id");
         let target_task_id: Option<String> = target_row.get("task_id");
 
@@ -727,18 +736,21 @@ impl CheckpointService {
 
         // Collect the target checkpoint and any subsequent active checkpoints in the same workspace
         // so rolling back to an earlier checkpoint also reverts files modified or created after it.
+        // Order by `(created_at, id)` instead of implicit SQLite `rowid` so ordering survives `VACUUM INTO` (`F-18`).
         let chain_rows = sqlx::query(
             r#"
             SELECT id, snapshot_path, status, manifest_sha256
             FROM checkpoints
             WHERE workspace_id = ?
-              AND rowid >= ?
+              AND (created_at > ? OR (created_at = ? AND id >= ?))
               AND (id = ? OR status = 'active')
-            ORDER BY rowid ASC
+            ORDER BY created_at ASC, id ASC
             "#,
         )
         .bind(&workspace_id)
-        .bind(target_rowid)
+        .bind(&target_created_at)
+        .bind(&target_created_at)
+        .bind(&target_id)
         .bind(checkpoint_id)
         .fetch_all(self.db.read_pool())
         .await?;

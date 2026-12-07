@@ -922,7 +922,7 @@ impl McpManager {
             disconnected,
         });
 
-        let _init_res = handle
+        let init_res = handle
             .rpc_call(
                 "initialize",
                 serde_json::json!({
@@ -931,7 +931,12 @@ impl McpManager {
                     "clientInfo": { "name": "craftoria", "version": "0.1.0" },
                 }),
             )
-            .await?;
+            .await;
+        if let Err(err) = init_res {
+            // Shut down spawned subprocess/SSE reader immediately on failed handshake (`F-30`).
+            handle.close().await;
+            return Err(err);
+        }
         let _ = handle
             .rpc_notify("notifications/initialized", serde_json::json!({}))
             .await;
@@ -1296,10 +1301,16 @@ async fn connect_sse_transport(
         let mut current_event = String::new();
         let mut current_data = Vec::<String>::new();
 
+        const MAX_SSE_BUFFER_BYTES: usize = 2 * 1024 * 1024;
+        let mut current_data_bytes: usize = 0;
+
         while let Some(chunk_res) = byte_stream.next().await {
             let Ok(chunk) = chunk_res else {
                 break;
             };
+            if buf.len().saturating_add(chunk.len()) > MAX_SSE_BUFFER_BYTES {
+                break;
+            }
             buf.push_str(&String::from_utf8_lossy(&chunk));
             while let Some(nl_pos) = buf.find('\n') {
                 let raw_line = buf[..nl_pos].trim_end_matches('\r').to_string();
@@ -1333,6 +1344,7 @@ async fn connect_sse_transport(
                         }
                         current_event.clear();
                         current_data.clear();
+                        current_data_bytes = 0;
                     }
                     continue;
                 }
@@ -1340,7 +1352,14 @@ async fn connect_sse_transport(
                 if let Some(ev) = raw_line.strip_prefix("event:") {
                     current_event = ev.trim().to_string();
                 } else if let Some(d) = raw_line.strip_prefix("data:") {
-                    current_data.push(d.trim_start().to_string());
+                    let part = d.trim_start().to_string();
+                    current_data_bytes = current_data_bytes.saturating_add(part.len());
+                    if current_data_bytes > MAX_SSE_BUFFER_BYTES {
+                        current_data.clear();
+                        current_data_bytes = 0;
+                        break;
+                    }
+                    current_data.push(part);
                 }
             }
         }
@@ -1362,11 +1381,20 @@ async fn connect_sse_transport(
         })?
         .map_err(|_| disconnected_err("MCP SSE task exited unexpectedly"))??;
 
-    // SSRF-check the SSE-advertised message POST URL too (`SECURITY-ARCHITECTURE` §21.2).
-    let _ = ssrf
+    // SSRF-check & enforce strict same-origin on the SSE-advertised message POST URL (`F-13`, `SECURITY-ARCHITECTURE` §21.2).
+    let post_pinned = ssrf
         .validate_and_resolve_url(&post_url)
         .await
         .inspect_err(|_| sse_task.abort())?;
+    let sse_origin = crate::tools::ssrf::url_origin_key(&pinned.url);
+    let post_origin = crate::tools::ssrf::url_origin_key(&post_pinned.url);
+    if sse_origin.is_none() || sse_origin != post_origin {
+        sse_task.abort();
+        return Err(CraftoriaError::forbidden(
+            "MCP_SSE_CROSS_ORIGIN_ENDPOINT",
+            "MCP SSE endpoint URL must match the SSE server origin",
+        ));
+    }
 
     Ok(Arc::new(SseTransportState {
         post_url,

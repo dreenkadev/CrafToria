@@ -330,6 +330,7 @@ impl ProcessManager {
         let snap = entry_arc.lock().await.snapshot();
 
         // Background lifecycle waiter
+        let mgr_for_prune = self.clone();
         tokio::spawn(async move {
             let _permit = permit;
             let kill_notify = entry_arc.lock().await.kill_notify.clone();
@@ -348,8 +349,9 @@ impl ProcessManager {
                 }
             };
 
-            let _ = out_task.await;
-            let _ = err_task.await;
+            // Bound pipe drain wait so leaked grandchild descriptors never wedge process cleanup (`F-30`).
+            let _ = tokio::time::timeout(Duration::from_secs(2), out_task).await;
+            let _ = tokio::time::timeout(Duration::from_secs(2), err_task).await;
 
             let mut g = entry_arc.lock().await;
             g.stdin_tx = None;
@@ -363,6 +365,33 @@ impl ProcessManager {
             }
             g.ended_at = Some(now_utc_iso());
             cleanup_scratch(g.scratch_dir.take());
+            drop(g);
+
+            // Cap retained finished process snapshots to 64 entries (`F-30`).
+            if let Ok(mut reg) = mgr_for_prune.registry.lock()
+                && reg.entries.len() > 64
+            {
+                let mut finished: Vec<(String, String)> = Vec::new();
+                for (id, arc) in reg.entries.iter() {
+                    if let Ok(ent) = arc.try_lock()
+                        && ent.status != ProcessStatus::Running
+                    {
+                        finished.push((
+                            id.clone(),
+                            ent.ended_at
+                                .clone()
+                                .unwrap_or_else(|| ent.started_at.clone()),
+                        ));
+                    }
+                }
+                if finished.len() > 64 {
+                    finished.sort_by(|a, b| a.1.cmp(&b.1));
+                    let remove_count = finished.len() - 64;
+                    for (old_id, _) in finished.into_iter().take(remove_count) {
+                        reg.entries.remove(&old_id);
+                    }
+                }
+            }
         });
 
         Ok(snap)
@@ -768,6 +797,7 @@ fn build_sandboxed_command(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .kill_on_drop(true)
         .env_clear();
 
     // Stripped baseline OS environment (`I4` / `I5`): never expose host secrets or Craftoria env vars.
@@ -1145,10 +1175,10 @@ impl ToolHandler for ProcessOutputTool {
             .processes
             .get_output(&parsed.process_id, parsed.tail_bytes)
             .await?;
-        if out.process.workspace_id != ctx.workspace_id && out.process.task_id != ctx.task_id {
+        if out.process.task_id != ctx.task_id {
             return Err(CraftoriaError::forbidden(
                 "PROCESS_SCOPE_VIOLATION",
-                "cannot inspect process belonging to another task/workspace",
+                "cannot inspect process belonging to another task",
             ));
         }
         Ok(ToolHandlerOutput::text(
@@ -1191,10 +1221,10 @@ impl ToolHandler for ProcessInputTool {
         let parsed: ProcessInputArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let out = self.processes.get_output(&parsed.process_id, 1024).await?;
-        if out.process.workspace_id != ctx.workspace_id && out.process.task_id != ctx.task_id {
+        if out.process.task_id != ctx.task_id {
             return Err(CraftoriaError::forbidden(
                 "PROCESS_SCOPE_VIOLATION",
-                "cannot write to process belonging to another task/workspace",
+                "cannot write to process belonging to another task",
             ));
         }
         let mut payload = parsed.input;
@@ -1240,10 +1270,10 @@ impl ToolHandler for ProcessKillTool {
         let parsed: ProcessKillArgs = serde_json::from_value(args)
             .map_err(|e| CraftoriaError::validation("INVALID_TOOL_ARGS", e.to_string()))?;
         let out = self.processes.get_output(&parsed.process_id, 1024).await?;
-        if out.process.workspace_id != ctx.workspace_id && out.process.task_id != ctx.task_id {
+        if out.process.task_id != ctx.task_id {
             return Err(CraftoriaError::forbidden(
                 "PROCESS_SCOPE_VIOLATION",
-                "cannot kill process belonging to another task/workspace",
+                "cannot kill process belonging to another task",
             ));
         }
         let snap = self
