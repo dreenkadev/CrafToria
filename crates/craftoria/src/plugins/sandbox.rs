@@ -416,12 +416,27 @@ impl PluginToolHandler {
             .map_err(|e| ExecFailure::Crashed(format!("plugin HTTP transport failure: {e}")))?;
 
         let status = resp.status().as_u16();
-        let bytes = resp
-            .bytes()
+        // Stream HTTP plugin response capped to `policy.max_output_bytes` so a malicious
+        // plugin cannot OOM the backend (`F-30`).
+        let mut resp = resp;
+        let max_bytes = policy.max_output_bytes.max(1024);
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
             .await
-            .map_err(|e| ExecFailure::Crashed(format!("plugin HTTP body read failed: {e}")))?;
-        let cap = bytes.len().min(policy.max_output_bytes);
-        let text = String::from_utf8_lossy(&bytes[..cap]).into_owned();
+            .map_err(|e| ExecFailure::Crashed(format!("plugin HTTP body read failed: {e}")))?
+        {
+            let remaining = max_bytes.saturating_sub(bytes.len());
+            if remaining == 0 {
+                break;
+            }
+            let take = chunk.len().min(remaining);
+            bytes.extend_from_slice(&chunk[..take]);
+            if bytes.len() >= max_bytes {
+                break;
+            }
+        }
+        let text = String::from_utf8_lossy(&bytes).into_owned();
         if status >= 500 {
             return Err(ExecFailure::Crashed(format!(
                 "plugin HTTP endpoint failed with HTTP {status}: {text}"

@@ -1017,6 +1017,7 @@ async fn k6_k7_persistent_task_state_recovery_policies_idempotency_and_triggers(
         in_loop_messages: Vec::new(),
         explicit_model_id: Some(model.id.clone()),
         file_refs: Vec::new(),
+        attachments: Vec::new(),
         max_iterations: Some(4),
         is_subagent: false,
     })
@@ -1417,7 +1418,12 @@ async fn k_authz_scopes_and_migration_v11_to_v12_preservation() {
     for entry in std::fs::read_dir(&mig_dir).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with("0012_") {
+        let ver = name
+            .split('_')
+            .next()
+            .and_then(|p| p.parse::<u32>().ok())
+            .unwrap_or(u32::MAX);
+        if ver >= 12 {
             continue;
         }
         std::fs::copy(entry.path(), pre_v12_dir.path().join(&name)).unwrap();

@@ -248,6 +248,7 @@ impl SkillService {
                 .insert_in_tx(&mut tx, &insert_row, idem_pair)
                 .await?;
 
+            let mut pending_proposed_evt: Option<EventEnvelope> = None;
             // Self-learned (`M1`) or task-originated high-risk skill proposals create an `I3`
             // approval request + notification + `skill.proposed` event atomically.
             if input.source_type == SkillSourceType::SelfLearned || input.task_id.is_some() {
@@ -329,7 +330,7 @@ impl SkillService {
                     }),
                 );
                 insert_outbox_event(&mut tx, &proposed_evt).await?;
-                self.events.publish(proposed_evt);
+                pending_proposed_evt = Some(proposed_evt);
             }
 
             self.audit
@@ -354,6 +355,9 @@ impl SkillService {
                 .await?;
 
             tx.commit().await?;
+            if let Some(evt) = pending_proposed_evt {
+                self.events.publish(evt);
+            }
             Ok(())
         }
         .await;

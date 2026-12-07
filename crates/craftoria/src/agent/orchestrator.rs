@@ -769,14 +769,18 @@ impl OrchestratorService {
 
         self.inner.runtime.events().publish(envelope);
 
-        // If parent sent a live clarification/redirect to an active child, wake its steering channel.
-        if input.caller_task_id == run.parent_task_id
-            && let Some(handle) = self
-                .inner
-                .runtime
-                .steering()
-                .get_by_task(&run.child_task_id)
-                .await
+        // Deliver live agent messages to active target runtime steering channel in BOTH directions (`E6`, `F-21`).
+        let target_task_id = if input.caller_task_id == run.parent_task_id {
+            &run.child_task_id
+        } else {
+            &run.parent_task_id
+        };
+        if let Some(handle) = self
+            .inner
+            .runtime
+            .steering()
+            .get_by_task(target_task_id)
+            .await
         {
             let delivered = if effective_untrusted {
                 wrap_untrusted_content("agent_message", &msg_id, &scrubbed)
@@ -2035,6 +2039,9 @@ impl OrchestratorService {
 
     async fn workspace_lock_for(&self, workspace_id: &str) -> Arc<Mutex<()>> {
         let mut guard = self.inner.workspace_write_locks.lock().await;
+        if guard.len() > 256 {
+            guard.retain(|_, v| Arc::strong_count(v) > 1);
+        }
         guard
             .entry(workspace_id.to_string())
             .or_insert_with(|| Arc::new(Mutex::new(())))
@@ -2049,6 +2056,9 @@ impl OrchestratorService {
             .max_concurrent_subagents
             .max(1);
         let mut guard = self.inner.parent_semaphores.lock().await;
+        if guard.len() > 256 {
+            guard.retain(|_, v| Arc::strong_count(v) > 1);
+        }
         guard
             .entry(parent_task_id.to_string())
             .or_insert_with(|| Arc::new(Semaphore::new(limit)))

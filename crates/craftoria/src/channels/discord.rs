@@ -431,6 +431,17 @@ impl ChannelAdapter for DiscordAdapter {
         let timeout = Duration::from_secs(cfg.http_timeout_secs);
         let client =
             build_guarded_channel_client(base, cfg.allow_private_endpoints, timeout).await?;
+        if msg.external_chat_id.is_empty()
+            || !msg
+                .external_chat_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return Err(CraftoriaError::validation(
+                "INVALID_CHANNEL_ID",
+                "discord external_chat_id contains invalid URL characters",
+            ));
+        }
         let url = format!("{base}/channels/{}/messages", msg.external_chat_id);
 
         let chunks = chunk_text_utf8(&msg.text, DISCORD_MAX_MESSAGE_CHARS);

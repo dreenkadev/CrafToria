@@ -124,7 +124,9 @@ impl ContextManager {
                 .map(|s| format!("- [{}] {}: {}", s.id, s.name, s.description))
                 .collect::<Vec<_>>()
                 .join("\n");
-            system_sections.push(format!("[AVAILABLE SKILLS INDEX]\n{index}"));
+            let (bounded_index, _) =
+                truncate_text_to_tokens(&index, (available_budget / 8).max(64));
+            system_sections.push(format!("[AVAILABLE SKILLS INDEX]\n{bounded_index}"));
         }
 
         if let Ok(loaded_skills) = self
@@ -418,9 +420,9 @@ impl ContextManager {
             history_messages.push(msg);
         }
 
-        // 6. Enforce hard budget ceiling (`AC-A4-002`)
+        // 6. Enforce hard budget ceiling (`AC-A4-002`, `F-25`)
         let fixed_budget = sys_tokens + tools_tokens;
-        let remaining_for_history = available_budget.saturating_sub(fixed_budget).max(128);
+        let remaining_for_history = available_budget.saturating_sub(fixed_budget);
         let bounded_history = fit_messages_to_budget(history_messages, remaining_for_history);
 
         let mut final_messages = Vec::with_capacity(1 + bounded_history.len());
@@ -456,13 +458,24 @@ fn fit_messages_to_budget(mut msgs: Vec<ProviderMessage>, budget: usize) -> Vec<
     }
 
     // Preserve system summary (if index 0 is system) and the newest messages; drop oldest turns first.
+    // Drop `Assistant(tool_calls)` together with all immediately following `Tool` responses atomically (`F-25`)
+    // so providers never see orphaned tool results or dangling tool_use blocks.
     let preserve_head = usize::from(
         msgs.first()
             .map(|m| m.role == MessageRole::System)
             .unwrap_or(false),
     );
     while total(&msgs) > budget && msgs.len() > preserve_head + 1 {
-        msgs.remove(preserve_head);
+        let removed = msgs.remove(preserve_head);
+        if removed.role == MessageRole::Assistant && !removed.tool_calls.is_empty() {
+            while msgs.len() > preserve_head + 1 && msgs[preserve_head].role == MessageRole::Tool {
+                msgs.remove(preserve_head);
+            }
+        }
+        // Never leave a dangling Tool message right at the head of history.
+        while msgs.len() > preserve_head + 1 && msgs[preserve_head].role == MessageRole::Tool {
+            msgs.remove(preserve_head);
+        }
     }
 
     // If a single remaining message (e.g., giant prompt or tool output) still exceeds budget, truncate it.
@@ -470,7 +483,7 @@ fn fit_messages_to_budget(mut msgs: Vec<ProviderMessage>, budget: usize) -> Vec<
         && let Some((last, rest)) = msgs.split_last_mut()
     {
         let other_tokens: usize = rest.iter().map(estimate_message_tokens).sum();
-        let allow = budget.saturating_sub(other_tokens).max(64);
+        let allow = budget.saturating_sub(other_tokens).max(16);
         last.content = truncate_text_to_tokens(&last.content, allow).0;
     }
 

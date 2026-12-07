@@ -435,6 +435,18 @@ impl WebhookService {
         );
 
         let mut tx = self.repo.db().begin_write().await?;
+        // Atomic x-delivery-id deduplication inside the SQLite write lock (`F-21`).
+        if let Some(ref did) = delivery_id
+            && let Some(cached) = self
+                .repo
+                .get_webhook_delivery_in_tx(&mut tx, &webhook.id, did)
+                .await?
+            && let Ok(mut prev) = serde_json::from_value::<WebhookIngressOutcome>(cached)
+        {
+            prev.deduplicated = true;
+            return Ok(prev);
+        }
+
         let mut events_to_publish = Vec::new();
         let mut outcome = WebhookIngressOutcome {
             webhook_id: webhook.id.clone(),
@@ -448,6 +460,26 @@ impl WebhookService {
 
         match webhook.target_type {
             WebhookTargetType::AgentTask => {
+                let agent_row =
+                    sqlx::query("SELECT enabled, status, workspace_id FROM agents WHERE id = ?")
+                        .bind(&webhook.target_id)
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                let Some(ar) = agent_row else {
+                    return Err(CraftoriaError::not_found(
+                        "AGENT_NOT_FOUND",
+                        format!("target agent '{}' not found", webhook.target_id),
+                    ));
+                };
+                if ar.get::<i64, _>("enabled") != 1
+                    || ar.get::<String, _>("status") == crate::core::AgentStatus::Disabled.as_str()
+                {
+                    return Err(CraftoriaError::conflict(
+                        "AGENT_DISABLED",
+                        format!("target agent '{}' is disabled", webhook.target_id),
+                    ));
+                }
+                let agent_workspace_id: Option<String> = ar.get("workspace_id");
                 let (task, task_evt) = self
                     .runtime
                     .tasks()
@@ -456,7 +488,7 @@ impl WebhookService {
                         CreateTaskRowInput {
                             session_id: None,
                             agent_id: webhook.target_id.clone(),
-                            workspace_id: None,
+                            workspace_id: agent_workspace_id,
                             goal_id: None,
                             parent_task_id: None,
                             correlation_id: correlation_id.to_string(),

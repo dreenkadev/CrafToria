@@ -10,5 +10,5 @@ pub use backup::{
 pub use data_export::{
     DataExportEntity, DataExportOutcome, DataExportRequest, DataExportService, ExportFormat,
 };
-pub use outbox::insert_outbox_event;
+pub use outbox::{insert_outbox_event, spawn_outbox_maintenance, sweep_and_prune_outbox};
 pub use sqlite::{Database, SqliteStorage, SqliteStorageConfig, WriteTx};

@@ -19,7 +19,7 @@ impl From<&ProvidersConfig> for RetryPolicy {
             max_retries: cfg.max_retries,
             base_delay: Duration::from_millis(cfg.retry_base_delay_ms),
             max_delay: Duration::from_millis(cfg.retry_max_delay_ms),
-            jitter_ratio: 0.0,
+            jitter_ratio: 0.2,
         }
     }
 }

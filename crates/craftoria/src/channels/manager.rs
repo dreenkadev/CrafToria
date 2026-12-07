@@ -109,6 +109,7 @@ impl ChannelManager {
         let cancel = self.shutdown.clone();
         tokio::spawn(async move {
             let mut rx = mgr.events.subscribe();
+            let outbound_sem = Arc::new(tokio::sync::Semaphore::new(16));
             loop {
                 tokio::select! {
                     _ = cancel.cancelled() => break,
@@ -116,7 +117,15 @@ impl ChannelManager {
                         match ev {
                             Ok(envelope) => {
                                 if matches!(envelope.event_type.as_str(), "task.completed" | "task.failed") {
-                                    mgr.handle_task_terminal_event(&envelope).await;
+                                    // Offload HTTP outbound delivery so slow external APIs never block or lag the EventBus (`F-30`).
+                                    let m = mgr.clone();
+                                    let sem = outbound_sem.clone();
+                                    tokio::spawn(async move {
+                                        let Ok(_permit) = sem.acquire_owned().await else {
+                                            return;
+                                        };
+                                        m.handle_task_terminal_event(&envelope).await;
+                                    });
                                 }
                             }
                             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
@@ -131,12 +140,22 @@ impl ChannelManager {
         let cancel_alerts = self.shutdown.clone();
         let mut alert_rx = notifications.subscribe_channel_alerts();
         tokio::spawn(async move {
+            let alert_sem = Arc::new(tokio::sync::Semaphore::new(16));
             loop {
                 tokio::select! {
                     _ = cancel_alerts.cancelled() => break,
                     item = alert_rx.recv() => {
                         match item {
-                            Ok(alert) => mgr_alerts.deliver_channel_alert(&alert).await,
+                            Ok(alert) => {
+                                let m = mgr_alerts.clone();
+                                let sem = alert_sem.clone();
+                                tokio::spawn(async move {
+                                    let Ok(_permit) = sem.acquire_owned().await else {
+                                        return;
+                                    };
+                                    m.deliver_channel_alert(&alert).await;
+                                });
+                            }
                             Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                         }
@@ -1244,7 +1263,7 @@ impl ChannelManager {
             .and_then(|v| v.as_str())
             .unwrap_or(&ev.aggregate_id);
 
-        let route_row = sqlx::query(
+        let mut route_row = sqlx::query(
             r#"
             SELECT task_id, channel_connection_id, external_chat_id, reply_to_message_id, session_id
             FROM channel_task_routes
@@ -1256,6 +1275,23 @@ impl ChannelManager {
         .await
         .ok()
         .flatten();
+
+        // Guard against a fast-completing task racing ahead of `record_task_route` commit (`F-21`).
+        if route_row.is_none() {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            route_row = sqlx::query(
+                r#"
+                SELECT task_id, channel_connection_id, external_chat_id, reply_to_message_id, session_id
+                FROM channel_task_routes
+                WHERE task_id = ? AND delivered_at IS NULL
+                "#,
+            )
+            .bind(task_id)
+            .fetch_optional(self.db.read_pool())
+            .await
+            .ok()
+            .flatten();
+        }
 
         let Some(row) = route_row else {
             return;
@@ -1483,8 +1519,11 @@ impl ChannelManager {
             let child_tok = self.shutdown.child_token();
             guard.insert(id.clone(), child_tok.clone());
             let mgr = self.clone();
+            let id_for_cleanup = id.clone();
             tokio::spawn(async move {
                 mgr.run_channel_worker(conn, child_tok).await;
+                // Remove exited worker token so supervisor can respawn if still enabled (`F-21`).
+                mgr.worker_tokens.lock().await.remove(&id_for_cleanup);
             });
         }
     }
@@ -1745,6 +1784,12 @@ impl ChannelManager {
         let timeout = Duration::from_secs(self.config.http_timeout_secs);
 
         if let Some(tg_file_id) = &item.telegram_file_id {
+            if !is_safe_channel_url_token(tg_file_id) {
+                return Err(CraftoriaError::validation(
+                    "INVALID_CHANNEL_MEDIA_ID",
+                    "telegram file_id contains unsafe URL characters",
+                ));
+            }
             let base = conn
                 .config
                 .api_base_url
@@ -1782,6 +1827,12 @@ impl ChannelManager {
                         "telegram getFile response missing file_path",
                     )
                 })?;
+            if file_path.contains("..") || file_path.contains('?') || file_path.contains('#') {
+                return Err(CraftoriaError::validation(
+                    "INVALID_CHANNEL_MEDIA_ID",
+                    "telegram file_path contains unsafe path characters",
+                ));
+            }
             let dl_url = format!(
                 "{base}/file/bot{bot_token}/{}",
                 file_path.trim_start_matches('/')
@@ -1793,16 +1844,9 @@ impl ChannelManager {
                     retryable: true,
                 }
             })?;
-            let bytes = dl_resp
-                .bytes()
-                .await
-                .map_err(|e| CraftoriaError::ProviderUnavailable {
-                    code: "CHANNEL_MEDIA_FETCH_FAILED",
-                    message: format!("failed reading telegram file bytes: {e}"),
-                    retryable: true,
-                })?;
+            let bytes = read_capped_media_bytes(dl_resp, 25 * 1024 * 1024).await?;
             return Ok(crate::multimodal::MediaSource::RawBytes {
-                bytes: bytes.to_vec(),
+                bytes,
                 mime_type: item.mime_type.clone(),
                 filename: item
                     .filename
@@ -1813,6 +1857,12 @@ impl ChannelManager {
         }
 
         if let Some(wa_media_id) = &item.whatsapp_media_id {
+            if !is_safe_channel_url_token(wa_media_id) {
+                return Err(CraftoriaError::validation(
+                    "INVALID_CHANNEL_MEDIA_ID",
+                    "whatsapp media_id contains unsafe URL characters",
+                ));
+            }
             let base = conn
                 .config
                 .api_base_url
@@ -1859,16 +1909,9 @@ impl ChannelManager {
                     message: format!("failed fetching whatsapp media bytes: {e}"),
                     retryable: true,
                 })?;
-            let bytes = dl_resp
-                .bytes()
-                .await
-                .map_err(|e| CraftoriaError::ProviderUnavailable {
-                    code: "CHANNEL_MEDIA_FETCH_FAILED",
-                    message: format!("failed reading whatsapp media bytes: {e}"),
-                    retryable: true,
-                })?;
+            let bytes = read_capped_media_bytes(dl_resp, 25 * 1024 * 1024).await?;
             return Ok(crate::multimodal::MediaSource::RawBytes {
-                bytes: bytes.to_vec(),
+                bytes,
                 mime_type: item.mime_type.clone(),
                 filename: item.filename.clone(),
                 duration_secs: item.duration_secs,
@@ -1896,6 +1939,42 @@ pub enum InboundDispatch {
     Accepted(Option<String>),
     RejectedAllowlist,
     Deduplicated,
+}
+
+fn is_safe_channel_url_token(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 256
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        && !s.contains("..")
+}
+
+async fn read_capped_media_bytes(mut resp: reqwest::Response, max_bytes: usize) -> Result<Vec<u8>> {
+    if let Some(len) = resp.content_length()
+        && len as usize > max_bytes
+    {
+        return Err(CraftoriaError::PayloadTooLarge(format!(
+            "channel media attachment ({len} bytes) exceeds {max_bytes}-byte limit"
+        )));
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| CraftoriaError::ProviderUnavailable {
+            code: "CHANNEL_MEDIA_FETCH_FAILED",
+            message: format!("failed streaming channel media bytes: {e}"),
+            retryable: true,
+        })?
+    {
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(CraftoriaError::PayloadTooLarge(format!(
+                "channel media attachment exceeds {max_bytes}-byte limit"
+            )));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone)]

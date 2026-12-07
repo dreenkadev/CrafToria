@@ -228,7 +228,8 @@ impl AppState {
             config.tools.browser_driver_url.clone(),
             config.tools.browser_binary.clone(),
             Some(config.effective_artifacts_dir()),
-        );
+        )
+        .with_events(events.clone());
         let checkpoints = CheckpointService::new(
             db.clone(),
             events.clone(),
@@ -627,6 +628,29 @@ impl AppState {
         });
 
         if start_daemons {
+            crate::storage::spawn_outbox_maintenance(
+                state.db.clone(),
+                observability_shutdown.clone(),
+            );
+            // Periodic TTL sweep for expired memories (`F-31`).
+            {
+                let mem_svc = state.memory.clone();
+                let mem_shutdown = observability_shutdown.clone();
+                tokio::spawn(async move {
+                    let mut interval = tokio::time::interval(Duration::from_secs(600));
+                    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                    interval.tick().await; // skip immediate tick at startup
+                    let sys_caller = crate::security::CallerContext::owner("system", ["*"]);
+                    loop {
+                        tokio::select! {
+                            _ = mem_shutdown.cancelled() => break,
+                            _ = interval.tick() => {
+                                let _ = crate::memory::MemoryRuntimePort::purge_expired(&mem_svc, &sys_caller).await;
+                            }
+                        }
+                    }
+                });
+            }
             spawn_observability_monitor(
                 Arc::downgrade(&state),
                 observability_shutdown,
@@ -641,15 +665,20 @@ impl AppState {
         api::build_router(self.clone())
     }
 
+    /// Synchronously signal all background daemon workers to stop (safe to call from `Drop`).
+    pub fn cancel_background_workers(&self) {
+        self.channels.shutdown();
+        self.notifications_shutdown.cancel();
+        self.observability_shutdown.cancel();
+        self.automation.shutdown();
+    }
+
     /// Gracefully terminate active runtime tasks, workflows, batches, channels, notifications, observability, automation workers, active child processes, headless browser sessions, and MCP connections (`D4`, `D6`, `D7`, `F1`–`F7`, `H5`–`H8`, `K4`, `K8`).
     pub async fn shutdown_tools(&self) {
         self.runtime.steering().cancel_all().await;
         self.workflows.shutdown_all().await;
         self.batches.shutdown_all().await;
-        self.channels.shutdown();
-        self.notifications_shutdown.cancel();
-        self.observability_shutdown.cancel();
-        self.automation.shutdown();
+        self.cancel_background_workers();
         self.mcp_manager.shutdown_all().await;
         let _ = self.browser_manager.close_all().await;
         let _ = self.process_manager.kill_all().await;

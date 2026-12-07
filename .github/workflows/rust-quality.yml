@@ -1,8 +1,9 @@
-name: Rust Quality Gate
+name: Rust & Web Quality Gate
 
 on:
   push:
     branches:
+      - main
       - integration
   pull_request:
     branches:
@@ -38,3 +39,48 @@ jobs:
 
       - name: Run Clippy
         run: cargo +1.94.1 clippy --all-targets --locked -- -D warnings
+
+  rust-tests:
+    name: Rust Unit & Integration Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust 1.94.1 toolchain
+        run: rustup toolchain install 1.94.1 --profile minimal
+
+      - name: Run Rust unit tests
+        run: cargo +1.94.1 test --locked --lib
+
+      - name: Run Rust integration tests
+        run: cargo +1.94.1 test --locked -j 2 --tests
+
+  web-quality:
+    name: Web UI Typecheck, Tests & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install Web dependencies
+        run: npm ci
+
+      - name: Typecheck Svelte & TypeScript
+        run: npm run check
+
+      - name: Run Vitest unit tests
+        run: npm test -- --run
+
+      - name: Build production bundle
+        run: npm run build

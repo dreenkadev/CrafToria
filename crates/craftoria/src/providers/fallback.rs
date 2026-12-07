@@ -144,7 +144,7 @@ impl ModelFallbackExecutor {
         stream_tx: Option<mpsc::Sender<StreamChunk>>,
         cancel: Option<CancellationToken>,
     ) -> Result<RoutedCompletionResult> {
-        let candidates = self
+        let mut candidates = self
             .router
             .resolve_route(
                 explicit_model_id,
@@ -159,7 +159,8 @@ impl ModelFallbackExecutor {
         let mut last_failed_model: Option<String> = None;
         let mut last_fail_reason: Option<String> = None;
 
-        for (cand_idx, candidate) in candidates.iter().enumerate() {
+        let total_candidates = candidates.len();
+        for (cand_idx, candidate) in candidates.iter_mut().enumerate() {
             if let (Some(from_id), Some(reason)) = (&last_failed_model, &last_fail_reason) {
                 warn!(
                     correlation_id = %correlation_id,
@@ -173,6 +174,14 @@ impl ModelFallbackExecutor {
                     to_model_id: candidate.model.id.clone(),
                     reason: reason.clone(),
                 });
+            }
+
+            // Lazy secret resolution only for the candidate actually attempted (`F-33`).
+            if candidate.call_context.api_key.is_none()
+                && candidate.provider.secret_ref_id.is_some()
+            {
+                candidate.call_context =
+                    self.router.build_call_context(&candidate.provider).await?;
             }
 
             let max_tries = self.retry_policy.max_retries + 1;
@@ -217,17 +226,38 @@ impl ModelFallbackExecutor {
                     attempt = try_idx + 1,
                 );
 
+                let emitted_any_delta =
+                    std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
                 let call_res = async {
                     match (&stream_tx, use_stream) {
                         (Some(tx), true) => {
-                            candidate
+                            let (proxy_tx, mut proxy_rx) = mpsc::channel::<StreamChunk>(64);
+                            let out_tx = tx.clone();
+                            let emitted_flag = emitted_any_delta.clone();
+                            let fwd = tokio::spawn(async move {
+                                while let Some(chunk) = proxy_rx.recv().await {
+                                    if matches!(
+                                        chunk,
+                                        StreamChunk::TextDelta(_)
+                                            | StreamChunk::ToolCallStarted { .. }
+                                            | StreamChunk::ToolCallDelta { .. }
+                                    ) {
+                                        emitted_flag
+                                            .store(true, std::sync::atomic::Ordering::SeqCst);
+                                    }
+                                    let _ = out_tx.send(chunk).await;
+                                }
+                            });
+                            let res = candidate
                                 .adapter
                                 .stream_completion(
                                     &candidate.call_context,
                                     request.clone(),
-                                    tx.clone(),
+                                    proxy_tx,
                                 )
-                                .await
+                                .await;
+                            let _ = fwd.await;
+                            res
                         }
                         (Some(tx), false) => {
                             // Graceful non-streaming degradation (`A8` Error Handling).
@@ -350,12 +380,18 @@ impl ModelFallbackExecutor {
                         });
 
                         self.mark_provider_degraded(candidate, &err).await;
-                        let will_retry = err.is_retryable()
+                        // Never retry or fall back to another model once partial stream tokens
+                        // have already been emitted onto the live stream (`F-20`).
+                        let stream_committed =
+                            emitted_any_delta.load(std::sync::atomic::Ordering::SeqCst);
+                        let will_retry = !stream_committed
+                            && err.is_retryable()
                             && try_idx + 1 < max_tries
                             && err.is_fallback_eligible();
-                        let will_fallback = !will_retry
+                        let will_fallback = !stream_committed
+                            && !will_retry
                             && err.is_fallback_eligible()
-                            && cand_idx + 1 < candidates.len();
+                            && cand_idx + 1 < total_candidates;
                         let (rec_action, span_status) = if will_retry {
                             (RecoveryAction::Retried, TraceSpanStatus::Retried)
                         } else if will_fallback {
@@ -384,6 +420,16 @@ impl ModelFallbackExecutor {
                                 code: "CONTEXT_WINDOW_EXCEEDED",
                                 message: err_msg,
                                 details: serde_json::json!({ "model_id": candidate.model.id }),
+                            });
+                        }
+
+                        if stream_committed {
+                            return Err(CraftoriaError::ProviderUnavailable {
+                                code: "STREAM_INTERRUPTED_MID_RESPONSE",
+                                message: format!(
+                                    "provider stream interrupted after partial output was emitted: {err_msg}"
+                                ),
+                                retryable: false,
                             });
                         }
 
@@ -572,13 +618,20 @@ impl ModelFallbackExecutor {
         Fut: std::future::Future<Output = std::result::Result<R, ProviderError>>,
         U: Fn(&R) -> TokenUsage,
     {
-        let candidates = self
+        let mut candidates = self
             .router
             .resolve_route(explicit_model_id, None, None, required)
             .await?;
 
         let mut errors = Vec::new();
-        for (cand_idx, candidate) in candidates.iter().enumerate() {
+        let total_candidates = candidates.len();
+        for (cand_idx, candidate) in candidates.iter_mut().enumerate() {
+            if candidate.call_context.api_key.is_none()
+                && candidate.provider.secret_ref_id.is_some()
+            {
+                candidate.call_context =
+                    self.router.build_call_context(&candidate.provider).await?;
+            }
             let max_tries = self.retry_policy.max_retries + 1;
             for try_idx in 0..max_tries {
                 if let BudgetCheckOutcome::Exceeded {
@@ -673,7 +726,7 @@ impl ModelFallbackExecutor {
                             && err.is_fallback_eligible();
                         let will_fallback = !will_retry
                             && err.is_fallback_eligible()
-                            && cand_idx + 1 < candidates.len();
+                            && cand_idx + 1 < total_candidates;
                         let (rec_action, span_status) = if will_retry {
                             (RecoveryAction::Retried, TraceSpanStatus::Retried)
                         } else if will_fallback {

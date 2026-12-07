@@ -40,6 +40,7 @@ pub struct BrowserManager {
     driver_url: Option<String>,
     browser_binary: Option<String>,
     artifacts_dir: Option<PathBuf>,
+    events: Option<crate::events::EventBus>,
     http: reqwest::Client,
     sessions: Arc<Mutex<HashMap<String, (String, Arc<Mutex<BrowserSession>>)>>>,
 }
@@ -107,9 +108,15 @@ impl BrowserManager {
             driver_url,
             browser_binary,
             artifacts_dir,
+            events: None,
             http,
             sessions: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    pub fn with_events(mut self, events: crate::events::EventBus) -> Self {
+        self.events = Some(events);
+        self
     }
 
     pub async fn active_session_count(&self) -> usize {
@@ -974,6 +981,9 @@ impl BrowserManager {
         .await?;
         insert_outbox_event(&mut tx, &evt).await?;
         tx.commit().await?;
+        if let Some(ref bus) = self.events {
+            bus.publish(evt);
+        }
 
         Ok(PersistedArtifact {
             id: artifact_id,

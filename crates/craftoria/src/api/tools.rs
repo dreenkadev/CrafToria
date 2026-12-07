@@ -66,12 +66,30 @@ pub async fn list_tools(
             Ok(p) => p,
             Err(e) => return api_err(&state, e, &ctx.request_id),
         };
+        let role_allowed: Option<Vec<String>> = state
+            .agents
+            .get_role(&agent.role_id)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|r| r.allowed_tools);
         match state
             .tools_registry
             .discover_filtered(profile.as_ref(), &filter)
             .await
         {
-            Ok(tools) => return ok_json(tools, ctx.request_id).into_response(),
+            Ok(tools) => {
+                let filtered: Vec<_> = tools
+                    .into_iter()
+                    .filter(|t| match &role_allowed {
+                        Some(list) if !list.is_empty() && !list.iter().any(|x| x == "*") => {
+                            list.iter().any(|x| x == &t.name)
+                        }
+                        _ => true,
+                    })
+                    .collect();
+                return ok_json(filtered, ctx.request_id).into_response();
+            }
             Err(e) => return api_err(&state, e, &ctx.request_id),
         }
     }

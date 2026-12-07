@@ -104,6 +104,16 @@ impl SessionRepository {
         let capped_limit = limit.clamp(1, 100) as i64;
         let status_str = status.map(|s| s.as_str().to_string());
 
+        // Composite keyset cursor `"{created_at}|{id}"` prevents skipping/duplicating sessions
+        // sharing the exact same millisecond timestamp (`F-33`); plain timestamps still accepted.
+        let (cursor_ts, cursor_id): (Option<&str>, Option<&str>) = match cursor {
+            Some(raw) => match raw.split_once('|') {
+                Some((ts, id)) => (Some(ts), Some(id)),
+                None => (Some(raw), None),
+            },
+            None => (None, None),
+        };
+
         let rows = sqlx::query(
             r#"
             SELECT id, title, agent_id, workspace_id, compaction_summary,
@@ -111,7 +121,11 @@ impl SessionRepository {
             FROM sessions
             WHERE (? IS NULL OR workspace_id = ?)
               AND (? IS NULL OR status = ?)
-              AND (? IS NULL OR created_at < ?)
+              AND (
+                  ? IS NULL
+                  OR created_at < ?
+                  OR (? IS NOT NULL AND created_at = ? AND id < ?)
+              )
               AND NOT EXISTS (
                   SELECT 1 FROM agents a
                   WHERE a.id = sessions.agent_id
@@ -125,8 +139,11 @@ impl SessionRepository {
         .bind(workspace_id)
         .bind(&status_str)
         .bind(&status_str)
-        .bind(cursor)
-        .bind(cursor)
+        .bind(cursor_ts)
+        .bind(cursor_ts)
+        .bind(cursor_id)
+        .bind(cursor_ts)
+        .bind(cursor_id)
         .bind(capped_limit + 1)
         .fetch_all(self.db.read_pool())
         .await?;
@@ -134,7 +151,7 @@ impl SessionRepository {
         let mut items: Vec<SessionRecord> = rows.into_iter().map(row_to_session).collect();
         let next_cursor = if items.len() as i64 > capped_limit {
             items.pop();
-            items.last().map(|s| s.created_at.clone())
+            items.last().map(|s| format!("{}|{}", s.created_at, s.id))
         } else {
             None
         };

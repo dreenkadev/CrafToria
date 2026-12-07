@@ -72,6 +72,38 @@ impl AutomationRepository {
         Ok(Some((status_code, resp_val)))
     }
 
+    pub async fn check_idempotency_in_tx(
+        &self,
+        conn: &mut SqliteConnection,
+        scope: &str,
+        key: &str,
+        request_hash: &str,
+    ) -> Result<Option<(u16, Value)>> {
+        let row = sqlx::query(
+            "SELECT request_hash, status_code, response_json FROM automation_idempotency_records WHERE scope = ? AND idempotency_key = ?",
+        )
+        .bind(scope)
+        .bind(key)
+        .fetch_optional(conn)
+        .await?;
+
+        let Some(row) = row else {
+            return Ok(None);
+        };
+
+        let existing_hash: String = row.get("request_hash");
+        if existing_hash != request_hash {
+            return Err(CraftoriaError::conflict(
+                "IDEMPOTENCY_KEY_REUSED",
+                "Idempotency-Key was already used with a different request payload",
+            ));
+        }
+        let status_code = row.get::<i64, _>("status_code") as u16;
+        let resp_str: String = row.get("response_json");
+        let resp_val = serde_json::from_str(&resp_str).unwrap_or(Value::Null);
+        Ok(Some((status_code, resp_val)))
+    }
+
     pub async fn store_idempotency_in_tx(
         &self,
         conn: &mut SqliteConnection,
@@ -241,8 +273,22 @@ impl AutomationRepository {
         Ok(rows.into_iter().map(|r| r.get("id")).collect())
     }
 
+    /// Returns ALL active scheduled jobs (no 100-row cap) so F7 startup reconciliation covers every job (`F-21`).
     pub async fn list_active_jobs(&self) -> Result<Vec<ScheduledJobRecord>> {
-        self.list_jobs(Some(JobStatus::Active), None, 100).await
+        let rows = sqlx::query(
+            r#"
+            SELECT id, name, job_type, cron_expr, timezone, target_type, target_id,
+                   payload_json, misfire_policy, status, next_run_at, last_run_at,
+                   retry_count, created_at, updated_at
+            FROM scheduled_jobs
+            WHERE status = 'active'
+            ORDER BY created_at ASC
+            "#,
+        )
+        .fetch_all(self.db.read_pool())
+        .await?;
+
+        Ok(rows.into_iter().filter_map(row_to_job).collect())
     }
 
     pub async fn update_job_in_tx(
@@ -651,6 +697,24 @@ impl AutomationRepository {
             sqlx::query("SELECT response_json FROM webhook_deliveries WHERE delivery_key = ?")
                 .bind(key)
                 .fetch_optional(self.db.read_pool())
+                .await?;
+        Ok(row.and_then(|r| {
+            let s: String = r.get("response_json");
+            serde_json::from_str(&s).ok()
+        }))
+    }
+
+    pub async fn get_webhook_delivery_in_tx(
+        &self,
+        conn: &mut SqliteConnection,
+        webhook_id: &str,
+        delivery_id: &str,
+    ) -> Result<Option<Value>> {
+        let key = format!("{webhook_id}:{delivery_id}");
+        let row =
+            sqlx::query("SELECT response_json FROM webhook_deliveries WHERE delivery_key = ?")
+                .bind(key)
+                .fetch_optional(conn)
                 .await?;
         Ok(row.and_then(|r| {
             let s: String = r.get("response_json");

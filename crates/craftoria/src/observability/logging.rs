@@ -56,7 +56,7 @@ pub struct StructuredLogPage {
 pub struct ObservabilityLogBuffer {
     inner: Arc<Mutex<VecDeque<StructuredLogEntry>>>,
     capacity: Arc<AtomicU64>,
-    db_tx: Arc<Mutex<Option<(u8, mpsc::UnboundedSender<StructuredLogEntry>)>>>,
+    db_tx: Arc<Mutex<Option<(u8, mpsc::Sender<StructuredLogEntry>)>>>,
 }
 
 impl ObservabilityLogBuffer {
@@ -77,24 +77,27 @@ impl ObservabilityLogBuffer {
         }
     }
 
-    pub fn attach_db_sink(&self, min_level: &str, tx: mpsc::UnboundedSender<StructuredLogEntry>) {
+    pub fn attach_db_sink(&self, min_level: &str, tx: mpsc::Sender<StructuredLogEntry>) {
         let sev = level_rank(min_level);
         *self.db_tx.lock().expect("log db_tx lock") = Some((sev, tx));
     }
 
-    pub fn push(&self, entry: StructuredLogEntry) {
+    pub fn push_memory_only(&self, entry: StructuredLogEntry) {
         let cap = self.capacity.load(Ordering::Relaxed).max(50) as usize;
-        {
-            let mut guard = self.inner.lock().expect("log buffer mutex poisoned");
-            if guard.len() >= cap {
-                guard.pop_front();
-            }
-            guard.push_back(entry.clone());
+        let mut guard = self.inner.lock().expect("log buffer mutex poisoned");
+        if guard.len() >= cap {
+            guard.pop_front();
         }
+        guard.push_back(entry);
+    }
+
+    pub fn push(&self, entry: StructuredLogEntry) {
+        self.push_memory_only(entry.clone());
         if let Some((min_sev, tx)) = self.db_tx.lock().expect("log db_tx lock").as_ref()
             && level_rank(&entry.level) >= *min_sev
         {
-            let _ = tx.send(entry);
+            // Non-blocking bounded try_send prevents unbounded memory growth under log floods (`F-30`).
+            let _ = tx.try_send(entry);
         }
     }
 
@@ -573,7 +576,7 @@ impl StructuredLogService {
         if !self.persist_enabled {
             return;
         }
-        let (tx, mut rx) = mpsc::unbounded_channel::<StructuredLogEntry>();
+        let (tx, mut rx) = mpsc::channel::<StructuredLogEntry>(2048);
         self.buffer.attach_db_sink(min_level, tx);
         let db = self.db.clone();
         let redactor = self.redactor.clone();
@@ -617,7 +620,8 @@ impl StructuredLogService {
             message: self.redactor.redact_str(message),
             fields_json: self.redactor.redact_json(&fields),
         };
-        self.buffer.push(entry.clone());
+        // Avoid duplicate DB writes when persisting synchronously (`F-30`).
+        self.buffer.push_memory_only(entry.clone());
         if self.persist_enabled && level_rank(&norm_level) >= self.persist_min_rank {
             let _ = persist_log_entry(&self.db, &self.redactor, &entry).await;
         }
@@ -685,8 +689,17 @@ impl StructuredLogService {
             qb.push(" AND LOWER(message_redacted) LIKE ");
             qb.push_bind(format!("%{q}%"));
         }
+        if let Some((ref cts, ref cid)) = decoded_cursor {
+            qb.push(" AND (timestamp < ");
+            qb.push_bind(cts);
+            qb.push(" OR (timestamp = ");
+            qb.push_bind(cts);
+            qb.push(" AND id < ");
+            qb.push_bind(cid);
+            qb.push("))");
+        }
         qb.push(" ORDER BY timestamp DESC, id DESC LIMIT ");
-        qb.push_bind((limit + 200) as i64);
+        qb.push_bind((limit + 64) as i64);
 
         let db_rows = qb.build().fetch_all(self.db.read_pool()).await?;
         let mut combined: Vec<StructuredLogEntry> = Vec::with_capacity(db_rows.len() + 64);

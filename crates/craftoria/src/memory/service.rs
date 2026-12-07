@@ -251,6 +251,7 @@ impl MemoryService {
             None => None,
         };
 
+        let is_supersede = input.supersedes_memory_id.is_some();
         let persist = self
             .repo
             .insert_memory(PersistNewMemory {
@@ -269,7 +270,7 @@ impl MemoryService {
             .await?;
 
         if persist.created {
-            let action = if persist.memory.superseded_by.is_some() {
+            let action = if is_supersede {
                 "superseded"
             } else {
                 "created"

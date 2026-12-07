@@ -1274,8 +1274,16 @@ impl WorkflowService {
             }
             tokio::select! {
                 _ = cancel.cancelled() => return ApprovalDecision::Denied,
-                _ = rx.recv() => {}
-                _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
+                ev = rx.recv() => {
+                    // Only wake DB check immediately for relevant approval events (`F-31`).
+                    if let Ok(env) = ev
+                        && env.aggregate_id != approval_id
+                        && !env.event_type.starts_with("approval.")
+                    {
+                        continue;
+                    }
+                }
+                _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {}
             }
         }
     }

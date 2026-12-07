@@ -278,24 +278,37 @@ pub async fn require_scope(
     ))
 }
 
-/// Bounded in-memory `Idempotency-Key` response cache for mutating POST endpoints.
+/// Bounded in-memory `Idempotency-Key` response cache with FIFO eviction (`F-30`).
 #[derive(Clone, Default)]
 pub struct IdempotencyCache {
-    entries: Arc<Mutex<HashMap<String, (StatusCode, serde_json::Value)>>>,
+    inner: Arc<
+        Mutex<(
+            HashMap<String, (StatusCode, serde_json::Value)>,
+            std::collections::VecDeque<String>,
+        )>,
+    >,
 }
 
 impl IdempotencyCache {
     pub fn get(&self, scope: &str, key: &str) -> Option<(StatusCode, serde_json::Value)> {
         let full = format!("{scope}:{key}");
-        self.entries.lock().expect("idem lock").get(&full).cloned()
+        self.inner.lock().expect("idem lock").0.get(&full).cloned()
     }
 
     pub fn insert(&self, scope: &str, key: &str, status: StatusCode, body: serde_json::Value) {
         let full = format!("{scope}:{key}");
-        let mut guard = self.entries.lock().expect("idem lock");
-        if guard.len() >= 1024 {
-            guard.clear();
+        let mut guard = self.inner.lock().expect("idem lock");
+        let (map, order) = &mut *guard;
+        if !map.contains_key(&full) {
+            while map.len() >= 1024 {
+                if let Some(oldest) = order.pop_front() {
+                    map.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+            order.push_back(full.clone());
         }
-        guard.insert(full, (status, body));
+        map.insert(full, (status, body));
     }
 }

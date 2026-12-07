@@ -132,7 +132,9 @@ impl ProviderRouter {
             }
             if let Some((prov, model)) = all_enabled.iter().find(|(_, m)| m.id == target_id) {
                 if required.satisfied_by(model) {
-                    let call_context = self.build_call_context(prov).await?;
+                    // Build non-secret call context here; API keys are decrypted lazily only for the
+                    // candidate actually attempted (`F-33`).
+                    let call_context = self.build_call_context_without_secret(prov);
                     let adapter = self.adapters.resolve_adapter(prov);
                     eligible.push(ResolvedRouteCandidate {
                         provider: prov.clone(),
@@ -167,8 +169,7 @@ impl ProviderRouter {
         Ok(eligible)
     }
 
-    pub async fn build_call_context(&self, prov: &ProviderRecord) -> Result<AdapterCallContext> {
-        let api_key = self.registry.resolve_api_key(prov).await?;
+    pub fn build_call_context_without_secret(&self, prov: &ProviderRecord) -> AdapterCallContext {
         let base_url = prov
             .base_url
             .clone()
@@ -182,14 +183,20 @@ impl ProviderRouter {
             .unwrap_or(self.config.default_timeout_secs)
             .max(1);
 
-        Ok(AdapterCallContext {
+        AdapterCallContext {
             provider_id: prov.id.clone(),
             base_url,
-            api_key,
+            api_key: None,
             timeout: Duration::from_secs(timeout_secs),
             config_json: prov.config_json.clone(),
             allow_private_endpoints: self.config.allow_private_endpoints,
-        })
+        }
+    }
+
+    pub async fn build_call_context(&self, prov: &ProviderRecord) -> Result<AdapterCallContext> {
+        let mut ctx = self.build_call_context_without_secret(prov);
+        ctx.api_key = self.registry.resolve_api_key(prov).await?;
+        Ok(ctx)
     }
 
     pub async fn test_provider_health(&self, provider_id: &str) -> Result<(ProviderHealth, u64)> {

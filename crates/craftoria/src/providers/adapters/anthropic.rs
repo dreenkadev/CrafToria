@@ -77,14 +77,28 @@ impl AnthropicAdapter {
                     }
                 }
                 MessageRole::Tool => {
-                    messages.push(serde_json::json!({
-                        "role": "user",
-                        "content": [{
-                            "type": "tool_result",
-                            "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
-                            "content": m.content
-                        }]
-                    }));
+                    let result_block = serde_json::json!({
+                        "type": "tool_result",
+                        "tool_use_id": m.tool_call_id.clone().unwrap_or_default(),
+                        "content": m.content
+                    });
+                    // Coalesce consecutive tool results into a single `user` message as required by Anthropic Messages API (`F-20`).
+                    if let Some(last) = messages.last_mut()
+                        && last.get("role").and_then(|v| v.as_str()) == Some("user")
+                        && let Some(arr) = last.get_mut("content").and_then(|v| v.as_array_mut())
+                        && arr
+                            .first()
+                            .and_then(|b| b.get("type"))
+                            .and_then(|v| v.as_str())
+                            == Some("tool_result")
+                    {
+                        arr.push(result_block);
+                    } else {
+                        messages.push(serde_json::json!({
+                            "role": "user",
+                            "content": [result_block]
+                        }));
+                    }
                 }
                 MessageRole::Assistant => {
                     if m.tool_calls.is_empty() {
@@ -302,6 +316,27 @@ impl ProviderAdapter for AnthropicAdapter {
                 };
                 let ev_type = ev.get("type").and_then(|v| v.as_str()).unwrap_or("");
                 match ev_type {
+                    "error" => {
+                        let err_msg = ev
+                            .pointer("/error/message")
+                            .and_then(|v| v.as_str())
+                            .or_else(|| ev.get("message").and_then(|v| v.as_str()))
+                            .unwrap_or("Anthropic stream returned an error event");
+                        let err_type = ev
+                            .pointer("/error/type")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("api_error");
+                        if err_type == "overloaded_error" || err_type == "rate_limit_error" {
+                            return Err(ProviderError::RateLimited {
+                                retry_after_ms: None,
+                                message: err_msg.to_string(),
+                            });
+                        }
+                        return Err(ProviderError::ServerError {
+                            status: 502,
+                            message: format!("{err_type}: {err_msg}"),
+                        });
+                    }
                     "message_start" => {
                         if let Some(u) = ev
                             .pointer("/message/usage/input_tokens")
