@@ -105,7 +105,13 @@ Please read the project's contribution guidelines before submitting changes.
 
 ## 📜 License
 
-See the repository's license file for current licensing terms.
+CrafToria uses a strictly separated dual-licensing model:
+
+- **Source Code & Documentation:** Licensed under the **MIT License** ([LICENSE-MIT](./LICENSE-MIT)). The MIT License **explicitly excludes** all files under `assets/`.
+- **Original CrafToria Assets (`assets/audio/`, `assets/sprites/`):** Governed by the custom **CrafToria Asset License 1.0** ([LICENSE-CAL-1.0.md](./LICENSE-CAL-1.0.md)) — not an OSI-approved or open-content license. Small selections may be used in personal or commercial games with attribution; standalone asset-pack redistribution, branding/trademark reuse, and bulk category/clone reproduction are prohibited.
+- **Third-Party Fonts (`assets/branding_typography/fonts/`):** `Inter` and `Noto Sans Mono` remain under the **SIL Open Font License 1.1** (`assets/branding_typography/fonts/licenses/`).
+
+See [LICENSES.md](./LICENSES.md) and [assets/LICENSE](./assets/LICENSE) for the complete license mapping, third-party exclusions, and asset provenance notes.
 
 ---
 

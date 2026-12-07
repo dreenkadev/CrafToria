@@ -1,0 +1,35 @@
+CRAFTORIA ASSETS — LICENSING NOTICE
+===================================
+
+ALL FILES IN THIS `assets/` DIRECTORY ARE EXCLUDED FROM `LICENSE-MIT`.
+
+Files under `assets/` are NOT covered by the repository's MIT License (`../LICENSE-MIT`). Do not treat any image, sprite, animation, audio clip, font, branding emblem, manifest, or showcase media in this directory as MIT-licensed.
+
+Asset License Breakdown:
+
+1. Original CrafToria Audio (`assets/audio/` — 36 WAV + 36 OGG)
+   - Governed by CrafToria Asset License 1.0 (`../LICENSE-CAL-1.0.md`).
+   - Attested in `assets/manifests/24-audio.json` as original CrafToria procedural DSP synthesis.
+
+2. Original CrafToria Pixel-Art Sprites, Tilesets, UI & Living Entities
+   (`assets/sprites/`, `assets/manifests/`, `assets/manifest.json`)
+   - Governed by CrafToria Asset License 1.0 (`../LICENSE-CAL-1.0.md`) solely to the extent CrafToria owns exclusive copyright in the files.
+   - Small selections may be used in personal or commercial games subject to attribution (`../LICENSE-CAL-1.0.md` Sections 3–5). Standalone resale, redistribution as asset libraries, or bulk/category cloning to build a CrafToria clone/rebrand is strictly prohibited (`../LICENSE-CAL-1.0.md` Sections 7–10).
+   - Provenance Review Notice: Sprite manifests (`01`–`22`, `25`) currently omit per-asset `author`/`source_url`/`license` fields; any unverified or third-party assets are excluded from CAL 1.0 (see `../LICENSES.md` Section 2).
+
+3. CrafToria Branding, Logos & Wordmarks
+   (`assets/branding_typography/logos_emblems/*`, `assets/public/craftoria-logo.png`)
+   - Trademarks, logos, and brand identity (`CrafToria`, `U World. U Agents. U Quests.`) are NOT granted automatic usage rights under MIT or CAL 1.0 (`../LICENSE-CAL-1.0.md` Section 12). Prior written permission is required.
+
+4. Third-Party Fonts (`assets/branding_typography/fonts/`) — EXCLUDED FROM CAL 1.0 & MIT
+   - `Inter-Regular.otf`, `Inter-SemiBold.otf`, `Inter-Bold.otf`:
+     Copyright 2016–2022 The Inter Project Authors — SIL Open Font License 1.1
+     License preserved at: `assets/branding_typography/fonts/licenses/INTER-OFL-1.1-LICENSE.txt`
+   - `NotoSansMono-Regular.ttf`, `NotoSansMono-Bold.ttf`:
+     Copyright 2007–2020 Google Inc. / Google LLC — SIL Open Font License 1.1
+     License preserved at: `assets/branding_typography/fonts/licenses/NOTO-MONO-OFL-1.1-LICENSE.txt`
+
+5. Showcase Media (`assets/public/`) — EXCLUDED / PENDING REVIEW
+   - `craftoria-logo.png`, `craftoria-preview.png` (JPEG-encoded), and `craftoria-previewgif.gif` embed Google Generative AI C2PA assertions (`trainedAlgorithmicMedia`) and are not attested in manifests `01`–`25`. Excluded from automatic CAL 1.0 grants pending copyright/ownership verification (see `../LICENSES.md`).
+
+For full licensing terms and boundaries, read `../LICENSE-CAL-1.0.md`, `../LICENSE-MIT`, and `../LICENSES.md`.
