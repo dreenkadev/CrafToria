@@ -2,6 +2,10 @@
 
 **U World. U Agents. U Quests.**
 
+<p align="center">
+  <img src="./assets/public/craftoria-previewgif.gif" alt="CrafToria Preview" width="640" />
+</p>
+
 CrafToria is an open-source, self-hosted AI agent platform that turns autonomous AI workflows into an interactive fantasy world.
 
 Manage AI agents, delegate tasks, explore a pixel-art world, and watch your agents bring their work to life.
