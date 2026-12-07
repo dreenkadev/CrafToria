@@ -603,11 +603,10 @@ async fn assert_a_to_d_payloads_preserved(
             .expect("workspace root_path");
     assert_eq!(ws_path.0, paths.ws_root.to_string_lossy().as_ref());
 
-    let sk_path: (String,) =
-        sqlx::query_as("SELECT file_path FROM skills WHERE id = 'sk_legacy'")
-            .fetch_one(pool)
-            .await
-            .expect("skill file_path");
+    let sk_path: (String,) = sqlx::query_as("SELECT file_path FROM skills WHERE id = 'sk_legacy'")
+        .fetch_one(pool)
+        .await
+        .expect("skill file_path");
     assert_eq!(sk_path.0, paths.skill_path.to_string_lossy().as_ref());
 
     let mcp_row: (String, String, i64, String, i64) = sqlx::query_as(
@@ -647,7 +646,10 @@ async fn assert_a_to_d_payloads_preserved(
             .as_deref(),
         Some("Completed cleanly in v5")
     );
-    assert_eq!(legacy_task.get::<Option<String>, _>("checkpoint_json"), None);
+    assert_eq!(
+        legacy_task.get::<Option<String>, _>("checkpoint_json"),
+        None
+    );
     assert_eq!(legacy_task.get::<Option<String>, _>("causation_id"), None);
     assert_eq!(legacy_task.get::<i64, _>("hook_depth"), 0);
 
@@ -663,10 +665,7 @@ async fn assert_a_to_d_payloads_preserved(
         "Paused legacy task"
     );
     assert_eq!(paused_task.get::<i64, _>("iteration_count"), 1);
-    assert_eq!(
-        paused_task.get::<Option<String>, _>("result_summary"),
-        None
-    );
+    assert_eq!(paused_task.get::<Option<String>, _>("result_summary"), None);
     assert_eq!(
         paused_task.get::<Option<String>, _>("checkpoint_json"),
         None
@@ -721,7 +720,10 @@ async fn upgrade_v5_to_v7_preserves_a_to_d_data_and_passes_schema_and_fk_check()
         )
     })
     .collect();
-    assert!(migs.len() >= 7, "expected at least 7 migrations, got {migs:?}");
+    assert!(
+        migs.len() >= 7,
+        "expected at least 7 migrations, got {migs:?}"
+    );
     assert_eq!(
         &migs[..7],
         &[
@@ -764,18 +766,63 @@ async fn upgrade_v5_to_v7_preserves_a_to_d_data_and_passes_schema_and_fk_check()
             .into_iter()
             .collect();
     let expected_tables = [
-        "users", "devices", "auth_sessions", "secret_references", "app_settings",
-        "permission_profiles", "providers", "models", "workspaces", "agent_roles", "agents",
-        "skills", "mcp_servers", "plugins", "tools", "sessions", "goals", "workflows",
-        "workflow_runs", "batches", "scheduled_jobs", "tasks", "messages", "task_events",
-        "subagent_runs", "tool_executions", "approvals", "memories", "memories_fts",
-        "event_hooks", "webhooks", "channel_connections", "artifacts", "checkpoints",
-        "audit_logs", "usage_records", "compute_budgets", "notifications", "system_events",
-        "backup_records", "world_state", "world_locations", "world_chunk_deltas",
-        "world_entities", "player_state", "inventory_items", "custom_map_pins", "quests",
-        "player_progression", "world_agent_bindings", "memory_idempotency_records",
-        "skills_fts", "skill_idempotency_records", "agent_messages", "webhook_deliveries",
-        "hook_executions", "automation_idempotency_records",
+        "users",
+        "devices",
+        "auth_sessions",
+        "secret_references",
+        "app_settings",
+        "permission_profiles",
+        "providers",
+        "models",
+        "workspaces",
+        "agent_roles",
+        "agents",
+        "skills",
+        "mcp_servers",
+        "plugins",
+        "tools",
+        "sessions",
+        "goals",
+        "workflows",
+        "workflow_runs",
+        "batches",
+        "scheduled_jobs",
+        "tasks",
+        "messages",
+        "task_events",
+        "subagent_runs",
+        "tool_executions",
+        "approvals",
+        "memories",
+        "memories_fts",
+        "event_hooks",
+        "webhooks",
+        "channel_connections",
+        "artifacts",
+        "checkpoints",
+        "audit_logs",
+        "usage_records",
+        "compute_budgets",
+        "notifications",
+        "system_events",
+        "backup_records",
+        "world_state",
+        "world_locations",
+        "world_chunk_deltas",
+        "world_entities",
+        "player_state",
+        "inventory_items",
+        "custom_map_pins",
+        "quests",
+        "player_progression",
+        "world_agent_bindings",
+        "memory_idempotency_records",
+        "skills_fts",
+        "skill_idempotency_records",
+        "agent_messages",
+        "webhook_deliveries",
+        "hook_executions",
+        "automation_idempotency_records",
     ];
     for tbl in expected_tables {
         assert!(tables.contains(tbl), "missing expected table '{tbl}'");
@@ -790,21 +837,51 @@ async fn upgrade_v5_to_v7_preserves_a_to_d_data_and_passes_schema_and_fk_check()
     .into_iter()
     .collect();
     let expected_indexes = [
-        "idx_devices_user", "idx_auth_sessions_token", "idx_models_provider", "idx_agents_role",
-        "idx_sessions_agent", "idx_sessions_workspace", "idx_messages_session_seq",
-        "idx_tasks_status_created", "idx_tasks_session", "idx_tasks_parent",
-        "idx_tasks_correlation", "idx_task_events_task_seq", "idx_subagent_runs_parent",
-        "idx_tool_executions_task", "idx_approvals_status", "idx_memories_scope",
-        "idx_scheduled_jobs_due", "idx_artifacts_task", "idx_checkpoints_workspace",
-        "idx_audit_logs_created", "idx_usage_records_task", "idx_usage_records_created",
-        "idx_notifications_unread", "idx_system_events_status", "idx_world_locations_type_biome",
-        "idx_world_chunk_deltas_lookup", "idx_world_entities_area", "idx_quests_status_type",
-        "idx_world_agent_bindings_task", "idx_memories_scope_active", "idx_memories_dedup",
-        "idx_memories_source_session", "idx_tool_executions_created_id", "idx_tools_source_enabled",
-        "idx_skills_discovery", "idx_skills_source_type", "idx_subagent_runs_child",
-        "idx_subagent_runs_corr", "idx_agent_messages_corr", "idx_agent_messages_run",
-        "idx_agent_messages_parent_task", "idx_scheduled_jobs_status_type",
-        "idx_tasks_scheduled_job", "idx_event_hooks_event_enabled", "idx_webhooks_route_token",
+        "idx_devices_user",
+        "idx_auth_sessions_token",
+        "idx_models_provider",
+        "idx_agents_role",
+        "idx_sessions_agent",
+        "idx_sessions_workspace",
+        "idx_messages_session_seq",
+        "idx_tasks_status_created",
+        "idx_tasks_session",
+        "idx_tasks_parent",
+        "idx_tasks_correlation",
+        "idx_task_events_task_seq",
+        "idx_subagent_runs_parent",
+        "idx_tool_executions_task",
+        "idx_approvals_status",
+        "idx_memories_scope",
+        "idx_scheduled_jobs_due",
+        "idx_artifacts_task",
+        "idx_checkpoints_workspace",
+        "idx_audit_logs_created",
+        "idx_usage_records_task",
+        "idx_usage_records_created",
+        "idx_notifications_unread",
+        "idx_system_events_status",
+        "idx_world_locations_type_biome",
+        "idx_world_chunk_deltas_lookup",
+        "idx_world_entities_area",
+        "idx_quests_status_type",
+        "idx_world_agent_bindings_task",
+        "idx_memories_scope_active",
+        "idx_memories_dedup",
+        "idx_memories_source_session",
+        "idx_tool_executions_created_id",
+        "idx_tools_source_enabled",
+        "idx_skills_discovery",
+        "idx_skills_source_type",
+        "idx_subagent_runs_child",
+        "idx_subagent_runs_corr",
+        "idx_agent_messages_corr",
+        "idx_agent_messages_run",
+        "idx_agent_messages_parent_task",
+        "idx_scheduled_jobs_status_type",
+        "idx_tasks_scheduled_job",
+        "idx_event_hooks_event_enabled",
+        "idx_webhooks_route_token",
     ];
     for idx in expected_indexes {
         assert!(indexes.contains(idx), "missing expected index '{idx}'");
@@ -904,7 +981,8 @@ async fn upgrade_v5_to_v7_preserves_a_to_d_data_and_passes_schema_and_fk_check()
 }
 
 #[tokio::test]
-async fn database_connect_upgrade_preserves_enabled_mcp_and_running_task_without_startup_mutation() {
+async fn database_connect_upgrade_preserves_enabled_mcp_and_running_task_without_startup_mutation()
+{
     let temp_dir = TempDir::new().expect("tempdir");
     // Seed `mcp_legacy` with `enabled = 1, trust_approved = 1, health_status = 'healthy'`
     // plus a `RUNNING` task, then upgrade purely via `Database::connect` (no AppState startup).
@@ -936,7 +1014,10 @@ async fn database_connect_upgrade_preserves_enabled_mcp_and_running_task_without
     .expect("RUNNING task preserved");
     assert_eq!(running_row.get::<String, _>("status"), "RUNNING");
     assert_eq!(running_row.get::<i64, _>("iteration_count"), 3);
-    assert_eq!(running_row.get::<Option<String>, _>("checkpoint_json"), None);
+    assert_eq!(
+        running_row.get::<Option<String>, _>("checkpoint_json"),
+        None
+    );
     assert_eq!(running_row.get::<Option<String>, _>("causation_id"), None);
     assert_eq!(running_row.get::<i64, _>("hook_depth"), 0);
 
@@ -1275,16 +1356,18 @@ async fn upgraded_v7_db_enforces_ef_foreign_keys_check_constraints_and_cascades(
             .await
             .expect("ag_sub_restrict must delete cleanly after subagent_run cascade");
 
-        let sr_left: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM subagent_runs WHERE id = 'sr_1'")
-            .fetch_one(&mut *tx)
-            .await
-            .expect("count subagent_runs");
+        let sr_left: (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM subagent_runs WHERE id = 'sr_1'")
+                .fetch_one(&mut *tx)
+                .await
+                .expect("count subagent_runs");
         assert_eq!(sr_left.0, 0);
 
-        let am_left: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM agent_messages WHERE id = 'am_1'")
-            .fetch_one(&mut *tx)
-            .await
-            .expect("count agent_messages");
+        let am_left: (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM agent_messages WHERE id = 'am_1'")
+                .fetch_one(&mut *tx)
+                .await
+                .expect("count agent_messages");
         assert_eq!(am_left.0, 0);
 
         let wh_task_id: (Option<String>,) =
@@ -1392,7 +1475,10 @@ async fn failed_migration_rolls_back_ddl_and_dml_atomically_across_database_conn
     .fetch_one(&check_a)
     .await
     .expect("check 0006 DML rolled back");
-    assert_eq!(seeded_e_count.0, 0, "0006 DML inserts must have rolled back");
+    assert_eq!(
+        seeded_e_count.0, 0,
+        "0006 DML inserts must have rolled back"
+    );
 
     let rst_rules_a: (String,) =
         sqlx::query_as("SELECT rules_json FROM permission_profiles WHERE id = 'prof_restricted'")
@@ -1552,7 +1638,9 @@ async fn failed_migration_rolls_back_ddl_and_dml_atomically_across_database_conn
         .await
         .expect_err("synthetic 0007 must fail on FK violation");
     assert!(
-        run_err.to_string().contains("FOREIGN KEY constraint failed"),
+        run_err
+            .to_string()
+            .contains("FOREIGN KEY constraint failed"),
         "unexpected synthetic migration error: {run_err}"
     );
 
@@ -1694,11 +1782,12 @@ async fn migration_0006_updates_builtin_profiles_rules_json_and_preserves_custom
             );
         }
 
-        let std_v6_str: String =
-            sqlx::query_scalar("SELECT rules_json FROM permission_profiles WHERE id = 'prof_standard'")
-                .fetch_one(&pool)
-                .await
-                .expect("post-0006 prof_standard");
+        let std_v6_str: String = sqlx::query_scalar(
+            "SELECT rules_json FROM permission_profiles WHERE id = 'prof_standard'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("post-0006 prof_standard");
         let std_v6: PermissionRules =
             serde_json::from_str(&std_v6_str).expect("parse post-0006 prof_standard");
         assert!(std_v6.deny.is_empty());
