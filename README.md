@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/public/craftoria-previewgif.gif" alt="CrafToria Preview" width="640" />
+  <img src="./assets/public/craftoria-logo.png" alt="CrafToria Preview" width="640" />
 </p>
 
 # CrafToria
