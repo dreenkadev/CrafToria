@@ -967,18 +967,48 @@ fn extract_write_target_paths(tool_name: &str, args: &serde_json::Value) -> Resu
             Ok(vec![p.to_string()])
         }
         "patch_file" => {
-            let p = args
+            let mut targets = Vec::new();
+            let fallback = args
                 .get("path")
                 .or_else(|| args.get("file_path"))
                 .or_else(|| args.get("target_path"))
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| {
-                    CraftoriaError::forbidden(
-                        "FILE_SCOPE_VIOLATION",
-                        "tool 'patch_file' is missing required target path argument",
-                    )
+                .map(str::to_string);
+
+            if let Some(patch_str) = args.get("patch").and_then(|v| v.as_str()) {
+                let parsed = crate::workspace::PatchService::extract_target_paths(
+                    &crate::workspace::PatchInput::Unified {
+                        patch: patch_str.to_string(),
+                        fallback_path: fallback.clone(),
+                    },
+                )
+                .map_err(|e| {
+                    CraftoriaError::forbidden("FILE_SCOPE_VIOLATION", e.client_message())
                 })?;
-            Ok(vec![p.to_string()])
+                targets.extend(parsed);
+            } else if let Some(files_val) = args.get("files") {
+                let files: Vec<crate::workspace::StructuredFilePatch> =
+                    serde_json::from_value(files_val.clone()).map_err(|e| {
+                        CraftoriaError::forbidden("FILE_SCOPE_VIOLATION", e.to_string())
+                    })?;
+                let parsed = crate::workspace::PatchService::extract_target_paths(
+                    &crate::workspace::PatchInput::Structured { files },
+                )
+                .map_err(|e| {
+                    CraftoriaError::forbidden("FILE_SCOPE_VIOLATION", e.client_message())
+                })?;
+                targets.extend(parsed);
+            } else if let Some(p) = fallback {
+                targets.push(p);
+            }
+
+            if targets.is_empty() {
+                return Err(CraftoriaError::forbidden(
+                    "FILE_SCOPE_VIOLATION",
+                    "tool 'patch_file' is missing required target path argument",
+                ));
+            }
+            Ok(targets)
         }
         "move_file" => {
             let src = args

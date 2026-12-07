@@ -18,7 +18,7 @@ use crate::agent::runtime::task_repo::{
     CreateTaskRowInput, TaskCheckpoint, TaskOrigin, TaskRepository,
 };
 use crate::agent::session::SessionService;
-use crate::contracts::WorkspacePort;
+use crate::contracts::{FileReferenceSpec, WorkspacePort, parse_file_reference_spec};
 use crate::core::config::RuntimeConfig;
 use crate::core::error::{CraftoriaError, Result};
 use crate::core::ids::new_id;
@@ -244,7 +244,8 @@ impl AgentRuntimeEngine {
             .or(session_ws)
             .or_else(|| agent.workspace_id.clone());
 
-        // Validate file_refs against workspace I6 boundary upfront (`API-CONTRACT` POST messages).
+        // Validate file_refs against workspace I6 boundary upfront (`API-CONTRACT` POST messages, `G6`).
+        let mut parsed_file_refs: Vec<FileReferenceSpec> = Vec::new();
         if !input.file_refs.is_empty() {
             let ws_id = effective_ws_id.as_deref().ok_or_else(|| {
                 CraftoriaError::forbidden(
@@ -262,8 +263,16 @@ impl AgentRuntimeEngine {
                         format!("workspace '{ws_id}' not found"),
                     )
                 })?;
-            for rel in &input.file_refs {
-                let _ = canonicalize_in_workspace(&ws_root, rel, false)?;
+            for raw_ref in &input.file_refs {
+                let spec = parse_file_reference_spec(raw_ref)?;
+                let safe = canonicalize_in_workspace(&ws_root, &spec.path, false)?;
+                if safe.is_dir() {
+                    return Err(CraftoriaError::validation(
+                        "PATH_IS_DIRECTORY",
+                        format!("file reference '{}' is a directory", spec.path),
+                    ));
+                }
+                parsed_file_refs.push(spec);
             }
         }
 
@@ -283,6 +292,18 @@ impl AgentRuntimeEngine {
                 origin,
             )
             .await?;
+
+        if !parsed_file_refs.is_empty() {
+            let _ = self
+                .tasks
+                .append_event(
+                    &task.id,
+                    "task.file_references_attached",
+                    serde_json::json!({ "file_refs": parsed_file_refs }),
+                    &input.correlation_id,
+                )
+                .await;
+        }
 
         self.spawn_worker(
             task.id.clone(),
@@ -338,7 +359,8 @@ impl AgentRuntimeEngine {
         } = input;
         let session = self.sessions.get(&session_id).await?;
 
-        // Validate file refs before persisting message/task.
+        // Validate file refs before persisting message/task (`G6`, `I6`).
+        let mut parsed_file_refs: Vec<FileReferenceSpec> = Vec::new();
         if !file_refs.is_empty() {
             let ws_id = session.workspace_id.as_deref().ok_or_else(|| {
                 CraftoriaError::forbidden(
@@ -356,8 +378,16 @@ impl AgentRuntimeEngine {
                         format!("workspace '{ws_id}' not found"),
                     )
                 })?;
-            for rel in &file_refs {
-                let _ = canonicalize_in_workspace(&ws_root, rel, false)?;
+            for raw_ref in &file_refs {
+                let spec = parse_file_reference_spec(raw_ref)?;
+                let safe = canonicalize_in_workspace(&ws_root, &spec.path, false)?;
+                if safe.is_dir() {
+                    return Err(CraftoriaError::validation(
+                        "PATH_IS_DIRECTORY",
+                        format!("file reference '{}' is a directory", spec.path),
+                    ));
+                }
+                parsed_file_refs.push(spec);
             }
         }
 
@@ -373,6 +403,7 @@ impl AgentRuntimeEngine {
         } else {
             Some(serde_json::json!({
                 "file_refs": file_refs,
+                "file_refs_meta": parsed_file_refs,
                 "media": attachments,
             }))
         };

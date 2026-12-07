@@ -6,22 +6,36 @@ use async_trait::async_trait;
 use regex::RegexBuilder;
 use serde::Deserialize;
 
+use crate::contracts::extract_utf8_text_and_lines;
 use crate::core::error::{CraftoriaError, Result};
-use crate::core::ids::new_id;
 use crate::security::path_guard::canonicalize_in_workspace;
 use crate::tools::registry::{ToolContext, ToolHandler, ToolHandlerOutput, ToolRegistry};
+use crate::workspace::{CheckpointService, atomic_write_bytes};
 
 const MAX_READ_BYTES: usize = 1024 * 1024;
 const MAX_SEARCH_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
 pub fn register_filesystem_tools(registry: &ToolRegistry) {
+    register_filesystem_tools_with_checkpoints(registry, None);
+}
+
+pub fn register_filesystem_tools_with_checkpoints(
+    registry: &ToolRegistry,
+    checkpoints: Option<CheckpointService>,
+) {
     registry.register_handler(Arc::new(ReadFileTool));
     registry.register_handler(Arc::new(ListDirTool));
-    registry.register_handler(Arc::new(WriteFileTool));
-    registry.register_handler(Arc::new(EditFileTool));
+    registry.register_handler(Arc::new(WriteFileTool {
+        checkpoints: checkpoints.clone(),
+    }));
+    registry.register_handler(Arc::new(EditFileTool {
+        checkpoints: checkpoints.clone(),
+    }));
     registry.register_handler(Arc::new(SearchFilesTool));
-    registry.register_handler(Arc::new(MoveFileTool));
-    registry.register_handler(Arc::new(DeleteFileTool));
+    registry.register_handler(Arc::new(MoveFileTool {
+        checkpoints: checkpoints.clone(),
+    }));
+    registry.register_handler(Arc::new(DeleteFileTool { checkpoints }));
 }
 
 pub(crate) fn require_workspace_root(ctx: &ToolContext) -> Result<&Path> {
@@ -42,35 +56,6 @@ fn cap_utf8_bytes(s: &str, max_bytes: usize) -> &str {
         idx -= 1;
     }
     &s[..idx]
-}
-
-async fn atomic_write_bytes(safe_path: &Path, bytes: &[u8]) -> Result<()> {
-    if let Some(parent) = safe_path.parent() {
-        tokio::fs::create_dir_all(parent).await.map_err(|e| {
-            CraftoriaError::Internal(format!("failed to create parent directories: {e}"))
-        })?;
-    }
-
-    let tmp_name = format!(
-        ".craftoria_tmp_{}_{}",
-        safe_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("file"),
-        new_id()
-    );
-    let tmp_path = safe_path.with_file_name(tmp_name);
-    tokio::fs::write(&tmp_path, bytes)
-        .await
-        .map_err(|e| CraftoriaError::Internal(format!("failed to write temporary file: {e}")))?;
-
-    if let Err(e) = tokio::fs::rename(&tmp_path, safe_path).await {
-        let _ = tokio::fs::remove_file(&tmp_path).await;
-        return Err(CraftoriaError::Internal(format!(
-            "failed to commit file write: {e}"
-        )));
-    }
-    Ok(())
 }
 
 fn to_workspace_rel(canonical_root: &Path, path: &Path) -> String {
@@ -149,43 +134,11 @@ impl ToolHandler for ReadFileTool {
         let bytes = tokio::fs::read(&safe_path).await.map_err(|e| {
             CraftoriaError::Internal(format!("failed to read file '{}': {e}", parsed.path))
         })?;
+        let text =
+            extract_utf8_text_and_lines(&bytes, &parsed.path, parsed.start_line, parsed.end_line)?;
         let cap = parsed.max_bytes.clamp(1, MAX_READ_BYTES);
-
-        if parsed.start_line.is_some() || parsed.end_line.is_some() {
-            let start = parsed.start_line.unwrap_or(1);
-            let end = parsed.end_line.unwrap_or(usize::MAX);
-            if start == 0 || end == 0 || end < start {
-                return Err(CraftoriaError::validation(
-                    "INVALID_LINE_RANGE",
-                    "start_line and end_line must be >= 1 and end_line >= start_line",
-                ));
-            }
-            let text = String::from_utf8_lossy(&bytes);
-            let selected: Vec<&str> = text
-                .lines()
-                .enumerate()
-                .filter_map(|(idx, line)| {
-                    let line_no = idx + 1;
-                    if line_no >= start && line_no <= end {
-                        Some(line)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            let joined = selected.join("\n");
-            return Ok(ToolHandlerOutput::text(
-                cap_utf8_bytes(&joined, cap).to_string(),
-            ));
-        }
-
-        let slice = if bytes.len() > cap {
-            &bytes[..cap]
-        } else {
-            &bytes[..]
-        };
         Ok(ToolHandlerOutput::text(
-            String::from_utf8_lossy(slice).into_owned(),
+            cap_utf8_bytes(&text, cap).to_string(),
         ))
     }
 }
@@ -322,7 +275,9 @@ impl ToolHandler for ListDirTool {
 // write_file
 // ============================================================================
 
-pub struct WriteFileTool;
+pub struct WriteFileTool {
+    pub checkpoints: Option<CheckpointService>,
+}
 
 #[derive(Deserialize)]
 struct WriteFileArgs {
@@ -356,14 +311,53 @@ impl ToolHandler for WriteFileTool {
                 "cannot overwrite workspace root directory itself",
             ));
         }
+        if safe_path.is_dir() {
+            return Err(CraftoriaError::validation(
+                "PATH_IS_DIRECTORY",
+                format!(
+                    "'{}' is a directory; cannot overwrite with write_file",
+                    parsed.path
+                ),
+            ));
+        }
 
-        atomic_write_bytes(&safe_path, parsed.content.as_bytes()).await?;
+        let norm_rel = to_workspace_rel(&canonical_root, &safe_path);
+        let prepared_ckpt = match (&self.checkpoints, ctx.workspace_id.as_deref()) {
+            (Some(ckpt), Some(ws_id)) => Some(
+                ckpt.prepare_checkpoint(
+                    ws_id,
+                    &canonical_root,
+                    Some(&ctx.task_id),
+                    "write_file",
+                    std::slice::from_ref(&norm_rel),
+                    Some(&format!("Write {norm_rel}")),
+                    &ctx.correlation_id,
+                )
+                .await?,
+            ),
+            _ => None,
+        };
+
+        if let Err(err) = atomic_write_bytes(&safe_path, parsed.content.as_bytes()).await {
+            if let (Some(ckpt), Some(prep)) = (&self.checkpoints, prepared_ckpt) {
+                ckpt.abort_prepared_checkpoint(prep).await;
+            }
+            return Err(err);
+        }
+
+        let mut checkpoint_id = None;
+        if let (Some(ckpt), Some(prep)) = (&self.checkpoints, prepared_ckpt) {
+            let cid = prep.checkpoint_id.clone();
+            ckpt.finalize_checkpoint(prep, &canonical_root).await?;
+            checkpoint_id = Some(cid);
+        }
 
         Ok(ToolHandlerOutput::text(
             serde_json::json!({
                 "status": "written",
                 "path": parsed.path,
-                "bytes": parsed.content.len()
+                "bytes": parsed.content.len(),
+                "checkpoint_id": checkpoint_id,
             })
             .to_string(),
         ))
@@ -374,7 +368,9 @@ impl ToolHandler for WriteFileTool {
 // edit_file
 // ============================================================================
 
-pub struct EditFileTool;
+pub struct EditFileTool {
+    pub checkpoints: Option<CheckpointService>,
+}
 
 #[derive(Deserialize)]
 struct EditFileArgs {
@@ -410,6 +406,7 @@ impl ToolHandler for EditFileTool {
         }
 
         let root = require_workspace_root(ctx)?;
+        let canonical_root = canonicalize_in_workspace(root, "", false)?;
         let safe_path = canonicalize_in_workspace(root, &parsed.path, false)?;
         let bytes = tokio::fs::read(&safe_path).await.map_err(|e| {
             CraftoriaError::validation(
@@ -450,7 +447,36 @@ impl ToolHandler for EditFileTool {
             (original.replacen(&parsed.target, &parsed.replacement, 1), 1)
         };
 
-        atomic_write_bytes(&safe_path, updated.as_bytes()).await?;
+        let norm_rel = to_workspace_rel(&canonical_root, &safe_path);
+        let prepared_ckpt = match (&self.checkpoints, ctx.workspace_id.as_deref()) {
+            (Some(ckpt), Some(ws_id)) => Some(
+                ckpt.prepare_checkpoint(
+                    ws_id,
+                    &canonical_root,
+                    Some(&ctx.task_id),
+                    "edit_file",
+                    std::slice::from_ref(&norm_rel),
+                    Some(&format!("Edit {norm_rel}")),
+                    &ctx.correlation_id,
+                )
+                .await?,
+            ),
+            _ => None,
+        };
+
+        if let Err(err) = atomic_write_bytes(&safe_path, updated.as_bytes()).await {
+            if let (Some(ckpt), Some(prep)) = (&self.checkpoints, prepared_ckpt) {
+                ckpt.abort_prepared_checkpoint(prep).await;
+            }
+            return Err(err);
+        }
+
+        let mut checkpoint_id = None;
+        if let (Some(ckpt), Some(prep)) = (&self.checkpoints, prepared_ckpt) {
+            let cid = prep.checkpoint_id.clone();
+            ckpt.finalize_checkpoint(prep, &canonical_root).await?;
+            checkpoint_id = Some(cid);
+        }
 
         Ok(ToolHandlerOutput::text(
             serde_json::json!({
@@ -458,6 +484,7 @@ impl ToolHandler for EditFileTool {
                 "path": parsed.path,
                 "replacements": replacements,
                 "bytes": updated.len(),
+                "checkpoint_id": checkpoint_id,
             })
             .to_string(),
         ))
@@ -644,7 +671,9 @@ impl ToolHandler for SearchFilesTool {
 // move_file
 // ============================================================================
 
-pub struct MoveFileTool;
+pub struct MoveFileTool {
+    pub checkpoints: Option<CheckpointService>,
+}
 
 #[derive(Deserialize)]
 struct MoveFileArgs {
@@ -712,24 +741,58 @@ impl ToolHandler for MoveFileTool {
             }
         }
 
-        if let Some(parent) = dst.parent() {
-            tokio::fs::create_dir_all(parent).await.map_err(|e| {
-                CraftoriaError::Internal(format!("failed to create destination directories: {e}"))
-            })?;
+        let src_rel = to_workspace_rel(&canonical_root, &src);
+        let dst_rel = to_workspace_rel(&canonical_root, &dst);
+        let prepared_ckpt = match (&self.checkpoints, ctx.workspace_id.as_deref()) {
+            (Some(ckpt), Some(ws_id)) => Some(
+                ckpt.prepare_checkpoint(
+                    ws_id,
+                    &canonical_root,
+                    Some(&ctx.task_id),
+                    "move_file",
+                    &[src_rel.clone(), dst_rel.clone()],
+                    Some(&format!("Move {src_rel} -> {dst_rel}")),
+                    &ctx.correlation_id,
+                )
+                .await?,
+            ),
+            _ => None,
+        };
+
+        if let Some(parent) = dst.parent()
+            && let Err(e) = tokio::fs::create_dir_all(parent).await
+        {
+            if let (Some(ckpt), Some(prep)) = (&self.checkpoints, prepared_ckpt) {
+                ckpt.abort_prepared_checkpoint(prep).await;
+            }
+            return Err(CraftoriaError::Internal(format!(
+                "failed to create destination directories: {e}"
+            )));
         }
 
-        tokio::fs::rename(&src, &dst).await.map_err(|e| {
-            CraftoriaError::Internal(format!(
+        if let Err(e) = tokio::fs::rename(&src, &dst).await {
+            if let (Some(ckpt), Some(prep)) = (&self.checkpoints, prepared_ckpt) {
+                ckpt.abort_prepared_checkpoint(prep).await;
+            }
+            return Err(CraftoriaError::Internal(format!(
                 "failed to move '{}' to '{}': {e}",
                 parsed.source_path, parsed.destination_path
-            ))
-        })?;
+            )));
+        }
+
+        let mut checkpoint_id = None;
+        if let (Some(ckpt), Some(prep)) = (&self.checkpoints, prepared_ckpt) {
+            let cid = prep.checkpoint_id.clone();
+            ckpt.finalize_checkpoint(prep, &canonical_root).await?;
+            checkpoint_id = Some(cid);
+        }
 
         Ok(ToolHandlerOutput::text(
             serde_json::json!({
                 "status": "moved",
                 "source_path": parsed.source_path,
                 "destination_path": parsed.destination_path,
+                "checkpoint_id": checkpoint_id,
             })
             .to_string(),
         ))
@@ -740,7 +803,9 @@ impl ToolHandler for MoveFileTool {
 // delete_file
 // ============================================================================
 
-pub struct DeleteFileTool;
+pub struct DeleteFileTool {
+    pub checkpoints: Option<CheckpointService>,
+}
 
 #[derive(Deserialize)]
 struct DeleteFileArgs {
@@ -790,12 +855,47 @@ impl ToolHandler for DeleteFileTool {
             ));
         }
 
-        tokio::fs::remove_file(&safe_path).await.map_err(|e| {
-            CraftoriaError::Internal(format!("failed to delete file '{}': {e}", parsed.path))
-        })?;
+        let norm_rel = to_workspace_rel(&canonical_root, &safe_path);
+        let prepared_ckpt = match (&self.checkpoints, ctx.workspace_id.as_deref()) {
+            (Some(ckpt), Some(ws_id)) => Some(
+                ckpt.prepare_checkpoint(
+                    ws_id,
+                    &canonical_root,
+                    Some(&ctx.task_id),
+                    "delete_file",
+                    std::slice::from_ref(&norm_rel),
+                    Some(&format!("Delete {norm_rel}")),
+                    &ctx.correlation_id,
+                )
+                .await?,
+            ),
+            _ => None,
+        };
+
+        if let Err(e) = tokio::fs::remove_file(&safe_path).await {
+            if let (Some(ckpt), Some(prep)) = (&self.checkpoints, prepared_ckpt) {
+                ckpt.abort_prepared_checkpoint(prep).await;
+            }
+            return Err(CraftoriaError::Internal(format!(
+                "failed to delete file '{}': {e}",
+                parsed.path
+            )));
+        }
+
+        let mut checkpoint_id = None;
+        if let (Some(ckpt), Some(prep)) = (&self.checkpoints, prepared_ckpt) {
+            let cid = prep.checkpoint_id.clone();
+            ckpt.finalize_checkpoint(prep, &canonical_root).await?;
+            checkpoint_id = Some(cid);
+        }
 
         Ok(ToolHandlerOutput::text(
-            serde_json::json!({ "status": "deleted", "path": parsed.path }).to_string(),
+            serde_json::json!({
+                "status": "deleted",
+                "path": parsed.path,
+                "checkpoint_id": checkpoint_id,
+            })
+            .to_string(),
         ))
     }
 }

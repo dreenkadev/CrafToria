@@ -7,4 +7,7 @@ pub use memory::{
     NoopMemoryPort, SessionMemoryNote,
 };
 pub use skills::{LoadedSkill, NoopSkillPort, SkillPort, SkillSummary, SqliteSkillPort};
-pub use workspace::{FileContextSnippet, NoopWorkspacePort, SqliteWorkspacePort, WorkspacePort};
+pub use workspace::{
+    FileContextSnippet, FileReferenceSpec, NoopWorkspacePort, SqliteWorkspacePort, WorkspacePort,
+    extract_utf8_text_and_lines, format_file_reference_spec, parse_file_reference_spec,
+};

@@ -11,6 +11,7 @@ use crate::agent::domain::ExecutionPlan;
 use crate::agent::runtime::{PlanningMode, SubmitTaskInput};
 use crate::agent::{DelegateSubagentInput, PartialFailurePolicy, SendAgentMessageInput};
 use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json, require_scope};
+use crate::contracts::format_file_reference_spec;
 use crate::core::ids::now_utc_iso;
 use crate::core::types::TaskStatus;
 
@@ -50,6 +51,13 @@ pub async fn list_tasks(
 }
 
 #[derive(Deserialize)]
+pub struct FileRefSpecBody {
+    pub path: String,
+    pub start_line: Option<usize>,
+    pub end_line: Option<usize>,
+}
+
+#[derive(Deserialize)]
 pub struct CreateTaskBody {
     pub agent_id: String,
     pub prompt: String,
@@ -59,6 +67,8 @@ pub struct CreateTaskBody {
     pub model_id: Option<String>,
     #[serde(default)]
     pub file_refs: Vec<String>,
+    #[serde(default)]
+    pub file_ref_specs: Vec<FileRefSpecBody>,
     #[serde(default)]
     pub planning_mode: PlanningMode,
     pub plan: Option<ExecutionPlan>,
@@ -80,13 +90,21 @@ pub async fn create_task(
         return (status, Json(cached)).into_response();
     }
 
+    let mut combined_refs = body.file_refs;
+    for spec in body.file_ref_specs {
+        match format_file_reference_spec(&spec.path, spec.start_line, spec.end_line) {
+            Ok(formatted) => combined_refs.push(formatted),
+            Err(e) => return api_err(&state, e, &ctx.request_id),
+        }
+    }
+
     let input = SubmitTaskInput {
         agent_id: body.agent_id,
         session_id: body.session_id,
         workspace_id: body.workspace_id,
         goal_id: body.goal_id,
         prompt: body.prompt,
-        file_refs: body.file_refs,
+        file_refs: combined_refs,
         attachments: Vec::new(),
         explicit_model_id: body.model_id,
         planning_mode: body.planning_mode,

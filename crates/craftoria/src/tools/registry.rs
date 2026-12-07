@@ -48,8 +48,14 @@ pub const BUILTIN_TOOL_NAMES: &[&str] = &[
     "list_subagents",
     "git_status",
     "git_diff",
+    "git_log",
+    "git_branch",
+    "git_stage",
     "git_commit",
+    "git_push",
+    "git_reset",
     "patch_file",
+    "save_artifact",
     "plugin_exec",
 ];
 

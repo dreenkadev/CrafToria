@@ -20,6 +20,8 @@ pub struct AppConfig {
     pub skills: SkillsConfig,
     #[serde(default)]
     pub automation: AutomationConfig,
+    #[serde(default)]
+    pub workspace: WorkspaceConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -188,6 +190,29 @@ impl Default for AutomationConfig {
     }
 }
 
+/// Configuration for Category G (`G1`–`G8`: Workspace, Checkpoints, Artifacts).
+/// Checkpoint retention (`checkpoint_retention_max_per_workspace`) defaults to `None`
+/// (explicitly documented as `OPEN DECISION` in `CRAFTORIA-FEATURE-SPECIFICATIONS.md` `G7`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkspaceConfig {
+    pub checkpoints_dir: Option<PathBuf>,
+    pub max_file_read_bytes: usize,
+    pub checkpoint_retention_max_per_workspace: Option<usize>,
+    pub git_timeout_secs: u64,
+}
+
+impl Default for WorkspaceConfig {
+    fn default() -> Self {
+        Self {
+            checkpoints_dir: None,
+            max_file_read_bytes: 2 * 1024 * 1024,
+            checkpoint_retention_max_per_workspace: None,
+            git_timeout_secs: 30,
+        }
+    }
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -222,6 +247,7 @@ impl Default for AppConfig {
             tools: ToolsConfig::default(),
             skills: SkillsConfig::default(),
             automation: AutomationConfig::default(),
+            workspace: WorkspaceConfig::default(),
         }
     }
 }
@@ -387,26 +413,50 @@ impl AppConfig {
                 "automation.retry_jitter_ratio must be in 0.0..=1.0".into(),
             ));
         }
+        if self.workspace.max_file_read_bytes == 0 {
+            return Err(CraftoriaError::Config(
+                "workspace.max_file_read_bytes must be >= 1".into(),
+            ));
+        }
+        if self.workspace.git_timeout_secs == 0 {
+            return Err(CraftoriaError::Config(
+                "workspace.git_timeout_secs must be >= 1".into(),
+            ));
+        }
         Ok(())
     }
 
     /// Resolve the managed filesystem root for `SKILL.md` directories (`C5`).
     pub fn effective_skills_dir(&self) -> PathBuf {
-        if let Some(dir) = &self.skills.root_dir {
-            return dir.clone();
+        self.resolve_managed_dir(self.skills.root_dir.as_deref(), "skills")
+    }
+
+    /// Resolve the managed filesystem root for `G5` Artifact Storage (`Section 5.3`).
+    pub fn effective_artifacts_dir(&self) -> PathBuf {
+        self.resolve_managed_dir(self.tools.artifacts_dir.as_deref(), "artifacts")
+    }
+
+    /// Resolve the managed filesystem root for `G7` checkpoint snapshots.
+    pub fn effective_checkpoints_dir(&self) -> PathBuf {
+        self.resolve_managed_dir(self.workspace.checkpoints_dir.as_deref(), "checkpoints")
+    }
+
+    fn resolve_managed_dir(&self, explicit: Option<&Path>, default_leaf: &str) -> PathBuf {
+        if let Some(dir) = explicit {
+            return dir.to_path_buf();
         }
         match self.database.path.parent() {
             Some(parent) if !parent.as_os_str().is_empty() => {
                 if parent.file_name().and_then(|n| n.to_str()) == Some("data") {
                     match parent.parent() {
-                        Some(grand) if !grand.as_os_str().is_empty() => grand.join("skills"),
-                        _ => PathBuf::from("skills"),
+                        Some(grand) if !grand.as_os_str().is_empty() => grand.join(default_leaf),
+                        _ => PathBuf::from(default_leaf),
                     }
                 } else {
-                    parent.join("skills")
+                    parent.join(default_leaf)
                 }
             }
-            _ => PathBuf::from("skills"),
+            _ => PathBuf::from(default_leaf),
         }
     }
 }

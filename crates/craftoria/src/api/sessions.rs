@@ -10,6 +10,7 @@ use crate::AppState;
 use crate::agent::runtime::{PlanningMode, SteerAction, SubmitSessionMessageInput};
 use crate::agent::session::{CreateSessionInput, UpdateSessionInput};
 use crate::api::extractors::{AuthUser, RequestContext, api_err, ok_json, ok_paged_json};
+use crate::contracts::format_file_reference_spec;
 use crate::core::error::CraftoriaError;
 use crate::core::types::SessionStatus;
 use crate::providers::MediaAttachment;
@@ -124,6 +125,8 @@ pub struct AttachmentInput {
     #[serde(rename = "type")]
     pub kind: String,
     pub path: Option<String>,
+    pub start_line: Option<usize>,
+    pub end_line: Option<usize>,
     pub mime_type: Option<String>,
     pub url: Option<String>,
 }
@@ -158,7 +161,10 @@ pub async fn post_message(
         match att.kind.as_str() {
             "file_ref" => {
                 if let Some(p) = att.path {
-                    file_refs.push(p);
+                    match format_file_reference_spec(&p, att.start_line, att.end_line) {
+                        Ok(spec) => file_refs.push(spec),
+                        Err(e) => return api_err(&state, e, &ctx.request_id),
+                    }
                 } else {
                     return api_err(
                         &state,

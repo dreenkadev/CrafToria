@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod approvals;
+pub mod artifacts;
 pub mod automation;
 pub mod extractors;
 pub mod health;
@@ -10,6 +11,7 @@ pub mod sessions;
 pub mod skills;
 pub mod tasks;
 pub mod tools;
+pub mod workspaces;
 pub mod ws;
 
 use std::sync::Arc;
@@ -233,6 +235,71 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             patch(automation::update_webhook).delete(automation::delete_webhook),
         )
         .route("/webhooks/{route_token}", post(automation::webhook_ingress))
+        // Workspace, Files, Patches, Git & Checkpoints (`G1`–`G4`, `G7`–`G8`, Group L)
+        .route(
+            "/api/v1/workspaces",
+            get(workspaces::list_workspaces).post(workspaces::create_workspace),
+        )
+        .route(
+            "/api/v1/workspaces/{id}",
+            get(workspaces::get_workspace)
+                .patch(workspaces::update_workspace)
+                .delete(workspaces::delete_workspace),
+        )
+        .route(
+            "/api/v1/workspaces/{id}/files",
+            get(workspaces::list_workspace_files),
+        )
+        .route(
+            "/api/v1/workspaces/{id}/files/content",
+            get(workspaces::read_workspace_file_content)
+                .put(workspaces::write_workspace_file_content),
+        )
+        .route(
+            "/api/v1/workspaces/{id}/patches/preview",
+            post(workspaces::preview_workspace_patch),
+        )
+        .route(
+            "/api/v1/workspaces/{id}/patches/apply",
+            post(workspaces::apply_workspace_patch),
+        )
+        .route(
+            "/api/v1/workspaces/{id}/git/status",
+            get(workspaces::git_workspace_status),
+        )
+        .route(
+            "/api/v1/workspaces/{id}/git/diff",
+            get(workspaces::git_workspace_diff),
+        )
+        .route(
+            "/api/v1/workspaces/{id}/git/log",
+            get(workspaces::git_workspace_log),
+        )
+        .route(
+            "/api/v1/workspaces/{id}/checkpoints",
+            get(workspaces::list_workspace_checkpoints),
+        )
+        .route(
+            "/api/v1/checkpoints/{id}/preview",
+            get(workspaces::preview_checkpoint_rollback),
+        )
+        .route(
+            "/api/v1/checkpoints/{id}/rollback",
+            post(workspaces::rollback_checkpoint),
+        )
+        // Artifacts (`G5`, Group M)
+        .route(
+            "/api/v1/artifacts",
+            get(artifacts::list_artifacts).post(artifacts::create_artifact),
+        )
+        .route(
+            "/api/v1/artifacts/{id}",
+            get(artifacts::get_artifact).delete(artifacts::delete_artifact),
+        )
+        .route(
+            "/api/v1/artifacts/{id}/download",
+            get(artifacts::download_artifact),
+        )
         // WebSocket Gateway (`H4`, `A8`)
         .route("/api/v1/ws", get(ws::ws_upgrade))
         // OpenAI-Compatible API (`L3`, `A8`)

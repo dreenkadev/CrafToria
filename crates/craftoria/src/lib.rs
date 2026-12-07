@@ -11,6 +11,7 @@ pub mod security;
 pub mod skills;
 pub mod storage;
 pub mod tools;
+pub mod workspace;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,10 +42,14 @@ use crate::skills::{SkillPortAdapter, SkillService, register_skill_tools};
 use crate::storage::{Database, SqliteStorage};
 use crate::tools::{
     BrowserManager, ExecutionLogService, McpManager, ProcessManager, SsrfPolicy, ToolExecutor,
-    ToolRegistry, register_category_d_tools, reload_persisted_custom_tools,
+    ToolRegistry, register_category_d_tools, register_category_g_tools,
+    reload_persisted_custom_tools,
+};
+use crate::workspace::{
+    ArtifactService, CheckpointService, GitService, PatchService, WorkspaceService,
 };
 
-/// Shared modular-monolith application state holding all Category A, B, C, and D services and ports.
+/// Shared modular-monolith application state holding all Category A–G services and ports.
 pub struct AppState {
     pub config: AppConfig,
     pub started_at: Instant,
@@ -61,6 +66,11 @@ pub struct AppState {
     pub history: ConversationHistoryService,
     pub memory: MemoryService,
     pub skills: SkillService,
+    pub workspaces_svc: WorkspaceService,
+    pub checkpoints: CheckpointService,
+    pub patches: PatchService,
+    pub git: GitService,
+    pub artifacts: ArtifactService,
     pub tools_registry: ToolRegistry,
     pub process_manager: ProcessManager,
     pub ssrf_policy: SsrfPolicy,
@@ -137,7 +147,36 @@ impl AppState {
             ssrf_policy.clone(),
             config.tools.browser_driver_url.clone(),
             config.tools.browser_binary.clone(),
-            config.tools.artifacts_dir.clone(),
+            Some(config.effective_artifacts_dir()),
+        );
+        let checkpoints = CheckpointService::new(
+            db.clone(),
+            events.clone(),
+            audit.clone(),
+            config.effective_checkpoints_dir(),
+            config.workspace.checkpoint_retention_max_per_workspace,
+        );
+        let workspaces_svc = WorkspaceService::new(
+            db.clone(),
+            events.clone(),
+            audit.clone(),
+            checkpoints.clone(),
+            config.database.path.clone(),
+            config.workspace.max_file_read_bytes,
+        );
+        let patches = PatchService::new(db.clone(), checkpoints.clone());
+        let git = GitService::new(
+            db.clone(),
+            process_manager.clone(),
+            redactor.clone(),
+            audit.clone(),
+            Duration::from_secs(config.workspace.git_timeout_secs),
+        );
+        let artifacts = ArtifactService::new(
+            db.clone(),
+            events.clone(),
+            audit.clone(),
+            config.effective_artifacts_dir(),
         );
         register_category_d_tools(
             &tools_registry,
@@ -147,6 +186,7 @@ impl AppState {
             &browser_manager,
             config.runtime.tool_timeout_secs,
         );
+        register_category_g_tools(&tools_registry, &checkpoints, &patches, &git, &artifacts);
         let _reloaded_custom = reload_persisted_custom_tools(
             &db,
             &tools_registry,
@@ -318,6 +358,11 @@ impl AppState {
             history,
             memory: memory_service,
             skills: skills_service,
+            workspaces_svc,
+            checkpoints,
+            patches,
+            git,
+            artifacts,
             tools_registry,
             process_manager,
             ssrf_policy,

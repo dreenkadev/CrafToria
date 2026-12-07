@@ -1,10 +1,13 @@
+pub mod artifacts;
 pub mod browser;
 pub mod builtins;
 pub mod custom;
 pub mod executor;
 pub mod filesystem;
+pub mod git;
 pub mod logs;
 pub mod mcp;
+pub mod patch;
 pub mod process;
 pub mod registry;
 pub mod ssrf;
@@ -13,6 +16,7 @@ pub mod web;
 
 use std::sync::Arc;
 
+pub use artifacts::SaveArtifactTool;
 pub use browser::{
     BrowserCloseTool, BrowserExtractTool, BrowserInteractTool, BrowserManager, BrowserNavigateTool,
     BrowserScreenshotTool,
@@ -23,12 +27,18 @@ pub use custom::{
     reload_persisted_custom_tools,
 };
 pub use executor::{ToolControlSignal, ToolExecutionOutcome, ToolExecutor};
+pub use filesystem::register_filesystem_tools_with_checkpoints;
+pub use git::{
+    GitBranchTool, GitCommitTool, GitDiffTool, GitLogTool, GitPushTool, GitResetTool, GitStageTool,
+    GitStatusTool,
+};
 pub use logs::{
     ExecutionLogService, ToolExecutionFilter, ToolExecutionLogEntry, ToolExecutionPage,
 };
 pub use mcp::{
     CreateMcpServerInput, McpManager, McpServerRecord, McpSyncSummary, UpdateMcpServerInput,
 };
+pub use patch::PatchFileTool;
 pub use process::{
     ProcessInputTool, ProcessKillTool, ProcessListTool, ProcessManager, ProcessOutputSnapshot,
     ProcessOutputTool, ProcessSnapshot, ProcessSpawnTool, ProcessStatus, SpawnOptions,
@@ -111,5 +121,37 @@ pub fn register_category_d_tools(
     // D10 — Tool Discovery
     registry.register_handler(Arc::new(DiscoverToolsTool {
         registry: registry.clone(),
+    }));
+}
+
+/// Register Category G workspace/file/patch/git/artifact tools (`G2`, `G3`, `G4`, `G5`, `G7`)
+/// and attach `CheckpointService` to built-in `D2` write tools.
+pub fn register_category_g_tools(
+    registry: &ToolRegistry,
+    checkpoints: &crate::workspace::CheckpointService,
+    patches: &crate::workspace::PatchService,
+    git: &crate::workspace::GitService,
+    artifacts: &crate::workspace::ArtifactService,
+) {
+    register_filesystem_tools_with_checkpoints(registry, Some(checkpoints.clone()));
+
+    // G3 — Patch Management
+    registry.register_handler(Arc::new(PatchFileTool {
+        patches: patches.clone(),
+    }));
+
+    // G4 — Git Integration
+    registry.register_handler(Arc::new(GitStatusTool { git: git.clone() }));
+    registry.register_handler(Arc::new(GitDiffTool { git: git.clone() }));
+    registry.register_handler(Arc::new(GitLogTool { git: git.clone() }));
+    registry.register_handler(Arc::new(GitBranchTool { git: git.clone() }));
+    registry.register_handler(Arc::new(GitStageTool { git: git.clone() }));
+    registry.register_handler(Arc::new(GitCommitTool { git: git.clone() }));
+    registry.register_handler(Arc::new(GitPushTool { git: git.clone() }));
+    registry.register_handler(Arc::new(GitResetTool { git: git.clone() }));
+
+    // G5 — Artifact Management
+    registry.register_handler(Arc::new(SaveArtifactTool {
+        artifacts: artifacts.clone(),
     }));
 }

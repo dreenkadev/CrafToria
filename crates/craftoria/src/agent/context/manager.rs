@@ -11,6 +11,7 @@ use crate::agent::history::ConversationHistoryService;
 use crate::agent::session::SessionService;
 use crate::contracts::{
     MemoryContextQuery, MemoryPort, MemoryScope, MemoryScopeType, SkillPort, WorkspacePort,
+    parse_file_reference_spec,
 };
 use crate::core::config::RuntimeConfig;
 use crate::core::error::Result;
@@ -223,23 +224,51 @@ impl ContextManager {
             && !input.file_refs.is_empty()
         {
             let mut file_blocks = Vec::new();
-            for rel_path in input.file_refs {
-                match self
-                    .workspaces
-                    .read_file_reference(ws_id, rel_path, 32 * 1024)
-                    .await
-                {
-                    Ok(snippet) => {
-                        let scrubbed = self.redactor.redact_str(&snippet.content);
-                        let wrapped = wrap_untrusted_content(
-                            "workspace_file",
-                            &snippet.relative_path,
-                            &scrubbed,
-                        );
-                        file_blocks.push(wrapped);
+            let max_ref_bytes = (available_budget * 4).clamp(4096, 64 * 1024);
+            for raw_ref in input.file_refs {
+                match parse_file_reference_spec(raw_ref) {
+                    Ok(spec) => {
+                        match self
+                            .workspaces
+                            .read_file_reference_range(
+                                ws_id,
+                                &spec.path,
+                                spec.start_line,
+                                spec.end_line,
+                                max_ref_bytes,
+                            )
+                            .await
+                        {
+                            Ok(snippet) => {
+                                let scrubbed = self.redactor.redact_str(&snippet.content);
+                                let body = if snippet.truncated {
+                                    format!("{scrubbed}\n[TRUNCATED]")
+                                } else {
+                                    scrubbed
+                                };
+                                let wrapped = wrap_untrusted_content(
+                                    "workspace_file",
+                                    &snippet.relative_path,
+                                    &body,
+                                );
+                                file_blocks.push(wrapped);
+                            }
+                            Err(err) => {
+                                warn!(path = %raw_ref, error = %err, "failed to resolve file reference");
+                                let note = self.redactor.redact_str(&format!(
+                                    "[WORKSPACE FILE REFERENCE UNAVAILABLE: {raw_ref} — {}]",
+                                    err.client_message()
+                                ));
+                                file_blocks.push(wrap_untrusted_content(
+                                    "workspace_file_error",
+                                    raw_ref,
+                                    &note,
+                                ));
+                            }
+                        }
                     }
                     Err(err) => {
-                        warn!(path = %rel_path, error = %err, "failed to resolve file reference");
+                        warn!(path = %raw_ref, error = %err, "invalid file reference specification");
                     }
                 }
             }

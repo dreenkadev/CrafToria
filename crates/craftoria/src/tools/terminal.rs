@@ -59,6 +59,20 @@ pub fn inspect_invocation_risk(
             }
             Ok(None)
         }
+        "git_branch" => {
+            let action = args
+                .get("action")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            match action.as_str() {
+                "delete" => return Ok(Some(RiskTier::High)),
+                "create" | "checkout" => return Ok(Some(RiskTier::Medium)),
+                _ => {}
+            }
+            Ok(None)
+        }
+        "git_push" | "git_reset" => Ok(Some(RiskTier::High)),
         _ => Ok(None),
     }
 }
@@ -141,8 +155,12 @@ pub fn classify_command_risk(command_line: &str) -> Option<RiskTier> {
             r"(?i)(?:^|[;&|]\s*)rm\s+(?:-[a-zA-Z]*[rR]|--recursive)\b",
             r"(?i)\bchmod\s+(?:-[a-zA-Z]*R[a-zA-Z]*\s+)?777\b",
             r"(?i)\bchown\s+-R\b",
-            r"(?i)\bgit\s+push\b[^\n]*(?:--force|-f|--force-with-lease)\b",
+            r"(?i)\bgit\s+push\b",
+            r"(?i)\bgit\s+branch\b[^\n]*(?:-D|-d|--delete)\b",
             r"(?i)\bgit\s+reset\s+--hard\b",
+            r"(?i)\bgit\s+rebase\b",
+            r"(?i)\bgit\s+filter-branch\b",
+            r"(?i)\bgit\s+reflog\s+expire\b",
             r"(?i)\bgit\s+clean\s+-[a-zA-Z]*f",
             r"(?i)(?:^|[;&|]\s*)(?:sudo|su|doas)\b",
             r"(?i)(?:^|[;&|]\s*)(?:killall|pkill|kill\s+-9)\b",
