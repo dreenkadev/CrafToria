@@ -4,13 +4,14 @@
 -- 1. Backfill / synchronize FTS5 external-content table for any pre-v3 memories rows.
 INSERT INTO memories_fts(memories_fts) VALUES ('rebuild');
 
--- 2. Replace narrower/duplicate artifacts and checkpoints indexes with composite ordering indexes.
+-- 2. Upgrade artifacts and checkpoints indexes in-place to composite ordering indexes and remove duplicate.
 DROP INDEX IF EXISTS idx_artifacts_task;
-CREATE INDEX IF NOT EXISTS idx_artifacts_task_created
+CREATE INDEX IF NOT EXISTS idx_artifacts_task
     ON artifacts(task_id, created_at DESC);
 
+DROP INDEX IF EXISTS idx_checkpoints_workspace_created;
 DROP INDEX IF EXISTS idx_checkpoints_workspace;
-CREATE INDEX IF NOT EXISTS idx_checkpoints_workspace_created
+CREATE INDEX IF NOT EXISTS idx_checkpoints_workspace
     ON checkpoints(workspace_id, created_at DESC, id DESC);
 
 -- 3. Hot operational indexes for task queries, approvals, hooks, observability, outbox, and exports.

@@ -100,8 +100,8 @@ async fn sequential_forward_migration_v1_through_v15_preserves_fk_and_fts_integr
         .collect();
 
     for expected in [
-        "idx_artifacts_task_created",
-        "idx_checkpoints_workspace_created",
+        "idx_artifacts_task",
+        "idx_checkpoints_workspace",
         "idx_tasks_agent_status",
         "idx_tasks_created_id",
         "idx_approvals_task_status",
@@ -117,12 +117,21 @@ async fn sequential_forward_migration_v1_through_v15_preserves_fk_and_fts_integr
         );
     }
     assert!(
-        !idx_names.iter().any(|n| n == "idx_artifacts_task"),
-        "superseded narrower idx_artifacts_task should be dropped"
+        !idx_names
+            .iter()
+            .any(|n| n == "idx_checkpoints_workspace_created"),
+        "duplicate idx_checkpoints_workspace_created should be dropped"
     );
+    // Confirm idx_artifacts_task was upgraded in-place to include created_at.
+    let art_idx_sql: String = sqlx::query_scalar(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_artifacts_task'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("idx_artifacts_task sql");
     assert!(
-        !idx_names.iter().any(|n| n == "idx_checkpoints_workspace"),
-        "duplicate idx_checkpoints_workspace should be dropped"
+        art_idx_sql.contains("created_at"),
+        "idx_artifacts_task should be composite (task_id, created_at DESC): {art_idx_sql}"
     );
 
     pool.close().await;
